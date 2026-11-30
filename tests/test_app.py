@@ -8546,6 +8546,19 @@ def test_wireguard_peer_table_exposes_state_and_traffic_sort_controls(client, ro
     assert 'aria-live="polite"' in response.text
 
 
+def test_wireguard_peer_table_has_pagination_above_and_below_table(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-peer-pagination")
+
+    response = client.get(f"/wireguard/peers?device_id={device_id}")
+
+    assert response.status_code == 200
+    assert response.text.count('class="panel-body btn-row wg-peer-pagination"') == 2
+    assert response.text.count('data-page-action="previous"') == 2
+    assert response.text.count('data-page-action="next"') == 2
+    assert response.text.index('data-page-action="next"') < response.text.index('id="wg-peer-table"')
+    assert response.text.rindex('data-page-action="next"') > response.text.index('id="wg-peer-table"')
+
+
 def test_wireguard_client_script_includes_server_management_address():
     from app.wireguard_clients import build_routeros_script
 

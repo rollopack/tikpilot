@@ -6,6 +6,7 @@
     const tbody = root.getElementById('wg-peer-rows');
     const table = root.getElementById('wg-peer-table');
     if (!initial || !tbody || !table) return;
+    const paginationControls = [...root.querySelectorAll('.wg-peer-pagination')];
 
     let peers = JSON.parse(initial.textContent || '[]');
     const dnatEnabled = table.dataset.dnatEnabled === 'true';
@@ -176,13 +177,14 @@
         empty.textContent = peers.length === 0
             ? T('На этом интерфейсе нет пиров.')
             : T('По запросу ничего не найдено.');
-        const pagination = root.getElementById('wg-peer-pagination');
-        pagination.hidden = found.length <= pageSize;
-        root.getElementById('wg-peer-page-label').textContent = format(
-            T('Страница %(p0)s из %(p1)s · пиров: %(p2)s'), page, pages, found.length,
-        );
-        root.getElementById('wg-peer-prev').disabled = page <= 1;
-        root.getElementById('wg-peer-next').disabled = page >= pages;
+        paginationControls.forEach((pagination) => {
+            pagination.hidden = found.length <= pageSize;
+            pagination.querySelector('[data-page-label]').textContent = format(
+                T('Страница %(p0)s из %(p1)s · пиров: %(p2)s'), page, pages, found.length,
+            );
+            pagination.querySelector('[data-page-action="previous"]').disabled = page <= 1;
+            pagination.querySelector('[data-page-action="next"]').disabled = page >= pages;
+        });
         root.querySelectorAll('[data-sort]').forEach((button) => {
             button.closest('th').setAttribute('aria-sort', button.dataset.sort === sort.field
                 ? (sort.direction === 1 ? 'ascending' : 'descending')
@@ -419,8 +421,10 @@
         };
         render();
     }));
-    root.getElementById('wg-peer-prev').addEventListener('click', () => { page -= 1; render(); });
-    root.getElementById('wg-peer-next').addEventListener('click', () => { page += 1; render(); });
+    root.querySelectorAll('[data-page-action="previous"]').forEach((button) =>
+        button.addEventListener('click', () => { page -= 1; render(); }));
+    root.querySelectorAll('[data-page-action="next"]').forEach((button) =>
+        button.addEventListener('click', () => { page += 1; render(); }));
 
     root.querySelectorAll('[data-peer-close]').forEach((button) => button.addEventListener('click', () => {
         closeModal(button.closest('.modal-backdrop'));

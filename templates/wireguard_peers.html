@@ -134,6 +134,11 @@
             <input id="wg-peer-search" type="search" placeholder="Имя, IP или endpoint">
         </div>
     </div>
+    <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Пагинация peer' | t }}" hidden>
+        <button class="btn" type="button" data-page-action="previous">Предыдущая</button>
+        <span data-page-label class="muted"></span>
+        <button class="btn" type="button" data-page-action="next">Следующая</button>
+    </nav>
     <div class="table-wrap">
         <table id="wg-peer-table" data-dnat-enabled="{{ 'true' if show_dnat_column else 'false' }}"
                data-can-add-device="{{ 'true' if can_add_device else 'false' }}">
@@ -152,11 +157,11 @@
         </table>
         <div id="wg-peer-empty" class="empty" hidden></div>
     </div>
-    <div class="panel-body btn-row wg-peer-pagination" id="wg-peer-pagination" hidden>
-        <button class="btn" type="button" id="wg-peer-prev">Предыдущая</button>
-        <span id="wg-peer-page-label" class="muted"></span>
-        <button class="btn" type="button" id="wg-peer-next">Следующая</button>
-    </div>
+    <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Пагинация peer' | t }}" hidden>
+        <button class="btn" type="button" data-page-action="previous">Предыдущая</button>
+        <span data-page-label class="muted"></span>
+        <button class="btn" type="button" data-page-action="next">Следующая</button>
+    </nav>
 </div>
 
 <script type="application/json" id="wg-peer-initial">{{ peers | tojson }}</script>
