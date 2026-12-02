@@ -8463,6 +8463,271 @@ def _wireguard_peer_device(client, router, name="wg-peer-device"):
     return device_id
 
 
+def _save_peer_discovery_neighbor(device_id: int, *, identity: str = "",
+                                  address: str = "", mac: str = "",
+                                  platform: str = "", board: str = "",
+                                  version: str = "") -> None:
+    from app.database import execute, utcnow
+
+    execute(
+        "INSERT INTO device_neighbors (device_id,identity,address,mac,interface,"
+        "platform,board,version,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+        (device_id, identity, address, mac, "ether2", platform, board, version, utcnow()),
+    )
+
+
+def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(client, router):
+    from app.database import execute
+
+    hub_id = _wireguard_peer_device(client, router, "wg-discovery-hub")
+    parent_a = _add_device(client, router, "neighbor-parent-a")
+    parent_b = _add_device(client, router, "neighbor-parent-b")
+    unlinked_parent = _add_device(client, router, "neighbor-not-a-wg-peer")
+    already_managed_id = _add_device(client, router, "wg-discovery-managed-neighbor")
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", parent_a))
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.3", parent_b))
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.4", unlinked_parent))
+    execute("UPDATE devices SET host=? WHERE id=?", ("192.168.88.40", already_managed_id))
+    router.wg_peers.extend([
+        {
+            ".id": "*wg-discovery-parent-a",
+            "interface": "wg-hub",
+            "name": "peer-a",
+            "allowed-address": "10.30.0.2/32",
+            "disabled": "false",
+        },
+        {
+            ".id": "*wg-discovery-parent-b",
+            "interface": "wg-hub",
+            "name": "peer-b",
+            "allowed-address": "10.30.0.3/32",
+            "disabled": "false",
+        },
+        {
+            ".id": "*wg-discovery-unmanaged",
+            "interface": "wg-hub",
+            "name": "unmanaged-peer",
+            "allowed-address": "10.30.0.99/32",
+            "disabled": "false",
+        },
+        {
+            ".id": "*wg-discovery-existing",
+            "interface": "wg-hub",
+            "name": "neighbor-parent-b - peer-already-created",
+            "allowed-address": "10.30.0.5/32",
+            "disabled": "false",
+        },
+    ])
+
+    _save_peer_discovery_neighbor(
+        parent_a, identity="AP-Sklad", address="192.168.88.20",
+        mac="48:8F:5A:11:22:33", platform="MikroTik", board="cAP ac",
+        version="7.14.3",
+    )
+    _save_peer_discovery_neighbor(
+        parent_a, identity="AP-Sklad", address="192.168.88.21",
+        mac="48-8F-5A-11-22-33", platform="MikroTik RouterOS", board="cAP ac",
+    )
+    _save_peer_discovery_neighbor(
+        parent_a, identity="non-mikrotik-switch", address="192.168.88.30",
+        platform="Cisco IOS",
+    )
+    _save_peer_discovery_neighbor(
+        parent_a, identity="already-managed-neighbor", address="192.168.88.40",
+        platform="MikroTik",
+    )
+    _save_peer_discovery_neighbor(
+        parent_b, identity="AP-Cellar", address="192.168.1.50",
+        mac="48:8F:5A:AA:BB:CC", platform="MikroTik", board="hAP ax2",
+    )
+    _save_peer_discovery_neighbor(
+        parent_b, identity="peer-already-created", address="192.168.88.50",
+        platform="MikroTik",
+    )
+    _save_peer_discovery_neighbor(
+        unlinked_parent, identity="other-parent-neighbor", address="192.168.88.60",
+        platform="MikroTik",
+    )
+    _save_peer_discovery_neighbor(
+        hub_id, identity="central-hub-neighbor", address="192.168.88.70",
+        platform="MikroTik",
+    )
+
+    page = client.get(f"/wireguard/peers?device_id={hub_id}&interface=wg-hub")
+    assert page.status_code == 200, page.text
+    assert 'id="wg-peer-discovery"' not in page.text
+    assert 'href="/wireguard/peers/discovery?' in page.text
+    assert not any(
+        peer.get("name") == "neighbor-parent-a - AP-Sklad"
+        for peer in router.wg_peers
+    ), "rendering discovery must not create a peer"
+
+    snapshot = client.get(f"/api/wg/peers?device_id={hub_id}&interface=wg-hub")
+    assert snapshot.status_code == 200, snapshot.text
+    groups = snapshot.json()["neighbors"]
+    assert {group["source"]["name"] for group in groups} == {
+        "neighbor-parent-a",
+        "neighbor-parent-b",
+    }
+    client.get("/lang/it", follow_redirects=False)
+    neighbor_page = client.get(
+        f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub",
+    )
+    assert neighbor_page.status_code == 200, neighbor_page.text
+    assert "AP-Sklad" in neighbor_page.text
+    assert "AP-Cellar" in neighbor_page.text
+    assert "already-managed-neighbor" in neighbor_page.text
+    assert "non-mikrotik-switch" not in neighbor_page.text
+    assert "other-parent-neighbor" not in neighbor_page.text
+    assert "central-hub-neighbor" not in neighbor_page.text
+    assert f'href="/devices/{already_managed_id}"' in neighbor_page.text
+    assert "Già presente nell’inventario" in neighbor_page.text
+    assert "peer-already-created" in neighbor_page.text
+    assert "create_name=neighbor-parent-a" in neighbor_page.text
+
+    generated = client.post("/api/wg/peers/create", json={
+        "device_id": hub_id,
+        "interface": "wg-hub",
+        "name": "neighbor-parent-a - AP-Sklad",
+    })
+    assert generated.status_code == 200, generated.text
+    config = generated.json()["peer"]["config"]
+    assert "PrivateKey = " in config
+    assert "Address = 10.30.0.6/32" in config
+    assert "AllowedIPs = 10.30.0.0/24" in config
+    assert "192.168.88.20" not in config
+    for device_id in (parent_a, parent_b, unlinked_parent, already_managed_id):
+        execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", device_id))
+    client.get("/lang/ru", follow_redirects=False)
+
+
+def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(client, router):
+    from app.database import execute
+
+    hub_id = _wireguard_peer_device(client, router, "wg-discovery-dedicated-page")
+    parent_id = _add_device(client, router, "discovery-parent")
+    known_id = _add_device(client, router, "inventory-known-neighbor")
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", parent_id))
+    execute(
+        "UPDATE devices SET identity=? WHERE id=?",
+        ("already-known-router", known_id),
+    )
+    router.wg_peers.append({
+        ".id": "*wg-discovery-parent",
+        "interface": "wg-hub",
+        "name": "peer-parent",
+        "allowed-address": "10.30.0.2/32",
+        "disabled": "false",
+    })
+    _save_peer_discovery_neighbor(
+        parent_id,
+        identity="already-known-router",
+        address="192.168.1.20",
+        mac="64:D1:54:D4:72:D8",
+        platform="MikroTik",
+    )
+    _save_peer_discovery_neighbor(
+        parent_id,
+        identity="new-router",
+        address="192.168.1.21",
+        mac="64:D1:54:D4:72:D9",
+        platform="MikroTik",
+    )
+
+    client.get("/lang/it", follow_redirects=False)
+    response = client.get(
+        f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub",
+    )
+
+    assert response.status_code == 200, response.text
+    assert "already-known-router" in response.text
+    assert "new-router" in response.text
+    assert f'href="/devices/{known_id}"' in response.text
+    assert "Già presente nell’inventario" in response.text
+    assert "porta 13231" in response.text
+    assert "create_name=" in response.text
+    assert "wg-peer-discovery-count" in response.text
+    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", parent_id))
+    execute("UPDATE devices SET identity=? WHERE id=?", ("", known_id))
+    client.get("/lang/ru", follow_redirects=False)
+
+
+def test_wireguard_peer_discovery_shows_known_neighbor_without_create_action(
+    client, router,
+):
+    from app.database import execute
+
+    hub_id = _wireguard_peer_device(client, router, "wg-discovery-hub")
+    parent_id = _add_device(client, router, "Vitucci Michele")
+    inventory_device_id = _add_device(client, router, "access-point-inventory-label")
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", parent_id))
+    execute(
+        "UPDATE devices SET host=? WHERE id=?",
+        ("10.30.0.3", inventory_device_id),
+    )
+    router.wg_peers.extend([
+        {
+            ".id": "*wg-discovery-parent",
+            "interface": "wg-hub",
+            "name": "peer-parent",
+            "allowed-address": "10.30.0.2/32",
+            "disabled": "false",
+        },
+        {
+            ".id": "*wg-discovery-managed-neighbor",
+            "interface": "wg-hub",
+            "name": "Vitucci Michele - ACCESSPOINT_230",
+            "allowed-address": "10.30.0.3/32",
+            "disabled": "false",
+        },
+    ])
+
+    _save_peer_discovery_neighbor(
+        parent_id,
+        identity="ACCESSPOINT_230",
+        address="192.168.1.230",
+        mac="64:D1:54:D4:72:D8",
+        platform="MikroTik",
+        board="RB951Ui-2HnD",
+        version="7.24.7",
+    )
+    _save_peer_discovery_neighbor(
+        parent_id,
+        identity="AP-ancora-nuovo",
+        address="192.168.1.231",
+        mac="64:D1:54:D4:72:D9",
+        platform="MikroTik",
+    )
+
+    response = client.get(f"/api/wg/peers?device_id={hub_id}&interface=wg-hub")
+
+    assert response.status_code == 200, response.text
+    groups = response.json()["neighbors"]
+    discovered_neighbors = {
+        neighbor["identity"]: neighbor
+        for group in groups
+        for neighbor in group["neighbors"]
+    }
+    assert discovered_neighbors["ACCESSPOINT_230"]["already_known"] is True
+    assert {
+        "id": inventory_device_id,
+        "name": "access-point-inventory-label",
+    } in discovered_neighbors["ACCESSPOINT_230"]["known_devices"]
+    assert discovered_neighbors["AP-ancora-nuovo"]["already_known"] is False
+    client.get("/lang/it", follow_redirects=False)
+    page = client.get(
+        f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub",
+    )
+    assert page.status_code == 200, page.text
+    assert "ACCESSPOINT_230" in page.text
+    assert f'href="/devices/{inventory_device_id}"' in page.text
+    assert "AP-ancora-nuovo" in page.text
+    assert "create_name=" not in page.text.split("ACCESSPOINT_230", 1)[1].split("</tr>", 1)[0]
+    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", parent_id))
+    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", inventory_device_id))
+    client.get("/lang/ru", follow_redirects=False)
+
+
 def test_wireguard_peer_client_page_is_separate_and_uses_inventory(client, router):
     device_id = _wireguard_peer_device(client, router)
     router.wg_peers.append({
@@ -8490,6 +8755,7 @@ def test_wireguard_peer_client_page_uses_selected_locale(client, router):
     english = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
     assert "Manage WireGuard client peers separately from site-to-site links." in english
     assert "Create peer" in english
+    assert "Endpoint settings" in english
     assert "Gestione dei peer client" not in english
     assert "Client configuration" in english
     assert "This configuration contains a private key" in english
@@ -8501,12 +8767,72 @@ def test_wireguard_peer_client_page_uses_selected_locale(client, router):
     italian = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
     assert "Gestione dei peer client WireGuard, separata dai collegamenti site-to-site." in italian
     assert "Crea peer" in italian
+    assert "Impostazioni EndPoint" in italian
     assert "Configurazione client" in italian
     assert "Questa configurazione contiene una chiave privata" in italian
     assert "Copia" in italian
     assert "Scarica" in italian
     assert "Manage client peers separately from site-to-site links." not in italian
     client.get("/lang/ru", follow_redirects=False)
+
+
+def test_wireguard_peer_create_action_is_in_page_header_and_uses_modal(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-peer-create-modal")
+    client.get("/lang/ru", follow_redirects=False)
+
+    page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
+
+    assert 'id="wg-peer-create-open"' in page
+    assert 'data-peer-open-create' in page
+    assert '<span class="wg-peer-create-plus" aria-hidden="true">+</span>' in page
+    assert 'id="wg-peer-create-modal"' in page
+    assert 'href="/wireguard/peers/discovery?' in page
+    modal = page.split('id="wg-peer-create-modal"', 1)[1].split(
+        'id="wg-peer-rename-modal"', 1,
+    )[0]
+    assert 'id="wg-peer-create-form"' in modal
+    assert 'id="wg-peer-name"' in modal
+    assert "Свободный IP назначается автоматически" in modal
+    assert '<h2>Создать peer</h2>' not in page
+    assert 'class="btn active" type="button" data-export-format="rsc"' in page
+    assert 'data-export-format="rsc"\n                            aria-pressed="true"' in page
+    assert 'data-export-format="conf"\n                            aria-pressed="false"' in page
+    prefilled = client.get(
+        f"/wireguard/peers?device_id={device_id}&interface=wg-hub"
+        "&create_name=Ester%20Fonte%20-%20AP%20App.%20Ospiti",
+    )
+    assert prefilled.status_code == 200, prefilled.text
+    assert 'value="Ester Fonte - AP App. Ospiti"' in prefilled.text
+    script = client.get("/static/wireguard_peers.js").text
+    assert "root.getElementById('wg-peer-name').value.trim()" in script
+
+
+def test_wireguard_peer_actions_use_icon_controls_with_tooltips_and_labels(client):
+    script = client.get("/static/wireguard_peers.js").text
+
+    for action, label in (
+        ("rename", "renameLabel"),
+        ("toggle", "toggleLabel"),
+        ("regenerate", "regenerateLabel"),
+        ("delete", "deleteLabel"),
+    ):
+        assert f'data-peer-action="{action}"' in script
+        assert f'aria-label="${{escapeHtml({label})}}" title="${{escapeHtml({label})}}"' in script
+    for icon in ("rename", "pause", "play", "regenerate", "delete"):
+        assert f"{icon}:" in script
+    assert '<svg aria-hidden="true"' in script
+
+
+def test_wireguard_peer_export_modal_copies_the_active_format_on_open(client):
+    script = client.get("/static/wireguard_peers.js").text
+    show_export = script.split("function showExport", 1)[1].split(
+        "function renderExport", 1,
+    )[0]
+
+    assert "copyActiveExport();" in show_export
+    assert "exportFormat === 'conf' ? exportData.config : exportData.script" in script
+    assert "showCopyFeedback(T('Конфигурация скопирована в буфер обмена.'))" in script
+    assert "showCopyFeedback(error.message, true)" in script
 
 
 def test_wireguard_peer_connection_badge_requires_recent_handshake():
@@ -8614,6 +8940,7 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
     from app.database import query_one
 
     device_id = _wireguard_peer_device(client, router, "wg-peer-settings")
+    client.get("/lang/ru", follow_redirects=False)
     router.wg_interfaces.append({
         ".id": "*11", "name": "wg-hub-2", "listen-port": "51820",
         "public-key": "OTHERHUBPUBLICKEY00000000000000000000000000000=",
@@ -8652,13 +8979,25 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
     assert 'data-sort="dnat"' in page
     assert 'id="wg-peer-endpoint-form"' in page
     assert 'id="wg-peer-dnat-form"' in page
+    assert '<details class="panel wg-peer-endpoint-settings">' in page
+    assert '<details class="panel wg-peer-endpoint-settings" open' not in page
+    assert "Настройки Endpoint" in page
+    endpoint_settings = page.split(
+        '<details class="panel wg-peer-endpoint-settings">', 1,
+    )[1].split("</details>", 1)[0]
+    summary = endpoint_settings.split("</summary>", 1)[0]
+    endpoint_body = endpoint_settings.split(
+        '<div class="wg-peer-endpoint-settings-body">', 1,
+    )[1]
+    assert 'id="wg-peer-endpoint-form"' in endpoint_settings
+    assert 'id="wg-peer-dnat-form"' in endpoint_settings
+    assert '<details class="wg-peer-dnat-settings">' not in page
+    assert 'href="/wireguard/peers/discovery?' not in summary
+    assert 'href="/wireguard/peers/discovery?' in endpoint_body
+    assert '<h2>wg-peer-settings <span class="h2-extra muted">' not in page
     endpoint_row = page.split('<div class="wg-peer-endpoint-row">', 1)[1].split("</div>", 1)[0]
     assert "Сохранить endpoint" in endpoint_row
-    assert '<details class="wg-peer-dnat-settings">' in page
-    assert "<summary>Настройки DNAT</summary>" in page
-    dnat_section = page.split('<details class="wg-peer-dnat-settings">', 1)[1].split(
-        "</details>", 1)[0]
-    assert "Сохранить DNAT" in dnat_section
+    assert "Сохранить DNAT" in endpoint_settings
     assert "Сохранить endpoint" in page
 
     other_saved = client.post("/api/wg/peers/settings", json={
@@ -8739,7 +9078,8 @@ def test_peer_client_dnat_help_is_translated_into_italian(client, router):
     assert 'lang="it"' in page
     assert "Accedi al router del client con Winbox attraverso il tunnel sul CHR" in page
     assert "La porta è calcolata da Tikpilot" in page
-    assert "Impostazioni DNAT" in page
+    assert "Impostazioni EndPoint" in page
+    assert "Impostazioni DNAT" not in page
     assert "Настройки DNAT" not in page
     client.get("/lang/ru", follow_redirects=False)
 
@@ -8965,6 +9305,7 @@ def test_wireguard_peer_page_does_not_match_devices_outside_user_scope(client, r
     assert snapshot.status_code == 200, snapshot.text
     peer = next(item for item in snapshot.json()["peers"] if item["id"] == "*private-client")
     assert peer["managed_devices"] == []
+    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", managed_id))
 
 
 def test_device_add_link_prefills_existing_device_form(client):
@@ -9051,12 +9392,31 @@ def test_wireguard_peer_ip_allocation_skips_every_local_interface_address(client
     assert response.json()["peer"]["ip"] == "10.30.0.3"
 
 
+def test_wireguard_peer_ip_allocation_skips_inventory_host_addresses(client, router):
+    from app.database import execute
+
+    device_id = _wireguard_peer_device(client, router, "wg-peer-inventory-address")
+    existing_device_id = _add_device(client, router, "old-peer-device")
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", existing_device_id))
+
+    response = client.post("/api/wg/peers/create", json={
+        "device_id": device_id, "interface": "wg-hub", "name": "new-peer",
+    })
+
+    assert response.status_code == 200, response.text
+    assert response.json()["peer"]["ip"] == "10.30.0.3"
+    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", existing_device_id))
+
+
 def test_wireguard_peer_client_has_independent_permission_and_respects_scope(client, router):
     device_id = _wireguard_peer_device(client, router, "wg-peer-permission")
     _make_user(client, "onlylinks", ["wireguard.manage"])
 
     with _as("onlylinks") as limited:
         assert limited.get(f"/wireguard/peers?device_id={device_id}").status_code == 403
+        assert limited.get(
+            f"/wireguard/peers/discovery?device_id={device_id}",
+        ).status_code == 403
         assert limited.post("/api/wg/peers/create", json={
             "device_id": device_id, "interface": "wg-hub", "name": "Nope",
         }).status_code == 403
@@ -9065,6 +9425,9 @@ def test_wireguard_peer_client_has_independent_permission_and_respects_scope(cli
                scope_all=False, devices=[])
     with _as("peeroperator") as out_of_scope:
         assert out_of_scope.get(f"/wireguard/peers?device_id={device_id}").status_code == 403
+        assert out_of_scope.get(
+            f"/wireguard/peers/discovery?device_id={device_id}",
+        ).status_code == 403
 
 
 def test_wireguard_peer_client_private_key_is_not_persisted(client, router):

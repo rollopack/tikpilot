@@ -13,7 +13,7 @@
     let page = 1;
     let sort = { field: 'name', direction: 1 };
     let exportData = null;
-    let exportFormat = 'conf';
+    let exportFormat = 'rsc';
     let restoreFocus = null;
     const pageSize = 50;
 
@@ -36,6 +36,14 @@
         }
         return `${amount.toFixed(1)} ${units[unit]}`;
     }
+
+    const actionIcons = {
+        rename: '<svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10.8-.7 3 3-.7 8.2-8.2a1.6 1.6 0 0 0-2.3-2.3L3 10.8Z"/><path d="m9.9 3.9 2.3 2.3"/></svg>',
+        pause: '<svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor" stroke="none"/></svg>',
+        play: '<svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5v9l7-4.5-7-4.5Z" fill="currentColor" stroke="none"/></svg>',
+        regenerate: '<svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 5A5.5 5.5 0 0 0 3 4l-1 1"/><path d="M2 2.5V5h2.5M2.5 11A5.5 5.5 0 0 0 13 12l1-1"/><path d="M14 13.5V11h-2.5"/></svg>',
+        delete: '<svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" focusable="false" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6 4.5v-2h4v2M4.5 4.5l.6 9h5.8l.6-9M6.5 7v4.5M9.5 7v4.5"/></svg>',
+    };
 
     function showMessage(text, error = false) {
         const box = root.getElementById('wg-peer-message');
@@ -112,6 +120,11 @@
                 peer.disabled ? T('Возобновить %(p0)s') : T('Приостановить %(p0)s'),
                 peer.name,
             );
+            const renameLabel = format(T('Переименовать %(p0)s'), peer.name);
+            const regenerateLabel = format(
+                T('Перевыпустить ключ и экспортировать для %(p0)s'), peer.name,
+            );
+            const deleteLabel = format(T('Удалить peer %(p0)s'), peer.name);
             const ipCell = peer.ip
                 ? `<button class="badge wg-peer-copy-value wg-peer-ip-badge" type="button"
                     data-copy-value="${escapeHtml(peer.ip)}"
@@ -155,19 +168,21 @@
                 <td><div class="wg-peer-actions">
                     <button class="btn sm" type="button" data-peer-action="rename"
                         data-peer-id="${escapeHtml(peer.id)}"
-                        aria-label="${escapeHtml(format(T('Переименовать %(p0)s'), peer.name))}">${escapeHtml(T('Переименовать'))}</button>
+                        aria-label="${escapeHtml(renameLabel)}" title="${escapeHtml(renameLabel)}">
+                        ${actionIcons.rename}</button>
                     <button class="btn sm" type="button" data-peer-action="toggle"
                         data-peer-id="${escapeHtml(peer.id)}"
                         data-disabled="${peer.disabled ? 'true' : 'false'}"
-                        aria-label="${escapeHtml(toggleLabel)}">
-                        ${escapeHtml(peer.disabled ? T('Возобновить') : T('Приостановить'))}</button>
+                        aria-label="${escapeHtml(toggleLabel)}" title="${escapeHtml(toggleLabel)}">
+                        ${peer.disabled ? actionIcons.play : actionIcons.pause}</button>
                     <button class="btn sm" type="button" data-peer-action="regenerate"
                         data-peer-id="${escapeHtml(peer.id)}"
-                        aria-label="${escapeHtml(format(T('Перевыпустить ключ и экспортировать для %(p0)s'), peer.name))}">
-                        ${escapeHtml(T('Перевыпустить / экспорт'))}</button>
+                        aria-label="${escapeHtml(regenerateLabel)}" title="${escapeHtml(regenerateLabel)}">
+                        ${actionIcons.regenerate}</button>
                     <button class="btn sm danger" type="button" data-peer-action="delete"
                         data-peer-id="${escapeHtml(peer.id)}"
-                        aria-label="${escapeHtml(format(T('Удалить %(p0)s'), peer.name))}">${escapeHtml(T('Удалить'))}</button>
+                        aria-label="${escapeHtml(deleteLabel)}" title="${escapeHtml(deleteLabel)}">
+                        ${actionIcons.delete}</button>
                 </div></td>
             </tr>`;
         }).join('');
@@ -232,7 +247,8 @@
         const modal = root.getElementById(id);
         modal.classList.add('open');
         modal.setAttribute('aria-hidden', 'false');
-        modal.querySelector('button, input, textarea')?.focus();
+        (modal.querySelector('#wg-peer-name')
+            || modal.querySelector('button, input, textarea'))?.focus();
     }
 
     function closeModal(modal) {
@@ -251,13 +267,25 @@
     function showExport(peer, trigger, warning) {
         clearCopyFeedback();
         exportData = peer;
-        exportFormat = 'conf';
+        exportFormat = 'rsc';
         root.getElementById('wg-peer-export-warning').textContent = warning;
         root.getElementById('wg-peer-export-qr').innerHTML = peer.qr || '';
         root.getElementById('wg-peer-export-qr').hidden = true;
         root.getElementById('wg-peer-export-text').hidden = false;
         renderExport();
         openModal('wg-peer-export-modal', trigger);
+        copyActiveExport();
+    }
+
+    async function copyActiveExport() {
+        if (!exportData || exportFormat === 'qr') return;
+        const value = exportFormat === 'conf' ? exportData.config : exportData.script;
+        try {
+            await copyText(value || '');
+            showCopyFeedback(T('Конфигурация скопирована в буфер обмена.'));
+        } catch (error) {
+            showCopyFeedback(error.message, true);
+        }
     }
 
     function renderExport() {
@@ -269,31 +297,59 @@
         qr.hidden = !isQr;
         if (!isQr) text.value = exportData[exportFormat === 'conf' ? 'config' : 'script'] || '';
         root.querySelectorAll('[data-export-format]').forEach((button) => {
-            button.classList.toggle('active', button.dataset.exportFormat === exportFormat);
+            const isActive = button.dataset.exportFormat === exportFormat;
+            button.classList.toggle('active', isActive);
+            button.setAttribute('aria-pressed', String(isActive));
         });
+    }
+
+    async function createPeer(name, button, form = null) {
+        button.disabled = true;
+        try {
+            const body = await post('/api/wg/peers/create', { name });
+            if (form) {
+                form.reset();
+                page = 1;
+                root.getElementById('wg-peer-search').value = '';
+                closeModal(root.getElementById('wg-peer-create-modal'));
+            }
+            const refreshed = await refresh(true);
+            showExport(body.peer, form
+                ? root.getElementById('wg-peer-create-open')
+                : button,
+                T('Эта конфигурация содержит приватный ключ. Скопируйте или скачайте её сейчас; TikPilot его не сохраняет.'));
+            showMessage(refreshed
+                ? T('Peer создан. Конфигурация доступна только в этом окне.')
+                : T('Peer создан, но список не удалось обновить.'), !refreshed);
+            return true;
+        } catch (error) {
+            if (form) {
+                const status = root.getElementById('wg-peer-create-status');
+                status.textContent = error.message;
+                status.hidden = false;
+            } else {
+                showMessage(error.message, true);
+            }
+            return false;
+        } finally {
+            button.disabled = false;
+        }
     }
 
     root.getElementById('wg-peer-create-form').addEventListener('submit', async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
         const button = form.querySelector('[type="submit"]');
-        button.disabled = true;
-        try {
-            const body = await post('/api/wg/peers/create', { name: form.elements.name.value.trim() });
-            form.reset();
-            page = 1;
-            root.getElementById('wg-peer-search').value = '';
-            const refreshed = await refresh(true);
-            showExport(body.peer, button,
-                T('Эта конфигурация содержит приватный ключ. Скопируйте или скачайте её сейчас; TikPilot его не сохраняет.'));
-            showMessage(refreshed
-                ? T('Peer создан. Конфигурация доступна только в этом окне.')
-                : T('Peer создан, но список не удалось обновить.'), !refreshed);
-        } catch (error) {
-            showMessage(error.message, true);
-        } finally {
-            button.disabled = false;
-        }
+        await createPeer(form.elements.name.value.trim(), button, form);
+    });
+
+    root.getElementById('wg-peer-create-open')?.addEventListener('click', (event) => {
+        const form = root.getElementById('wg-peer-create-form');
+        form.reset();
+        const status = root.getElementById('wg-peer-create-status');
+        status.textContent = '';
+        status.hidden = true;
+        openModal('wg-peer-create-modal', event.currentTarget);
     });
 
     async function saveSettings(form, statusId, settings) {
@@ -515,5 +571,8 @@
     });
 
     render();
+    if (root.getElementById('wg-peer-name').value.trim()) {
+        openModal('wg-peer-create-modal', root.getElementById('wg-peer-create-open'));
+    }
     window.setInterval(refresh, 30000);
 })();
