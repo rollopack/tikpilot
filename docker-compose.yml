@@ -20,13 +20,6 @@ services:
       # Здесь живут база, ключи шифрования и скачанные бэкапы
       - ./data:/data
 
-      - type: bind
-        source: /mnt/nas_cifs/mikrotik
-        target: /data/backups
-        bind:
-          create_host_path: false
-
-
     # Полсотни постоянных сессий к роутерам, приём журнала, бэкапы и веб.
     # Предел задаёт проект, а не настройки чужого демона Docker: упереться
     # в него означает «Too many open files», а для SQLite ещё и «unable to
