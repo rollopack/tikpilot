@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from fastapi import APIRouter, Body, Depends, Request
@@ -102,6 +103,234 @@ def _peer_settings(device_id: int, interface: str) -> dict[str, Any]:
     return dict(row) if row else {
         "public_endpoint": "", "dnat_base": None, "dnat_multiplier": None,
     }
+
+
+def _neighbor_mac_key(value: Any) -> str:
+    compact = re.sub(r"[^0-9a-f]", "", str(value or "").casefold())
+    return compact if len(compact) == 12 else ""
+
+
+def _neighbor_ip(value: Any) -> str:
+    text = str(value or "").strip()
+    parsed = wg.parse_cidr(text)
+    return clients.normalize_ip(parsed[0] if parsed else text)
+
+
+def _discovery_peer_name(parent_name: str, identity: str, mac: str, address: str) -> str:
+    """Build the default WG peer name from the parent and discovered router."""
+    label = str(identity or mac or address or "MikroTik").strip()[:88]
+    parent = str(parent_name or "Parent").strip()
+    return f"{parent[:max(1, 128 - len(label) - 3)]} - {label}"
+
+
+def _discovered_neighbors(
+    peers: list[dict[str, Any]],
+    user: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """MikroTik neighbors cached for every inventory router behind a WG peer."""
+    managed_by_id: dict[int, dict[str, list[str]]] = {}
+    peer_names = {
+        str(peer.get("name") or "").strip().casefold()
+        for peer in peers
+        if str(peer.get("name") or "").strip()
+    }
+    peers_by_name = {
+        str(peer.get("name") or "").strip().casefold(): peer
+        for peer in peers
+        if str(peer.get("name") or "").strip()
+    }
+    for peer in peers:
+        for managed in peer.get("managed_devices") or []:
+            try:
+                device_id = int(managed.get("id") or 0)
+            except (TypeError, ValueError):
+                continue
+            if not device_id:
+                continue
+            parent = managed_by_id.setdefault(device_id, {"peer_names": [], "peer_ips": []})
+            for field, value in (
+                ("peer_names", peer.get("name")),
+                ("peer_ips", peer.get("ip")),
+            ):
+                value = str(value or "").strip()
+                if value and value not in parent[field]:
+                    parent[field].append(value)
+    if not managed_by_id:
+        return []
+
+    device_ids = sorted(managed_by_id)
+    placeholders = ",".join("?" * len(device_ids))
+    scope, scope_params = permissions.scope_sql(user, alias="d")
+    sources = query(
+        "SELECT d.id,d.name,d.host,COALESCE(g.name,'') AS group_name "
+        "FROM devices d LEFT JOIN groups g ON g.id=d.group_id "
+        f"WHERE 1=1{scope} AND d.id IN ({placeholders}) "
+        "ORDER BY d.name COLLATE NOCASE,d.id",
+        tuple([*scope_params, *device_ids]),
+    )
+    sources_by_id = {int(row["id"]): dict(row) for row in sources}
+    if not sources_by_id:
+        return []
+    visible_ids = sorted(sources_by_id)
+    visible_placeholders = ",".join("?" * len(visible_ids))
+    observations = query(
+        "SELECT n.identity,n.address,n.mac,n.interface,n.platform,n.board,n.version,n.updated_at,"
+        "d.id AS parent_id "
+        "FROM device_neighbors n JOIN devices d ON d.id=n.device_id "
+        f"WHERE 1=1{scope} AND d.id IN ({visible_placeholders}) "
+        "ORDER BY d.name COLLATE NOCASE,n.identity COLLATE NOCASE,n.address",
+        tuple([*scope_params, *visible_ids]),
+    )
+
+    known_devices = query(
+        "SELECT d.id,d.name,d.host,d.identity,p.mac "
+        "FROM devices d LEFT JOIN device_ports p ON p.device_id=d.id "
+        f"WHERE 1=1{scope}",
+        tuple(scope_params),
+    )
+    known_devices_by_id: dict[int, dict[str, Any]] = {}
+    known_ips: dict[str, dict[int, dict[str, Any]]] = {}
+    known_names: dict[str, dict[int, dict[str, Any]]] = {}
+    known_macs: dict[str, dict[int, dict[str, Any]]] = {}
+    for row in known_devices:
+        device_id = int(row["id"])
+        device = known_devices_by_id.setdefault(
+            device_id,
+            {"id": device_id, "name": str(row["name"] or "")},
+        )
+        address = clients.normalize_ip(row["host"])
+        if address:
+            known_ips.setdefault(address, {})[device_id] = device
+        for label in (row["name"], row["identity"]):
+            if str(label or "").strip():
+                known_names.setdefault(str(label).strip().casefold(), {})[device_id] = device
+        mac = _neighbor_mac_key(row["mac"])
+        if mac:
+            known_macs.setdefault(mac, {})[device_id] = device
+
+    grouped: dict[int, dict[str, Any]] = {}
+    for row in observations:
+        platform = str(row["platform"] or "").strip()
+        if "mikrotik" not in platform.casefold():
+            continue
+        parent_id = int(row["parent_id"])
+        source = sources_by_id.get(parent_id)
+        if source is None:
+            continue
+        parent_peer = managed_by_id[parent_id]
+        group = grouped.setdefault(
+            parent_id,
+            {
+                "source": {
+                    "id": parent_id,
+                    "name": str(source["name"] or ""),
+                    "host": str(source["host"] or ""),
+                    "group": str(source["group_name"] or ""),
+                    "peer_names": parent_peer["peer_names"],
+                    "peer_ips": parent_peer["peer_ips"],
+                },
+                "candidates": {},
+            },
+        )
+
+        identity = str(row["identity"] or "").strip()
+        address = str(row["address"] or "").strip()
+        ip = _neighbor_ip(address)
+        mac = str(row["mac"] or "").strip()
+        mac_key = _neighbor_mac_key(mac)
+        if mac_key:
+            key = f"mac:{mac_key}"
+        elif identity:
+            key = f"identity:{identity.casefold()}"
+        elif ip:
+            key = f"ip:{ip}"
+        else:
+            continue
+
+        candidate = group["candidates"].get(key)
+        if candidate is None:
+            candidate = {
+                "identity": identity,
+                "identities": [],
+                "address": address,
+                "ip": ip,
+                "mac": mac,
+                "macs": [],
+                "interface": str(row["interface"] or ""),
+                "platform": platform,
+                "board": str(row["board"] or ""),
+                "version": str(row["version"] or ""),
+                "addresses": [],
+                "updated_at": str(row["updated_at"] or ""),
+            }
+            group["candidates"][key] = candidate
+        if identity and identity not in candidate["identities"]:
+            candidate["identities"].append(identity)
+        if mac and mac not in candidate["macs"]:
+            candidate["macs"].append(mac)
+        if address and address not in candidate["addresses"]:
+            candidate["addresses"].append(address)
+        for field in ("identity", "address", "mac", "interface", "platform", "board", "version"):
+            value = str(row[field] or "").strip()
+            if value and not candidate.get(field):
+                candidate[field] = value
+        if str(row["updated_at"] or "") > candidate["updated_at"]:
+            candidate["updated_at"] = str(row["updated_at"] or "")
+
+    result = []
+    for parent_id, group in grouped.items():
+        neighbors = []
+        for candidate in group["candidates"].values():
+            identities = {
+                str(identity or "").strip().casefold()
+                for identity in candidate["identities"]
+                if str(identity or "").strip()
+            }
+            ips = {_neighbor_ip(address) for address in candidate["addresses"]}
+            ips.discard("")
+            known_matches: dict[int, dict[str, Any]] = {}
+            for address in ips:
+                known_matches.update(known_ips.get(address, {}))
+            for mac in candidate["macs"]:
+                known_matches.update(known_macs.get(_neighbor_mac_key(mac), {}))
+            for identity in identities:
+                known_matches.update(known_names.get(identity, {}))
+            candidate["peer_name"] = _discovery_peer_name(
+                group["source"]["name"],
+                candidate["identity"],
+                candidate["mac"],
+                candidate["ip"],
+            )
+            matching_peer = peers_by_name.get(candidate["peer_name"].casefold())
+            if matching_peer:
+                for managed in matching_peer.get("managed_devices") or []:
+                    try:
+                        managed_id = int(managed.get("id") or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if managed_id in known_devices_by_id:
+                        known_matches[managed_id] = known_devices_by_id[managed_id]
+            candidate["known_devices"] = sorted(
+                known_matches.values(),
+                key=lambda device: (str(device["name"]).casefold(), int(device["id"])),
+            )
+            candidate["already_known"] = bool(candidate["known_devices"])
+            candidate["peer_exists"] = candidate["peer_name"].casefold() in peer_names
+            neighbors.append(candidate)
+        if not neighbors:
+            continue
+        neighbors.sort(key=lambda candidate: (
+            str(candidate["identity"] or "").casefold(),
+            candidate["ip"] or "",
+            candidate["mac"].casefold(),
+        ))
+        result.append({"source": group["source"], "neighbors": neighbors})
+
+    result.sort(key=lambda group: (
+        str(group["source"]["name"]).casefold(),
+        group["source"]["id"],
+    ))
+    return result
 
 
 def _configured_interface(device_id: int,
@@ -294,6 +523,8 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
         "show_dnat_column": False,
         "managed_devices_by_ip": _managed_devices_by_ip(user),
         "can_add_device": permissions.has(user, "devices.edit"),
+        "prefill_peer_name": str(request.query_params.get("create_name") or "").strip()[:128],
+        "can_create_peer": False,
     }
     if device_id:
         device = _device(device_id, user)
@@ -336,7 +567,99 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
                     for peer in state["peers"]
                     if peer.get("interface") == selected["name"]
                 ]
+                hub = context["hub"]
+                context["can_create_peer"] = bool(
+                    hub.tunnel_address and hub.public_key and hub.public_host and hub.listen_port
+                )
     return render("wireguard_peers.html", request, user,
+                  active="wireguard-peers", **context)
+
+
+@router.get("/wireguard/peers/discovery")
+def peer_discovery_page(request: Request, device_id: int = 0, interface: str = "",
+                        user=Depends(require(PERMISSION))):
+    devices = _devices(user)
+    available_device_ids = {int(device["id"]) for device in devices}
+    remembered_device_id, remembered_interface = _remembered_selection(int(user["id"]))
+    if "device_id" not in request.query_params:
+        if remembered_device_id in available_device_ids:
+            device_id = int(remembered_device_id)
+            if "interface" not in request.query_params:
+                interface = remembered_interface
+        elif remembered_device_id is not None:
+            _remember_selection(int(user["id"]), None)
+    elif device_id == 0:
+        _remember_selection(int(user["id"]), None)
+    elif device_id in available_device_ids:
+        if not interface and remembered_device_id == device_id:
+            interface = remembered_interface
+        _remember_selection(int(user["id"]), device_id, interface)
+
+    context: dict[str, Any] = {
+        "devices": devices,
+        "device_id": device_id,
+        "interface": interface,
+        "interfaces": [],
+        "selected_device": None,
+        "error": "",
+        "discovered_neighbors": [],
+        "neighbor_count": 0,
+        "known_neighbor_count": 0,
+        "can_create_peer": False,
+    }
+    if device_id:
+        device = _device(device_id, user)
+        context["selected_device"] = device
+        from ..sessions import pool
+
+        try:
+            with pool.borrow(device) as mt:
+                state = _read_state(mt)
+        except Exception as exc:  # noqa: BLE001 — render an actionable device error
+            context["error"] = str(exc)
+        else:
+            active = _active_interfaces(state)
+            context["interfaces"] = active
+            selected = _interface(state, interface) if interface else None
+            if selected is None and not request.query_params.get("interface"):
+                selected = _configured_interface(device_id, active)
+                selected = selected or (active[0] if active else None)
+            if not active:
+                context["error"] = "Il router non ha interfacce WireGuard attive"
+            elif selected is None:
+                context["error"] = "L'interfaccia selezionata non è attiva"
+            else:
+                context["interface"] = str(selected.get("name") or "")
+                if device_id in available_device_ids:
+                    _remember_selection(int(user["id"]), device_id, context["interface"])
+                managed_by_ip = _managed_devices_by_ip(user)
+                settings = _peer_settings(device_id, context["interface"])
+                peers = [
+                    _peer_row(
+                        peer,
+                        settings["dnat_base"],
+                        settings["dnat_multiplier"],
+                        managed_by_ip,
+                    )
+                    for peer in state["peers"]
+                    if peer.get("interface") == context["interface"]
+                ]
+                context["discovered_neighbors"] = _discovered_neighbors(peers, user)
+                all_neighbors = [
+                    neighbor
+                    for group in context["discovered_neighbors"]
+                    for neighbor in group["neighbors"]
+                ]
+                context["neighbor_count"] = len(all_neighbors)
+                context["known_neighbor_count"] = sum(
+                    bool(neighbor["already_known"]) for neighbor in all_neighbors
+                )
+                hub, _allowed_ips, _endpoint_fallback = _hub(device, state, selected)
+                context["can_create_peer"] = bool(
+                    hub.tunnel_address and hub.public_key and hub.public_host and hub.listen_port
+                )
+
+    return render("wireguard_peer_discovery.html", request, user,
                   active="wireguard-peers", **context)
 
 
@@ -353,10 +676,16 @@ def peer_clients_snapshot(request: Request, device_id: int, interface: str,
         return _error(request, user, "Интерфейс WireGuard не активен.", 400)
     peer_settings = _peer_settings(device_id, interface)
     managed_devices_by_ip = _managed_devices_by_ip(user)
+    peers = [
+        _peer_row(peer, peer_settings["dnat_base"],
+                  peer_settings["dnat_multiplier"], managed_devices_by_ip)
+        for peer in state["peers"] if peer.get("interface") == interface
+    ]
     return JSONResponse(
-        {"peers": [_peer_row(peer, peer_settings["dnat_base"],
-                              peer_settings["dnat_multiplier"], managed_devices_by_ip)
-                   for peer in state["peers"] if peer.get("interface") == interface]},
+        {
+            "peers": peers,
+            "neighbors": _discovered_neighbors(peers, user),
+        },
         headers={"Cache-Control": "no-store"},
     )
 
@@ -457,6 +786,14 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
             return _error(request, user, "У интерфейса нет корректного туннельного адреса.", 400)
         taken_addresses = [p.get("allowed-address", "") for p in peers]
         taken_addresses.extend(clients.interface_host_addresses(state["addresses"], interface_name))
+        # Inventory hosts are also used to associate peers with devices.
+        # Reusing one here would silently link a newly-created peer to an
+        # unrelated device whose host still contains that tunnel address.
+        for row in query("SELECT host FROM devices"):
+            address = clients.normalize_ip(row["host"])
+            if address:
+                prefix = 128 if ":" in address else 32
+                taken_addresses.append(f"{address}/{prefix}")
         assigned_ip = wg.next_free_tunnel_ip(
             hub.tunnel_address,
             taken_addresses,

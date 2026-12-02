@@ -1,10 +1,12 @@
 .wg-peer-actions {
-    display: flex; flex-wrap: wrap; gap: 5px; min-width: 340px;
+    display: flex; flex-wrap: nowrap; gap: 5px; min-width: 191px;
 }
-.wg-peer-actions .btn { white-space: nowrap; }
-.wg-peer-actions [data-peer-action="toggle"] {
-    width: 84px; flex: 0 0 84px; text-align: center;
+.wg-peer-actions .btn {
+    display: inline-grid; place-items: center;
+    width: 44px; min-width: 44px; height: 44px; padding: 0;
+    flex: 0 0 44px;
 }
+.wg-peer-actions svg { display: block; }
 .wg-peer-disabled { opacity: .58; }
 .wg-peer-disabled td:first-child strong { text-decoration: line-through; }
 .wg-peer-state {
@@ -18,6 +20,72 @@
 .wg-peer-handshake { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .wg-peer-search-field { margin: 0; }
 .wg-peer-message { margin: 10px 0 0; }
+.wg-peer-page-actions {
+    display: flex; align-items: center; justify-content: flex-end;
+    flex-wrap: wrap; gap: 8px; margin-left: auto;
+}
+.wg-peer-page-actions form { margin: 0; }
+.wg-peer-create-open { min-height: 38px; white-space: nowrap; }
+.wg-peer-discovery-link { white-space: nowrap; }
+.wg-peer-create-plus { font-size: 21px; font-weight: 500; line-height: 1; }
+.wg-peer-create-form { display: grid; gap: 10px; }
+.wg-peer-create-form .field { margin: 0; }
+.wg-peer-endpoint-settings {
+    border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--panel-2); overflow: hidden;
+}
+.wg-peer-endpoint-settings > summary {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 12px; padding: 12px 14px; cursor: pointer;
+    list-style: none; font-weight: 600;
+}
+.wg-peer-endpoint-settings > summary::-webkit-details-marker { display: none; }
+.wg-peer-endpoint-settings > summary::after {
+    content: "+"; display: inline-grid; width: 24px; height: 24px;
+    place-items: center; border: 1px solid var(--border); border-radius: 50%;
+    color: var(--muted); font-size: 16px; line-height: 1; flex: 0 0 auto;
+}
+.wg-peer-endpoint-settings[open] > summary {
+    border-bottom: 1px solid var(--border);
+}
+.wg-peer-endpoint-settings[open] > summary::after { content: "−"; }
+.wg-peer-endpoint-body-actions {
+    display: flex; justify-content: flex-end; margin-bottom: 12px;
+}
+.wg-peer-endpoint-summary-value {
+    min-width: 0; max-width: 280px; overflow-wrap: anywhere; text-align: right;
+}
+.wg-peer-endpoint-settings-body { padding: 14px; }
+.wg-peer-discovery-overview > h2 { flex-wrap: wrap; }
+.wg-peer-discovery-known-devices {
+    display: grid; gap: 3px; margin: 6px 0 0; padding: 0;
+    list-style: none;
+}
+.wg-peer-discovery-known-devices a { font-weight: 600; }
+.wg-peer-discovery-parent {
+    border-top: 1px solid var(--border);
+}
+.wg-peer-discovery-parent > summary {
+    display: grid; grid-template-columns: minmax(0, 1fr) 64px 24px;
+    align-items: center;
+    gap: 12px; padding: 12px 18px; cursor: pointer;
+    list-style: none; font-weight: 600;
+}
+.wg-peer-discovery-parent > summary > span:first-child {
+    min-width: 0; overflow-wrap: anywhere;
+}
+.wg-peer-discovery-parent > summary .wg-peer-discovery-count {
+    grid-column: 2; justify-self: end; width: 52px; text-align: center;
+}
+.wg-peer-discovery-parent > summary::-webkit-details-marker { display: none; }
+.wg-peer-discovery-parent > summary::after {
+    content: "+"; display: inline-grid; width: 24px; height: 24px;
+    place-items: center; border: 1px solid var(--border); border-radius: 50%;
+    color: var(--muted); font-size: 16px; line-height: 1;
+    grid-column: 3; justify-self: end;
+}
+.wg-peer-discovery-parent[open] > summary { border-bottom: 1px solid var(--border); }
+.wg-peer-discovery-parent[open] > summary::after { content: "−"; }
 .wg-peer-settings-form { display: grid; gap: 12px; margin-top: 16px; }
 .wg-peer-endpoint-row {
     display: grid; grid-template-columns: minmax(0, 1fr) auto;
@@ -25,22 +93,12 @@
 }
 .wg-peer-endpoint-row input { min-width: 0; }
 .wg-peer-dnat-settings {
-    margin-top: 4px; padding: 12px; border: 1px solid var(--border);
-    border-radius: var(--radius); background: var(--panel-2);
+    margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);
 }
-.wg-peer-dnat-settings summary {
-    display: flex; justify-content: space-between; align-items: center;
-    gap: 12px; cursor: pointer; font-weight: 600;
-    list-style: none;
+.wg-peer-dnat-settings h3 {
+    margin: 0 0 8px; font-size: 13px; font-weight: 700;
 }
-.wg-peer-dnat-settings summary::-webkit-details-marker { display: none; }
-.wg-peer-dnat-settings summary::after {
-    content: "+"; display: inline-grid; width: 24px; height: 24px;
-    place-items: center; border: 1px solid var(--border); border-radius: 50%;
-    color: var(--muted); font-size: 16px; line-height: 1;
-}
-.wg-peer-dnat-settings[open] summary::after { content: "−"; }
-.wg-peer-dnat-body { padding-top: 8px; }
+.wg-peer-dnat-settings p { margin: 8px 0; }
 .wg-peer-copy-value { cursor: pointer; font: inherit; }
 .wg-peer-name-copy:hover::after { color: var(--accent); }
 .wg-peer-name-copy {
@@ -71,6 +129,12 @@
     flex-wrap: wrap; gap: 10px; margin: 12px 0;
 }
 .wg-peer-export-formats { margin: 0; }
+.wg-peer-export-formats .btn.active,
+.wg-peer-export-formats .btn.active:hover {
+    background: var(--accent-soft); border-color: var(--accent);
+    color: var(--accent); font-weight: 700;
+    box-shadow: inset 0 -2px 0 var(--accent);
+}
 .wg-peer-export-actions {
     display: flex; align-items: center; gap: 8px; margin-left: auto;
     padding-left: 14px; border-left: 1px solid var(--border);
@@ -95,9 +159,15 @@
 #wg-peer-export-qr svg { width: min(100%, 280px); height: auto; background: #fff; }
 #wg-peer-export-text { width: 100%; }
 @media (max-width: 640px) {
-    .wg-peer-actions { min-width: 300px; }
+    .wg-peer-actions { min-width: 191px; }
+    .wg-peer-page-actions { width: 100%; justify-content: flex-start; }
+    .wg-peer-create-open { order: -1; }
     .wg-peer-endpoint-row { grid-template-columns: 1fr; }
     .wg-peer-endpoint-row .btn { justify-self: start; }
+    .wg-peer-endpoint-settings-body { padding: 10px; }
+    .wg-peer-endpoint-settings > summary { padding: 10px; }
+    .wg-peer-endpoint-body-actions { justify-content: flex-start; }
+    .wg-peer-endpoint-summary-value { text-align: left; }
     .wg-peer-export-actions {
         width: 100%; margin-left: 0; padding: 10px 0 0;
         border-left: 0; border-top: 1px solid var(--border);
