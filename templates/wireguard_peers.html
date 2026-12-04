@@ -147,6 +147,17 @@
     <div class="table-wrap">
         <table id="wg-peer-table" data-dnat-enabled="{{ 'true' if show_dnat_column else 'false' }}"
                data-can-add-device="{{ 'true' if can_add_device else 'false' }}">
+            <colgroup>
+                <col class="wg-peer-col-name">
+                <col class="wg-peer-col-ip">
+                {% if show_dnat_column %}
+                <col class="wg-peer-col-dnat">
+                {% endif %}
+                <col class="wg-peer-col-status">
+                <col class="wg-peer-col-endpoint">
+                <col class="wg-peer-col-traffic">
+                <col class="wg-peer-col-actions">
+            </colgroup>
             <thead><tr>
                 <th><button class="table-sort" type="button" data-sort="name">Имя</button></th>
                 <th><button class="table-sort" type="button" data-sort="ip">IP</button></th>
