@@ -104,13 +104,25 @@
         page = Math.min(page, pages);
         const visible = found.slice((page - 1) * pageSize, page * pageSize);
         tbody.innerHTML = visible.map((peer) => {
+            const pskLabel = T('Используется PSK');
+            const pskIndicator = peer.uses_psk
+                ? `<span class="wg-peer-psk-indicator" role="img"
+                    aria-label="${escapeHtml(pskLabel)}" title="${escapeHtml(pskLabel)}">
+                    <svg aria-hidden="true" viewBox="0 0 16 16" focusable="false"
+                         fill="none" stroke="currentColor" stroke-width="1.4"
+                         stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 1.5 13.5 3.5v4.1c0 3.3-2.2 5.7-5.5 7-3.3-1.3-5.5-3.7-5.5-7V3.5L8 1.5Z"/>
+                        <path d="m5.5 7.7 1.7 1.7 3.4-3.5"/>
+                    </svg>
+                </span>`
+                : '';
             const disabled = peer.connection_status === 'disabled'
-                ? `<span class="badge offline">${escapeHtml(T('Отключён'))}</span>`
+                ? `<span class="badge offline">${escapeHtml(T('Отключён'))}${pskIndicator}</span>`
                 : '';
             const connection = peer.connection_status === 'connected'
-                ? `<span class="badge online"><span class="led"></span>${escapeHtml(T('Подключён'))}</span>`
+                ? `<span class="badge online"><span class="led"></span>${escapeHtml(T('Подключён'))}${pskIndicator}</span>`
                 : peer.connection_status === 'disconnected'
-                    ? `<span class="badge unknown">${escapeHtml(T('Не подключён'))}</span>`
+                    ? `<span class="badge unknown">${escapeHtml(T('Не подключён'))}${pskIndicator}</span>`
                     : '';
             const handshake = peer.connection_status === 'connected' && peer.handshake
                 ? `<span class="wg-peer-handshake">${escapeHtml(peer.handshake)}</span>`

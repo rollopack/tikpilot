@@ -466,6 +466,7 @@ def _peer_row(peer: dict[str, Any], dnat_base: int | None = None,
         "disabled": disabled,
         "connected": connected,
         "connection_status": "disabled" if disabled else "connected" if connected else "disconnected",
+        "uses_psk": bool(str(peer.get("preshared-key") or "").strip()),
         "managed_devices": (managed_devices_by_ip or {}).get(
             clients.normalize_ip(assigned_ip), []),
     }
@@ -805,6 +806,9 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
     name = str(payload.get("name") or "").strip()
     if not name or len(name) > 128:
         return _error(request, user, "Имя обязательно; максимум 128 символов.", 400)
+    psk_enabled = payload.get("psk", True)
+    if not isinstance(psk_enabled, bool) or not psk_enabled:
+        return _error(request, user, "Для клиентского peer PSK обязательна.", 400)
 
     from ..sessions import pool
 
@@ -836,18 +840,23 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
         if not assigned_ip:
             return _error(request, user, "В подсети WireGuard нет свободных IP-адресов.", 409)
         private, public = wg.generate_keypair()
+        preshared_key = wg.generate_psk()
         # Verifica prerequisiti prima della mutazione: non lasciare un peer
         # creato quando non è possibile consegnare una configurazione valida.
         try:
-            exports = _config_payload(name, assigned_ip, private, hub, allowed_ips)
+            exports = _config_payload(
+                name, assigned_ip, private, hub, allowed_ips, preshared_key,
+            )
         except (ValueError, TypeError) as exc:
             return _error(request, user, str(exc), 400)
-        mt.cmd("/interface/wireguard/peers/add", **{
+        peer_attributes = {
             "interface": interface_name,
             "name": name,
             "public-key": public,
+            "preshared-key": preshared_key,
             "allowed-address": f"{assigned_ip}/32" if ":" not in assigned_ip else f"{assigned_ip}/128",
-        })
+        }
+        mt.cmd("/interface/wireguard/peers/add", **peer_attributes)
 
     log_audit(user["username"], "Creato peer client WireGuard", name,
               f"{device['name']} · {interface_name} · {assigned_ip}", ip=client_ip(request))
@@ -951,14 +960,19 @@ def regenerate_peer_client(request: Request, payload: dict = Body(default={}),
             return _error(request, user, "У peer не назначен IP-адрес хоста.", 400)
         hub, allowed_ips, _ = _hub(device, state, interface)
         private, public = wg.generate_keypair()
+        preshared_key = str(peer.get("preshared-key") or "") or wg.generate_psk()
         try:
             exports = _config_payload(
                 str(peer.get("name") or "peer"), assigned_ip, private, hub, allowed_ips,
-                str(peer.get("preshared-key") or ""),
+                preshared_key,
             )
         except (ValueError, TypeError) as exc:
             return _error(request, user, str(exc), 400)
-        mt.cmd("/interface/wireguard/peers/set", **{".id": peer_id, "public-key": public})
+        mt.cmd("/interface/wireguard/peers/set", **{
+            ".id": peer_id,
+            "public-key": public,
+            "preshared-key": preshared_key,
+        })
 
     name = str(peer.get("name") or peer_id)
     log_audit(user["username"], "Rigenerata chiave peer client WireGuard", name,

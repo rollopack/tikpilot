@@ -9120,6 +9120,7 @@ def test_wireguard_peer_create_action_is_in_page_header_and_uses_modal(client, r
     )[0]
     assert 'id="wg-peer-create-form"' in modal
     assert 'id="wg-peer-name"' in modal
+    assert 'id="wg-peer-psk"' not in modal
     assert "Свободный IP назначается автоматически" in modal
     assert '<h2>Создать peer</h2>' not in page
     assert 'class="btn active" type="button" data-export-format="rsc"' in page
@@ -9133,6 +9134,7 @@ def test_wireguard_peer_create_action_is_in_page_header_and_uses_modal(client, r
     assert 'value="Ester Fonte - AP App. Ospiti"' in prefilled.text
     script = client.get("/static/wireguard_peers.js").text
     assert "root.getElementById('wg-peer-name').value.trim()" in script
+    assert "psk:" not in script
 
 
 def test_wireguard_peer_actions_use_icon_controls_with_tooltips_and_labels(client):
@@ -9182,6 +9184,35 @@ def test_wireguard_peer_connection_badge_requires_recent_handshake():
     assert not disabled["connected"]
     assert disabled["connection_status"] == "disabled"
     assert disabled["handshake"] == ""
+
+
+def test_wireguard_peer_row_exposes_psk_presence_without_exposing_the_key():
+    from app.routes.wireguard_peers import _peer_row
+
+    secret = "sensitive-preshared-key"
+    with_psk = _peer_row({
+        ".id": "*psk", "interface": "wg0", "name": "protected",
+        "preshared-key": secret,
+    })
+    without_psk = _peer_row({
+        ".id": "*plain", "interface": "wg0", "name": "legacy",
+    })
+
+    assert with_psk["uses_psk"] is True
+    assert without_psk["uses_psk"] is False
+    assert "preshared-key" not in with_psk
+    assert secret not in str(with_psk)
+
+
+def test_wireguard_peer_table_places_psk_shield_in_the_status_badge(client):
+    script = client.get("/static/wireguard_peers.js").text
+
+    assert "peer.uses_psk" in script
+    assert "const pskIndicator = peer.uses_psk" in script
+    assert "wg-peer-psk-indicator" in script
+    assert script.count("${pskIndicator}") == 3
+    assert "wg-peer-psk-badge" not in script
+    assert "T('Используется PSK')" in script
 
 
 def test_wireguard_peer_table_exposes_state_and_traffic_sort_controls(client, router):
@@ -9695,7 +9726,9 @@ def test_wireguard_peer_client_create_returns_ephemeral_client_exports(client, r
     body = response.json()
     assert body["peer"]["ip"] == "10.30.0.2"
     assert "PrivateKey = " in body["peer"]["config"]
+    assert "PresharedKey = " in body["peer"]["config"]
     assert "/interface/wireguard/peers" in body["peer"]["script"]
+    assert "preshared-key=" in body["peer"]["script"]
     assert 'add name="wg-10-30-0-2"' in body["peer"]["script"]
     assert "/ip/firewall/address-list\nadd address=10.30.0.1 list=MANAGEMENT" in body["peer"]["script"]
     assert body["peer"]["qr"].startswith("<svg")
@@ -9703,6 +9736,71 @@ def test_wireguard_peer_client_create_returns_ephemeral_client_exports(client, r
     assert peer["interface"] == "wg-hub"
     assert peer["allowed-address"] == "10.30.0.2/32"
     assert peer["public-key"]
+    assert peer["preshared-key"]
+
+
+def test_wireguard_peer_client_psk_is_generated_exported_and_not_exposed_in_list_or_database(
+    client, router,
+):
+    import base64
+
+    from app.database import query
+
+    device_id = _wireguard_peer_device(client, router, "wg-peer-psk")
+    response = client.post("/api/wg/peers/create", json={
+        "device_id": device_id, "interface": "wg-hub", "name": "PSK client",
+    })
+
+    assert response.status_code == 200, response.text
+    assert response.headers["cache-control"] == "no-store"
+    peer = next(p for p in router.wg_peers if p.get("name") == "PSK client")
+    psk = peer["preshared-key"]
+    assert len(base64.b64decode(psk, validate=True)) == 32
+
+    exports = response.json()["peer"]
+    assert f"PresharedKey = {psk}" in exports["config"]
+    assert f'preshared-key="{psk}"' in exports["script"]
+    assert exports["qr"].startswith("<svg")
+
+    snapshot = client.get(
+        f"/api/wg/peers?device_id={device_id}&interface=wg-hub",
+    )
+    assert snapshot.status_code == 200
+    assert psk not in snapshot.text
+    for table in ("devices", "audit_log", "jobs", "job_items"):
+        assert psk not in str([dict(row) for row in query(f"SELECT * FROM {table}")]), table
+
+
+def test_wireguard_peer_client_psk_is_preserved_when_regenerating_client_key(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-peer-psk-regenerate")
+    created = client.post("/api/wg/peers/create", json={
+        "device_id": device_id, "interface": "wg-hub", "name": "Rotating PSK client",
+        "psk": True,
+    })
+    assert created.status_code == 200, created.text
+    peer = next(p for p in router.wg_peers if p.get("name") == "Rotating PSK client")
+    psk = peer["preshared-key"]
+
+    regenerated = client.post("/api/wg/peers/regenerate", json={
+        "device_id": device_id, "interface": "wg-hub", "id": peer[".id"],
+    })
+
+    assert regenerated.status_code == 200, regenerated.text
+    assert f"PresharedKey = {psk}" in regenerated.json()["peer"]["config"]
+    assert f'preshared-key="{psk}"' in regenerated.json()["peer"]["script"]
+    assert peer["preshared-key"] == psk
+
+
+def test_wireguard_peer_client_psk_cannot_be_disabled(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-peer-psk-invalid")
+
+    response = client.post("/api/wg/peers/create", json={
+        "device_id": device_id, "interface": "wg-hub", "name": "Invalid PSK",
+        "psk": False,
+    })
+
+    assert response.status_code == 400
+    assert not any(p.get("name") == "Invalid PSK" for p in router.wg_peers)
 
 
 def test_wireguard_peer_ip_allocation_skips_every_local_interface_address(client, router):
@@ -9814,7 +9912,8 @@ def test_wireguard_peer_client_lifecycle_is_limited_to_selected_interface(client
     updated = next(p for p in router.wg_peers if p[".id"] == "*wg-managed")
     assert updated["public-key"] != "OLDKEY="
     assert "PrivateKey = " in body["config"]
-    assert "PresharedKey" not in body["config"]
+    assert "PresharedKey = " in body["config"]
+    assert updated["preshared-key"]
 
     deleted = client.post("/api/wg/peers/delete", json={
         "device_id": device_id, "interface": "wg-hub", "id": "*wg-managed",

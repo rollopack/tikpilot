@@ -255,6 +255,8 @@
   "Новый": "New",
   "Открыть peer": "Open peer",
   "В сохранённом Neighbor Discovery выбранных peer нет соседей MikroTik.": "No MikroTik neighbors were found in saved Neighbor Discovery for the selected peers.",
+  "Для клиентского peer PSK обязательна.": "Client peers require a pre-shared key (PSK).",
+  "Используется PSK": "Uses a pre-shared key (PSK)",
   "Свободный IP назначается автоматически. Приватный ключ показывается только один раз.": "A free IP is assigned automatically. The private key is shown only once.",
   "Не удалось скопировать порт DNAT.": "Could not copy the DNAT port.",
   "Порт DNAT скопирован в буфер обмена.": "DNAT port copied to clipboard.",

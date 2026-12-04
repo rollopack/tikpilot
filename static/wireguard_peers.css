@@ -115,6 +115,13 @@
 .wg-peer-name-copy:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wg-peer-ip-badge, .wg-peer-dnat-copy { white-space: nowrap; }
 .wg-peer-name-cell { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wg-peer-psk-indicator {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 13px; height: 13px; margin-left: 2px; flex: 0 0 13px;
+}
+.wg-peer-psk-indicator svg {
+    display: block; width: 13px; height: 13px;
+}
 .wg-peer-name-link {
     display: inline-block; max-width: 300px; overflow: hidden;
     text-overflow: ellipsis; white-space: nowrap; font-weight: 600;
