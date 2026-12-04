@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import ipaddress
 import re
 
@@ -165,18 +164,15 @@ def routeros_quote(value: str) -> str:
     return f'"{escaped}"'
 
 
-def client_interface_name(address: str) -> str:
-    """Nome RouterOS corto e deterministico, senza incorporare il nome del peer."""
-    parsed = ipaddress.ip_address(address)
-    if parsed.version == 4:
-        return f"wg-{str(parsed).replace('.', '-')}"
-    suffix = hashlib.sha256(str(parsed).encode()).hexdigest()[:8]
-    return f"wg6-{suffix}"
+def client_interface_name(server_interface: str) -> str:
+    """Nome locale dell'interfaccia WireGuard, derivato dall'interfaccia server."""
+    return str(server_interface or "").strip().lower()
 
 
 def build_routeros_script(*, client_ip: str, prefix: int, server_ip: str,
                           private_key: str, server_public_key: str,
                           server_endpoint: str, allowed_ips: list[str],
+                          interface_name: str,
                           preshared_key: str = "") -> str:
     """Create a minimal client setup and mark the server IP as MANAGEMENT."""
     if not private_key or not server_public_key or not server_endpoint or not allowed_ips:
@@ -194,7 +190,7 @@ def build_routeros_script(*, client_ip: str, prefix: int, server_ip: str,
     if client_address.version != server_address.version:
         raise ValueError("Адреса клиента и сервера должны принадлежать одной IP-семье.")
 
-    interface = client_interface_name(client_ip)
+    interface = client_interface_name(interface_name)
     address = routeros_quote(f"{client_ip}/{prefix}")
     address_command = f"add address={address} interface={routeros_quote(interface)}"
     if client_address.version == 4:

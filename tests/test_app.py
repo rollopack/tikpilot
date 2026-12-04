@@ -9250,10 +9250,12 @@ def test_wireguard_client_script_includes_server_management_address():
     script = build_routeros_script(
         client_ip="10.30.0.5", prefix=24, private_key="PRIVATE=",
         server_public_key="SERVER=", server_endpoint="vpn.example.com:13231",
-        allowed_ips=["10.30.0.0/24"], server_ip="3.0.0.1", preshared_key="SHARED=",
+        allowed_ips=["10.30.0.0/24"], server_ip="3.0.0.1",
+        interface_name="Wireguard-Resnovae", preshared_key="SHARED=",
     )
 
-    assert 'add name="wg-10-30-0-5"' in script
+    assert 'add name="wireguard-resnovae"' in script
+    assert 'interface="wireguard-resnovae"' in script
     assert 'add address="10.30.0.5/24" network="10.30.0.0"' in script
     assert "/ip/firewall/address-list\nadd address=3.0.0.1 list=MANAGEMENT" in script
     peer_command = next(line for line in script.splitlines()
@@ -9262,10 +9264,10 @@ def test_wireguard_client_script_includes_server_management_address():
     assert 'preshared-key="SHARED="' not in script.split("/ip/firewall/address-list")[1]
 
 
-def test_wireguard_client_routeros_interface_name_uses_only_its_ip():
+def test_wireguard_client_routeros_interface_name_uses_lowercase_server_interface():
     from app.wireguard_clients import client_interface_name
 
-    assert client_interface_name("3.0.0.5") == "wg-3-0-0-5"
+    assert client_interface_name("Wireguard-ResNovae") == "wireguard-resnovae"
 
 
 def test_wireguard_public_endpoint_accepts_host_or_ip_with_optional_port():
@@ -9717,9 +9719,11 @@ def test_wireguard_peer_router_selector_excludes_inactive_interfaces(client, rou
 
 def test_wireguard_peer_client_create_returns_ephemeral_client_exports(client, router):
     device_id = _wireguard_peer_device(client, router, "wg-peer-create")
+    router.wg_interfaces[0]["name"] = "Wireguard-ResNovae"
+    router.ip_addresses[-1]["interface"] = "Wireguard-ResNovae"
 
     response = client.post("/api/wg/peers/create", json={
-        "device_id": device_id, "interface": "wg-hub", "name": "Telefono",
+        "device_id": device_id, "interface": "Wireguard-ResNovae", "name": "Telefono",
     })
 
     assert response.status_code == 200, response.text
@@ -9729,11 +9733,13 @@ def test_wireguard_peer_client_create_returns_ephemeral_client_exports(client, r
     assert "PresharedKey = " in body["peer"]["config"]
     assert "/interface/wireguard/peers" in body["peer"]["script"]
     assert "preshared-key=" in body["peer"]["script"]
-    assert 'add name="wg-10-30-0-2"' in body["peer"]["script"]
+    assert 'add name="wireguard-resnovae"' in body["peer"]["script"]
+    assert 'network="10.30.0.0" interface="wireguard-resnovae"' in body["peer"]["script"]
+    assert body["peer"]["script"].count('interface="wireguard-resnovae"') == 2
     assert "/ip/firewall/address-list\nadd address=10.30.0.1 list=MANAGEMENT" in body["peer"]["script"]
     assert body["peer"]["qr"].startswith("<svg")
     peer = next(p for p in router.wg_peers if p.get("name") == "Telefono")
-    assert peer["interface"] == "wg-hub"
+    assert peer["interface"] == "Wireguard-ResNovae"
     assert peer["allowed-address"] == "10.30.0.2/32"
     assert peer["public-key"]
     assert peer["preshared-key"]
@@ -9773,8 +9779,11 @@ def test_wireguard_peer_client_psk_is_generated_exported_and_not_exposed_in_list
 
 def test_wireguard_peer_client_psk_is_preserved_when_regenerating_client_key(client, router):
     device_id = _wireguard_peer_device(client, router, "wg-peer-psk-regenerate")
+    router.wg_interfaces[0]["name"] = "Wireguard-ResNovae"
+    router.ip_addresses[-1]["interface"] = "Wireguard-ResNovae"
     created = client.post("/api/wg/peers/create", json={
-        "device_id": device_id, "interface": "wg-hub", "name": "Rotating PSK client",
+        "device_id": device_id, "interface": "Wireguard-ResNovae",
+        "name": "Rotating PSK client",
         "psk": True,
     })
     assert created.status_code == 200, created.text
@@ -9782,12 +9791,13 @@ def test_wireguard_peer_client_psk_is_preserved_when_regenerating_client_key(cli
     psk = peer["preshared-key"]
 
     regenerated = client.post("/api/wg/peers/regenerate", json={
-        "device_id": device_id, "interface": "wg-hub", "id": peer[".id"],
+        "device_id": device_id, "interface": "Wireguard-ResNovae", "id": peer[".id"],
     })
 
     assert regenerated.status_code == 200, regenerated.text
     assert f"PresharedKey = {psk}" in regenerated.json()["peer"]["config"]
     assert f'preshared-key="{psk}"' in regenerated.json()["peer"]["script"]
+    assert 'add name="wireguard-resnovae"' in regenerated.json()["peer"]["script"]
     assert peer["preshared-key"] == psk
 
 

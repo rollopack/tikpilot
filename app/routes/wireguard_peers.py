@@ -484,6 +484,7 @@ def _find_peer(peers: list[dict[str, Any]], peer_id: str,
 
 def _config_payload(name: str, client_ip: str, private_key: str,
                     hub: wg.Hub, allowed_ips: list[str],
+                    interface_name: str,
                     preshared_key: str = "") -> dict[str, str]:
     if not hub.tunnel_address or not hub.public_key or not hub.public_host or not hub.listen_port:
         raise ValueError("Недоступны endpoint, публичный ключ, порт или адрес туннеля сервера.")
@@ -512,7 +513,8 @@ def _config_payload(name: str, client_ip: str, private_key: str,
         client_ip=client_ip, prefix=prefix, server_ip=server_ip,
         private_key=private_key,
         server_public_key=hub.public_key, server_endpoint=endpoint,
-        allowed_ips=allowed_ips, preshared_key=preshared_key,
+        allowed_ips=allowed_ips, interface_name=interface_name,
+        preshared_key=preshared_key,
     )
     return {
         "config": config,
@@ -845,7 +847,8 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
         # creato quando non è possibile consegnare una configurazione valida.
         try:
             exports = _config_payload(
-                name, assigned_ip, private, hub, allowed_ips, preshared_key,
+                name, assigned_ip, private, hub, allowed_ips, interface_name,
+                preshared_key,
             )
         except (ValueError, TypeError) as exc:
             return _error(request, user, str(exc), 400)
@@ -964,7 +967,7 @@ def regenerate_peer_client(request: Request, payload: dict = Body(default={}),
         try:
             exports = _config_payload(
                 str(peer.get("name") or "peer"), assigned_ip, private, hub, allowed_ips,
-                preshared_key,
+                interface_name, preshared_key,
             )
         except (ValueError, TypeError) as exc:
             return _error(request, user, str(exc), 400)
