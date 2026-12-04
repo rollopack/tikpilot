@@ -30,6 +30,16 @@
                 {% endfor %}
             </select>
             {% endif %}
+            <label class="check" for="wg-peer-discovery-hide-known">
+                <input type="checkbox" id="wg-peer-discovery-hide-known" name="hide_known"
+                       value="1" {% if hide_known %}checked{% endif %}>
+                <span>{{ "Скрыть устройства, уже добавленные в инвентарь" | t }}</span>
+            </label>
+            <label class="check" for="wg-peer-discovery-hide-duplicates">
+                <input type="checkbox" id="wg-peer-discovery-hide-duplicates" name="hide_duplicates"
+                       value="1" {% if hide_duplicates %}checked{% endif %}>
+                <span>{{ "Скрыть дубликаты" | t }}</span>
+            </label>
         </form>
         {% if selected_device and interface %}
         <a class="btn" href="/wireguard/peers?device_id={{ device_id }}&amp;interface={{ interface | urlencode }}">
@@ -62,7 +72,7 @@
     </h2>
     <div class="panel-body">
         <p class="small muted">
-            {{ "Показаны MikroTik из сохранённого Neighbor Discovery peer-роутеров. Локальный IP — только справочная информация, не endpoint." | t }}
+            {{ "Показаны MikroTik из сохранённого Neighbor Discovery peer-роутеров. Локальный IP указан только для справки и не используется как endpoint." | t }}
         </p>
         {% if discovered_neighbors %}
         {% for group in discovered_neighbors %}
@@ -147,6 +157,8 @@
             </div>
         </details>
         {% endfor %}
+        {% elif hide_known or hide_duplicates %}
+        <div class="empty">{{ "Нет соседей MikroTik для отображения с активным фильтром." | t }}</div>
         {% else %}
         <div class="empty">{{ "В сохранённом Neighbor Discovery выбранных peer нет соседей MikroTik." | t }}</div>
         {% endif %}
@@ -162,6 +174,12 @@
         document.getElementById('wg-peer-discovery-select-form').submit();
     });
     document.getElementById('wg-peer-discovery-interface')?.addEventListener('change', function () {
+        document.getElementById('wg-peer-discovery-select-form').submit();
+    });
+    document.getElementById('wg-peer-discovery-hide-known')?.addEventListener('change', function () {
+        document.getElementById('wg-peer-discovery-select-form').submit();
+    });
+    document.getElementById('wg-peer-discovery-hide-duplicates')?.addEventListener('change', function () {
         document.getElementById('wg-peer-discovery-select-form').submit();
     });
 </script>

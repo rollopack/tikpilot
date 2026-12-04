@@ -333,6 +333,34 @@ def _discovered_neighbors(
     return result
 
 
+def _filter_discovered_neighbors(
+    groups: list[dict[str, Any]], *, hide_known: bool, hide_duplicates: bool,
+) -> list[dict[str, Any]]:
+    if not hide_known and not hide_duplicates:
+        return groups
+
+    visible_groups = []
+    seen: set[tuple[str, str]] = set()
+    for group in groups:
+        neighbors = []
+        for neighbor in group["neighbors"]:
+            if hide_known and neighbor["already_known"]:
+                continue
+            if hide_duplicates:
+                mac = _neighbor_mac_key(neighbor.get("mac"))
+                identity = str(neighbor.get("identity") or "").strip().casefold()
+                # Private IP addresses can be reused by unrelated remote networks.
+                key = ("mac", mac) if mac else ("identity", identity)
+                if key[1]:
+                    if key in seen:
+                        continue
+                    seen.add(key)
+            neighbors.append(neighbor)
+        if neighbors:
+            visible_groups.append({**group, "neighbors": neighbors})
+    return visible_groups
+
+
 def _configured_interface(device_id: int,
                           active: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Prefer an active interface with saved peer settings to a bare first interface."""
@@ -577,6 +605,7 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
 
 @router.get("/wireguard/peers/discovery")
 def peer_discovery_page(request: Request, device_id: int = 0, interface: str = "",
+                        hide_known: bool = False, hide_duplicates: bool = False,
                         user=Depends(require(PERMISSION))):
     devices = _devices(user)
     available_device_ids = {int(device["id"]) for device in devices}
@@ -605,6 +634,8 @@ def peer_discovery_page(request: Request, device_id: int = 0, interface: str = "
         "discovered_neighbors": [],
         "neighbor_count": 0,
         "known_neighbor_count": 0,
+        "hide_known": hide_known,
+        "hide_duplicates": hide_duplicates,
         "can_create_peer": False,
     }
     if device_id:
@@ -644,7 +675,11 @@ def peer_discovery_page(request: Request, device_id: int = 0, interface: str = "
                     for peer in state["peers"]
                     if peer.get("interface") == context["interface"]
                 ]
-                context["discovered_neighbors"] = _discovered_neighbors(peers, user)
+                context["discovered_neighbors"] = _filter_discovered_neighbors(
+                    _discovered_neighbors(peers, user),
+                    hide_known=hide_known,
+                    hide_duplicates=hide_duplicates,
+                )
                 all_neighbors = [
                     neighbor
                     for group in context["discovered_neighbors"]

@@ -17,6 +17,7 @@ import re
 import sys
 import tempfile
 import time
+from html import unescape
 from html.parser import HTMLParser
 
 import pytest
@@ -8656,14 +8657,23 @@ def _save_peer_discovery_neighbor(device_id: int, *, identity: str = "",
     )
 
 
-def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(client, router):
-    from app.database import execute
+def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(
+    client, router, request,
+):
+    from app.database import execute, query_one
 
     hub_id = _wireguard_peer_device(client, router, "wg-discovery-hub")
     parent_a = _add_device(client, router, "neighbor-parent-a")
     parent_b = _add_device(client, router, "neighbor-parent-b")
     unlinked_parent = _add_device(client, router, "neighbor-not-a-wg-peer")
     already_managed_id = _add_device(client, router, "wg-discovery-managed-neighbor")
+    for device_id in (parent_a, parent_b, unlinked_parent, already_managed_id):
+        original_host = query_one("SELECT host FROM devices WHERE id=?", (device_id,))["host"]
+        request.addfinalizer(
+            lambda device_id=device_id, host=original_host: execute(
+                "UPDATE devices SET host=? WHERE id=?", (host, device_id),
+            )
+        )
     execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", parent_a))
     execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.3", parent_b))
     execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.4", unlinked_parent))
@@ -8700,12 +8710,12 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(cl
     ])
 
     _save_peer_discovery_neighbor(
-        parent_a, identity="AP-Sklad", address="192.168.88.20",
+        parent_a, identity="AP-Sklad-discovery", address="192.168.88.20",
         mac="48:8F:5A:11:22:33", platform="MikroTik", board="cAP ac",
         version="7.14.3",
     )
     _save_peer_discovery_neighbor(
-        parent_a, identity="AP-Sklad", address="192.168.88.21",
+        parent_a, identity="AP-Sklad-discovery", address="192.168.88.21",
         mac="48-8F-5A-11-22-33", platform="MikroTik RouterOS", board="cAP ac",
     )
     _save_peer_discovery_neighbor(
@@ -8738,7 +8748,7 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(cl
     assert 'id="wg-peer-discovery"' not in page.text
     assert 'href="/wireguard/peers/discovery?' in page.text
     assert not any(
-        peer.get("name") == "neighbor-parent-a - AP-Sklad"
+        peer.get("name") == "neighbor-parent-a - AP-Sklad-discovery"
         for peer in router.wg_peers
     ), "rendering discovery must not create a peer"
 
@@ -8754,7 +8764,7 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(cl
         f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub",
     )
     assert neighbor_page.status_code == 200, neighbor_page.text
-    assert "AP-Sklad" in neighbor_page.text
+    assert "AP-Sklad-discovery" in neighbor_page.text
     assert "AP-Cellar" in neighbor_page.text
     assert "already-managed-neighbor" in neighbor_page.text
     assert "non-mikrotik-switch" not in neighbor_page.text
@@ -8768,7 +8778,7 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(cl
     generated = client.post("/api/wg/peers/create", json={
         "device_id": hub_id,
         "interface": "wg-hub",
-        "name": "neighbor-parent-a - AP-Sklad",
+        "name": "neighbor-parent-a - AP-Sklad-discovery",
     })
     assert generated.status_code == 200, generated.text
     config = generated.json()["peer"]["config"]
@@ -8776,18 +8786,24 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(cl
     assert "Address = 10.30.0.6/32" in config
     assert "AllowedIPs = 10.30.0.0/24" in config
     assert "192.168.88.20" not in config
-    for device_id in (parent_a, parent_b, unlinked_parent, already_managed_id):
-        execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", device_id))
     client.get("/lang/ru", follow_redirects=False)
 
 
-def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(client, router):
+@pytest.mark.parametrize(
+    ("hide_known", "only_known"),
+    [(None, False), ("0", False), ("1", False), ("1", True)],
+)
+def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(
+    client, router, hide_known, only_known,
+):
     from app.database import execute
 
     hub_id = _wireguard_peer_device(client, router, "wg-discovery-dedicated-page")
     parent_id = _add_device(client, router, "discovery-parent")
+    known_only_parent_id = _add_device(client, router, "discovery-known-only-parent")
     known_id = _add_device(client, router, "inventory-known-neighbor")
-    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", parent_id))
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.220", parent_id))
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.221", known_only_parent_id))
     execute(
         "UPDATE devices SET identity=? WHERE id=?",
         ("already-known-router", known_id),
@@ -8796,9 +8812,22 @@ def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(client, rou
         ".id": "*wg-discovery-parent",
         "interface": "wg-hub",
         "name": "peer-parent",
-        "allowed-address": "10.30.0.2/32",
+        "allowed-address": "10.30.0.220/32",
         "disabled": "false",
     })
+    router.wg_peers.append({
+        ".id": "*wg-discovery-known-only-parent",
+        "interface": "wg-hub",
+        "name": "peer-known-only-parent",
+        "allowed-address": "10.30.0.221/32",
+        "disabled": "false",
+    })
+    _save_peer_discovery_neighbor(
+        known_only_parent_id,
+        identity="already-known-router",
+        address="192.168.1.20",
+        platform="MikroTik",
+    )
     _save_peer_discovery_neighbor(
         parent_id,
         identity="already-known-router",
@@ -8806,30 +8835,149 @@ def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(client, rou
         mac="64:D1:54:D4:72:D8",
         platform="MikroTik",
     )
-    _save_peer_discovery_neighbor(
-        parent_id,
-        identity="new-router",
-        address="192.168.1.21",
-        mac="64:D1:54:D4:72:D9",
-        platform="MikroTik",
-    )
+    if not only_known:
+        _save_peer_discovery_neighbor(
+            parent_id,
+            identity="new-router",
+            address="192.168.1.21",
+            mac="64:D1:54:D4:72:D9",
+            platform="MikroTik",
+        )
 
     client.get("/lang/it", follow_redirects=False)
     response = client.get(
-        f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub",
+        f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub"
+        + (f"&hide_known={hide_known}" if hide_known is not None else ""),
     )
 
     assert response.status_code == 200, response.text
-    assert "already-known-router" in response.text
-    assert "new-router" in response.text
-    assert f'href="/devices/{known_id}"' in response.text
-    assert "Già presente nell’inventario" in response.text
+    checkbox = re.search(r'<input\b[^>]*name="hide_known"[^>]*>', response.text)
+    assert checkbox is not None
+    assert ("checked" in checkbox.group()) == (hide_known == "1")
+    assert "Nascondi i device già presenti nell’inventario" in response.text
+    assert ("already-known-router" in response.text) == (hide_known != "1")
+    assert (f'href="/devices/{known_id}"' in response.text) == (hide_known != "1")
+    assert ("Già presente nell’inventario" in response.text) == (hide_known != "1")
+    assert ("discovery-known-only-parent</strong>" in response.text) == (hide_known != "1")
+    assert ("new-router" in response.text) == (not only_known)
+    assert ("discovery-parent</strong>" in response.text) == (not only_known)
     assert "porta 13231" in response.text
-    assert "create_name=" in response.text
-    assert "wg-peer-discovery-count" in response.text
+    assert ("create_name=" in response.text) == (not only_known)
+    assert ("wg-peer-discovery-count" in response.text) == (not only_known)
+    if hide_known == "1":
+        assert f'{0 if only_known else 1} vicini' in response.text
+        assert "0 già nell'inventario" in unescape(response.text)
+    if only_known:
+        assert "Nessun vicino MikroTik da mostrare con il filtro attivo." in response.text
     execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", parent_id))
+    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", known_only_parent_id))
     execute("UPDATE devices SET identity=? WHERE id=?", ("", known_id))
     client.get("/lang/ru", follow_redirects=False)
+
+
+@pytest.mark.parametrize("hide_duplicates", [None, "0", "1"])
+@pytest.mark.parametrize("hide_known", [False, True])
+def test_wireguard_peer_discovery_can_hide_duplicates_across_parents(
+    client, router, hide_duplicates, hide_known,
+):
+    from app.database import execute
+
+    hub_id = _wireguard_peer_device(client, router, "wg-discovery-duplicates-hub")
+    known_id = _add_device(client, router, "known-duplicate-ap")
+    parent_ids = []
+    for index, suffix in enumerate(("a", "b", "c")):
+        parent_id = _add_device(client, router, f"dedup-parent-{suffix}")
+        parent_ids.append(parent_id)
+        address = f"10.30.0.{230 + index}"
+        execute("UPDATE devices SET host=? WHERE id=?", (address, parent_id))
+        router.wg_peers.append({
+            ".id": f"*dedup-parent-{suffix}",
+            "interface": "wg-hub",
+            "name": f"dedup-peer-{suffix}",
+            "allowed-address": f"{address}/32",
+            "disabled": "false",
+        })
+        _save_peer_discovery_neighbor(
+            parent_id, identity="duplicate-ap", address="192.168.77.10",
+            mac="02:11:22:33:44:55" if index == 0 else "02-11-22-33-44-55",
+            platform="MikroTik",
+        )
+        _save_peer_discovery_neighbor(
+            parent_id, identity="known-duplicate-ap", address="192.168.77.11",
+            mac="02:11:22:33:44:56", platform="MikroTik",
+        )
+        if suffix != "c":
+            _save_peer_discovery_neighbor(
+                parent_id, identity=f"unique-ap-{suffix}", address="192.168.77.12",
+                mac=f"02:11:22:33:45:{index:02X}", platform="MikroTik",
+            )
+
+    try:
+        client.get("/lang/it", follow_redirects=False)
+        url = f"/wireguard/peers/discovery?device_id={hub_id}&interface=wg-hub"
+        if hide_duplicates is not None:
+            url += f"&hide_duplicates={hide_duplicates}"
+        if hide_known:
+            url += "&hide_known=1"
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        checkbox = re.search(r'<input\b[^>]*name="hide_duplicates"[^>]*>', response.text)
+        assert checkbox is not None
+        deduplicated = hide_duplicates == "1"
+        assert ("checked" in checkbox.group()) == deduplicated
+        assert "Nascondi i duplicati" in response.text
+        occurrences = 1 if deduplicated else 3
+        assert response.text.count(">duplicate-ap</strong>") == occurrences
+        assert response.text.count(">known-duplicate-ap</strong>") == (
+            0 if hide_known else occurrences
+        )
+        assert ">unique-ap-a</strong>" in response.text
+        assert ">unique-ap-b</strong>" in response.text
+        assert ("dedup-parent-c</strong>" in response.text) == (not deduplicated)
+        count = occurrences * (1 if hide_known else 2) + 2
+        assert f"{count} vicini" in response.text
+        assert response.text.count(f'href="/devices/{known_id}"') == (
+            0 if hide_known else occurrences
+        )
+    finally:
+        for parent_id in parent_ids:
+            execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", parent_id))
+        execute("UPDATE devices SET name=? WHERE id=?", (f"dedup-inventory-{known_id}", known_id))
+        client.get("/lang/ru", follow_redirects=False)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "expected_count"),
+    [
+        ({"identity": "ap-a", "mac": "02:11:22:AA:BB:CC"},
+         {"identity": "ap-renamed", "mac": "02-11-22-aa-bb-cc"}, 1),
+        ({"identity": "shared-name", "mac": "02:11:22:AA:BB:CC"},
+         {"identity": "shared-name", "mac": "02:11:22:AA:BB:DD"}, 2),
+        ({"identity": "AP-no-mac", "mac": ""},
+         {"identity": " ap-NO-mac ", "mac": ""}, 1),
+        ({"identity": "ap-a", "mac": ""},
+         {"identity": "ap-b", "mac": ""}, 2),
+        ({"identity": "", "mac": ""},
+         {"identity": "", "mac": ""}, 2),
+    ],
+)
+def test_wireguard_peer_discovery_duplicate_matching(first, second, expected_count):
+    from copy import deepcopy
+    from app.routes.wireguard_peers import _filter_discovered_neighbors
+
+    groups = [
+        {"source": {"id": index}, "neighbors": [{
+            **neighbor, "ip": "192.168.88.1", "already_known": False,
+        }]}
+        for index, neighbor in enumerate((first, second))
+    ]
+    original = deepcopy(groups)
+    filtered = _filter_discovered_neighbors(
+        groups, hide_known=False, hide_duplicates=True,
+    )
+    assert sum(len(group["neighbors"]) for group in filtered) == expected_count
+    assert filtered[0]["source"]["id"] == 0
+    assert groups == original
 
 
 def test_wireguard_peer_discovery_shows_known_neighbor_without_create_action(
@@ -9572,11 +9720,17 @@ def test_wireguard_peer_ip_allocation_skips_every_local_interface_address(client
     assert response.json()["peer"]["ip"] == "10.30.0.3"
 
 
-def test_wireguard_peer_ip_allocation_skips_inventory_host_addresses(client, router):
-    from app.database import execute
+def test_wireguard_peer_ip_allocation_skips_inventory_host_addresses(client, router, request):
+    from app.database import execute, query_one
 
     device_id = _wireguard_peer_device(client, router, "wg-peer-inventory-address")
     existing_device_id = _add_device(client, router, "old-peer-device")
+    original_host = query_one(
+        "SELECT host FROM devices WHERE id=?", (existing_device_id,),
+    )["host"]
+    request.addfinalizer(lambda: execute(
+        "UPDATE devices SET host=? WHERE id=?", (original_host, existing_device_id),
+    ))
     execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", existing_device_id))
 
     response = client.post("/api/wg/peers/create", json={
@@ -9585,7 +9739,6 @@ def test_wireguard_peer_ip_allocation_skips_inventory_host_addresses(client, rou
 
     assert response.status_code == 200, response.text
     assert response.json()["peer"]["ip"] == "10.30.0.3"
-    execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", existing_device_id))
 
 
 def test_wireguard_peer_client_has_independent_permission_and_respects_scope(client, router):
