@@ -97,35 +97,6 @@
                         <div id="wg-peer-endpoint-status" role="status" aria-live="polite"></div>
                     </div>
                 </form>
-                <div class="wg-peer-dnat-settings">
-                    <h3>DNAT</h3>
-                    <p class="small muted">Подключайтесь к роутеру клиента по Winbox через туннель на CHR, не открывая клиента в Интернете.<br>Порт рассчитывается в Tikpilot; правило dst-nat на CHR нужно создать вручную.</p>
-                    <p class="small muted">Формула: базовый порт + третий октет × множитель + четвёртый октет.</p>
-                    <form id="wg-peer-dnat-form" class="wg-peer-settings-form" autocomplete="off">
-                        <div class="grid cols-2">
-                            <div class="field">
-                                <label for="wg-peer-dnat-base">Базовый порт DNAT</label>
-                                <input id="wg-peer-dnat-base" name="dnat_base" type="number"
-                                       min="1" max="65535" step="1"
-                                       value="{{ peer_settings.dnat_base if peer_settings.dnat_base is not none else '' }}"
-                                       placeholder="30000">
-                                <span class="small muted">Рекомендуемое значение: 30000</span>
-                            </div>
-                            <div class="field">
-                                <label for="wg-peer-dnat-multiplier">Множитель DNAT</label>
-                                <input id="wg-peer-dnat-multiplier" name="dnat_multiplier" type="number"
-                                       min="256" max="65535" step="1"
-                                       value="{{ peer_settings.dnat_multiplier if peer_settings.dnat_multiplier is not none else '' }}"
-                                       placeholder="1000">
-                                <span class="small muted">Рекомендуемое значение: 1000. Для уникальных портов используйте значение не меньше 256.</span>
-                            </div>
-                        </div>
-                        <div class="btn-row">
-                            <button class="btn" type="submit">Сохранить DNAT</button>
-                            <span id="wg-peer-dnat-status" role="status" aria-live="polite"></span>
-                        </div>
-                    </form>
-                </div>
     </div>
 </details>
 
@@ -145,14 +116,10 @@
         <button class="btn" type="button" data-page-action="next">Следующая</button>
     </nav>
     <div class="table-wrap">
-        <table id="wg-peer-table" data-dnat-enabled="{{ 'true' if show_dnat_column else 'false' }}"
-               data-can-add-device="{{ 'true' if can_add_device else 'false' }}">
+        <table id="wg-peer-table" data-can-add-device="{{ 'true' if can_add_device else 'false' }}">
             <colgroup>
                 <col class="wg-peer-col-name">
                 <col class="wg-peer-col-ip">
-                {% if show_dnat_column %}
-                <col class="wg-peer-col-dnat">
-                {% endif %}
                 <col class="wg-peer-col-status">
                 <col class="wg-peer-col-endpoint">
                 <col class="wg-peer-col-traffic">
@@ -161,9 +128,6 @@
             <thead><tr>
                 <th><button class="table-sort" type="button" data-sort="name">Имя</button></th>
                 <th><button class="table-sort" type="button" data-sort="ip">IP</button></th>
-                {% if show_dnat_column %}
-                <th><button class="table-sort" type="button" data-sort="dnat">DNAT</button></th>
-                {% endif %}
                 <th><button class="table-sort" type="button" data-sort="status">Статус / handshake</button></th>
                 <th><button class="table-sort" type="button" data-sort="endpoint">Endpoint</button></th>
                 <th><button class="table-sort" type="button" data-sort="traffic">Трафик</button></th>

@@ -139,24 +139,6 @@ def resolve_public_endpoint(value: str, listen_port: int) -> str:
     return formatted
 
 
-def dnat_port(address: str, base: int | None,
-              multiplier: int | None) -> int | None:
-    """Calculate the Peer Manager's DNAT port for a configured IPv4 peer."""
-    if base is None or multiplier is None:
-        return None
-    try:
-        ip = ipaddress.ip_address(str(address or "").strip())
-        base = int(base)
-        multiplier = int(multiplier)
-    except (ValueError, TypeError):
-        return None
-    if ip.version != 4 or not 1 <= base <= 65535 or multiplier < 256:
-        return None
-    octets = ip.packed
-    port = base + octets[2] * multiplier + octets[3]
-    return port if port <= 65535 else None
-
-
 def routeros_quote(value: str) -> str:
     """Quote una stringa per gli attributi testuali dello script RouterOS."""
     escaped = str(value).replace("\\", "\\\\").replace('"', '\\"')

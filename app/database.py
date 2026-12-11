@@ -133,18 +133,13 @@ CREATE TABLE IF NOT EXISTS wg_hubs (
     updated_at  TEXT NOT NULL
 );
 
--- Peer-client exports need an endpoint per WireGuard interface. Optional DNAT
--- values are configuration only; RouterOS remains the source of peer state.
+-- Peer-client exports need an endpoint per WireGuard interface.
 CREATE TABLE IF NOT EXISTS wg_peer_settings (
     device_id       INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
     interface       TEXT NOT NULL,
     public_endpoint TEXT NOT NULL DEFAULT '',
-    dnat_base       INTEGER,
-    dnat_multiplier INTEGER,
     updated_at      TEXT NOT NULL,
-    PRIMARY KEY (device_id, interface),
-    CHECK (dnat_base IS NULL OR dnat_base BETWEEN 1 AND 65535),
-    CHECK (dnat_multiplier IS NULL OR dnat_multiplier BETWEEN 256 AND 65535)
+    PRIMARY KEY (device_id, interface)
 );
 
 CREATE TABLE IF NOT EXISTS wg_peer_user_preferences (
@@ -895,6 +890,42 @@ def _migrate() -> None:
             if name not in existing:
                 with write_lock:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
+    _migrate_wg_peer_settings(conn)
+
+
+def _migrate_wg_peer_settings(conn: sqlite3.Connection) -> None:
+    """Remove obsolete DNAT settings while preserving peer endpoints."""
+    existing = {
+        row["name"] for row in conn.execute("PRAGMA table_info(wg_peer_settings)")
+    }
+    if not existing or not {"dnat_base", "dnat_multiplier"}.intersection(existing):
+        return
+
+    with write_lock:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(
+                "CREATE TABLE wg_peer_settings_new ("
+                "device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,"
+                "interface TEXT NOT NULL,"
+                "public_endpoint TEXT NOT NULL DEFAULT '',"
+                "updated_at TEXT NOT NULL,"
+                "PRIMARY KEY (device_id, interface))"
+            )
+            conn.execute(
+                "INSERT INTO wg_peer_settings_new "
+                "(device_id,interface,public_endpoint,updated_at) "
+                "SELECT device_id,interface,public_endpoint,updated_at "
+                "FROM wg_peer_settings WHERE trim(public_endpoint)<>''"
+            )
+            conn.execute("DROP TABLE wg_peer_settings")
+            conn.execute(
+                "ALTER TABLE wg_peer_settings_new RENAME TO wg_peer_settings"
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def init_db() -> None:

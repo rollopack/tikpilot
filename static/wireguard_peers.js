@@ -9,7 +9,6 @@
     const paginationControls = [...root.querySelectorAll('.wg-peer-pagination')];
 
     let peers = JSON.parse(initial.textContent || '[]');
-    const dnatEnabled = table.dataset.dnatEnabled === 'true';
     let page = 1;
     let sort = { field: 'name', direction: 1 };
     let exportData = null;
@@ -73,7 +72,6 @@
 
     function sortValue(peer, field) {
         if (field === 'status') return peer.disabled ? 2 : peer.connected ? 0 : 1;
-        if (field === 'dnat') return Number(peer.dnat_port) || 0;
         if (field === 'traffic') {
             return (Number.parseInt(peer.rx, 10) || 0) + (Number.parseInt(peer.tx, 10) || 0);
         }
@@ -127,7 +125,6 @@
             const handshake = peer.connection_status === 'connected' && peer.handshake
                 ? `<span class="wg-peer-handshake">${escapeHtml(peer.handshake)}</span>`
                 : '';
-            const dnatPort = Number.isInteger(peer.dnat_port) ? peer.dnat_port : null;
             const toggleLabel = format(
                 peer.disabled ? T('Возобновить %(p0)s') : T('Приостановить %(p0)s'),
                 peer.name,
@@ -143,9 +140,6 @@
                     aria-label="${escapeHtml(T('Скопировать IP'))}: ${escapeHtml(peer.ip)}"
                     title="${escapeHtml(T('Нажмите, чтобы скопировать'))}">${escapeHtml(peer.ip)}</button>`
                 : '—';
-            const dnatCell = dnatEnabled
-                ? `<td class="mono">${dnatPort === null ? '—' : `<button class="badge wg-peer-copy-value wg-peer-dnat-copy" type="button" data-copy-value="${dnatPort}" aria-label="${escapeHtml(T('Скопировать порт DNAT'))}: ${dnatPort}" title="${escapeHtml(T('Нажмите, чтобы скопировать'))}">${dnatPort}</button>`}</td>`
-                : '';
             const managedDevices = Array.isArray(peer.managed_devices)
                 ? peer.managed_devices.filter((device) => Number.isInteger(Number(device.id))
                     && Number(device.id) > 0)
@@ -173,7 +167,6 @@
             return `<tr data-peer-row="${escapeHtml(peer.id)}"${peer.disabled ? ' class="wg-peer-disabled"' : ''}>
                 <td><div class="wg-peer-name-cell"><strong>${nameCell}</strong>${addLink}</div></td>
                 <td class="mono">${ipCell}</td>
-                ${dnatCell}
                 <td><div class="wg-peer-state">${disabled}${connection}${handshake}</div></td>
                 <td class="mono">${escapeHtml(peer.endpoint || '—')}</td>
                 <td class="small nowrap">↓ ${bytes(peer.rx)} · ↑ ${bytes(peer.tx)}</td>
@@ -385,15 +378,6 @@
         const form = event.currentTarget;
         saveSettings(form, 'wg-peer-endpoint-status', {
             public_endpoint: form.elements.public_endpoint.value.trim(),
-        });
-    });
-
-    root.getElementById('wg-peer-dnat-form').addEventListener('submit', (event) => {
-        event.preventDefault();
-        const form = event.currentTarget;
-        saveSettings(form, 'wg-peer-dnat-status', {
-            dnat_base: form.elements.dnat_base.value || null,
-            dnat_multiplier: form.elements.dnat_multiplier.value || null,
         });
     });
 

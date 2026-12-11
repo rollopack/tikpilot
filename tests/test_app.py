@@ -3525,6 +3525,43 @@ def test_old_backup_schedule_gets_sensitive_export_disabled():
     assert row["show_sensitive"] == 0
 
 
+def test_wireguard_peer_settings_migration_drops_legacy_columns_and_preserves_endpoint(monkeypatch):
+    import sqlite3
+
+    from app import database
+
+    old = sqlite3.connect(":memory:")
+    old.row_factory = sqlite3.Row
+    old.execute("PRAGMA foreign_keys=ON")
+    old.executescript(
+        "CREATE TABLE devices (id INTEGER PRIMARY KEY);"
+        "INSERT INTO devices VALUES (7);"
+        "CREATE TABLE wg_peer_settings ("
+        " device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,"
+        " interface TEXT NOT NULL,"
+        " public_endpoint TEXT NOT NULL DEFAULT '',"
+        " dnat_base INTEGER, dnat_multiplier INTEGER,"
+        " updated_at TEXT NOT NULL, PRIMARY KEY (device_id, interface),"
+        " CHECK (dnat_base IS NULL OR dnat_base BETWEEN 1 AND 65535),"
+        " CHECK (dnat_multiplier IS NULL OR dnat_multiplier BETWEEN 256 AND 65535));"
+        "INSERT INTO wg_peer_settings VALUES "
+        "(7, 'wg-hub', 'vpn.example.net', 30000, 1000, '2026-01-02 03:04:05');"
+        "INSERT INTO wg_peer_settings VALUES "
+        "(7, 'wg-dnat-only', '', 31000, 1000, '2026-01-02 03:04:05');"
+    )
+    monkeypatch.setattr(database, "get_conn", lambda: old)
+
+    database._migrate()
+    database._migrate()
+
+    columns = {row["name"] for row in old.execute("PRAGMA table_info(wg_peer_settings)")}
+    row = old.execute("SELECT * FROM wg_peer_settings").fetchone()
+    assert columns == {"device_id", "interface", "public_endpoint", "updated_at"}
+    assert tuple(row) == (7, "wg-hub", "vpn.example.net", "2026-01-02 03:04:05")
+    assert old.execute("SELECT count(*) FROM wg_peer_settings").fetchone()[0] == 1
+    assert old.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
 def test_password_button_has_a_working_handler(client, router):
     """
     У кнопки «Пароль» есть обработчик, и он не в шаблоне, а в app.js.
@@ -9288,15 +9325,6 @@ def test_wireguard_public_endpoint_accepts_host_or_ip_with_optional_port():
         resolve_public_endpoint("https://vpn.example.com", 13231)
 
 
-def test_wireguard_dnat_port_uses_third_and_fourth_ipv4_octets():
-    from app.wireguard_clients import dnat_port
-
-    assert dnat_port("3.0.0.24", 30000, 1000) == 30024
-    assert dnat_port("3.0.7.24", 30000, 1000) == 37024
-    assert dnat_port("2001:db8::24", 30000, 1000) is None
-    assert dnat_port("3.0.40.24", 30000, 1000) is None
-
-
 def test_wireguard_peer_settings_persist_per_interface_and_render_controls(client, router):
     from app.database import query_one
 
@@ -9316,30 +9344,22 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
         "device_id": device_id,
         "interface": "wg-hub",
         "public_endpoint": "mailserver.resnovae.it",
-        "dnat_base": 30000,
-        "dnat_multiplier": 1000,
     })
 
     assert saved.status_code == 200, saved.text
-    assert saved.json()["settings"] == {
-        "public_endpoint": "mailserver.resnovae.it",
-        "dnat_base": 30000,
-        "dnat_multiplier": 1000,
-    }
+    assert saved.json()["settings"] == {"public_endpoint": "mailserver.resnovae.it"}
     row = query_one(
-        "SELECT public_endpoint,dnat_base,dnat_multiplier FROM wg_peer_settings "
-        "WHERE device_id=? AND interface=?", (device_id, "wg-hub"),
+        "SELECT * FROM wg_peer_settings WHERE device_id=? AND interface=?",
+        (device_id, "wg-hub"),
     )
-    assert tuple(row) == ("mailserver.resnovae.it", 30000, 1000)
+    assert tuple(row) == (device_id, "wg-hub", "mailserver.resnovae.it", row["updated_at"])
+    assert set(row.keys()) == {"device_id", "interface", "public_endpoint", "updated_at"}
 
     page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
     assert 'value="mailserver.resnovae.it"' in page
-    assert 'value="30000"' in page
-    assert 'value="1000"' in page
-    assert "DNAT" in page
-    assert 'data-sort="dnat"' in page
+    assert "DNAT" not in page
     assert 'id="wg-peer-endpoint-form"' in page
-    assert 'id="wg-peer-dnat-form"' in page
+    assert 'id="wg-peer-dnat-form"' not in page
     assert '<details class="panel wg-peer-endpoint-settings">' in page
     assert '<details class="panel wg-peer-endpoint-settings" open' not in page
     assert "Настройки Endpoint" in page
@@ -9351,29 +9371,24 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
         '<div class="wg-peer-endpoint-settings-body">', 1,
     )[1]
     assert 'id="wg-peer-endpoint-form"' in endpoint_settings
-    assert 'id="wg-peer-dnat-form"' in endpoint_settings
-    assert '<details class="wg-peer-dnat-settings">' not in page
     assert 'href="/wireguard/peers/discovery?' not in summary
     assert 'href="/wireguard/peers/discovery?' in endpoint_body
     assert '<h2>wg-peer-settings <span class="h2-extra muted">' not in page
     endpoint_row = page.split('<div class="wg-peer-endpoint-row">', 1)[1].split("</div>", 1)[0]
     assert "Сохранить endpoint" in endpoint_row
-    assert "Сохранить DNAT" in endpoint_settings
     assert "Сохранить endpoint" in page
 
     other_saved = client.post("/api/wg/peers/settings", json={
         "device_id": device_id,
         "interface": "wg-hub-2",
         "public_endpoint": "other.example.net:51821",
-        "dnat_base": 31000,
-        "dnat_multiplier": 2000,
     })
     assert other_saved.status_code == 200, other_saved.text
     other = query_one(
-        "SELECT public_endpoint,dnat_base,dnat_multiplier FROM wg_peer_settings "
-        "WHERE device_id=? AND interface=?", (device_id, "wg-hub-2"),
+        "SELECT * FROM wg_peer_settings WHERE device_id=? AND interface=?",
+        (device_id, "wg-hub-2"),
     )
-    assert tuple(other) == ("other.example.net:51821", 31000, 2000)
+    assert other["public_endpoint"] == "other.example.net:51821"
 
     created = client.post("/api/wg/peers/create", json={
         "device_id": device_id, "interface": "wg-hub", "name": "Endpoint test",
@@ -9382,34 +9397,29 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
     assert "Endpoint = mailserver.resnovae.it:13231" in created.json()["peer"]["config"]
 
 
-def test_wireguard_dnat_column_requires_both_settings_and_computes_peer_port(client, router):
-    device_id = _wireguard_peer_device(client, router, "wg-peer-dnat-column")
+def test_wireguard_peer_snapshot_and_table_have_no_dnat_data(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-peer-no-dnat")
     router.wg_peers.append({
-        ".id": "*dnat-peer", "interface": "wg-hub", "name": "Router client",
+        ".id": "*peer-no-dnat", "interface": "wg-hub", "name": "Router client",
         "allowed-address": "10.30.7.24/32", "disabled": "false",
     })
 
-    partial = client.post("/api/wg/peers/settings", json={
+    saved = client.post("/api/wg/peers/settings", json={
         "device_id": device_id, "interface": "wg-hub",
-        "dnat_base": 30000,
-    })
-    assert partial.status_code == 200, partial.text
-    page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
-    assert 'data-sort="dnat"' not in page
-    assert 'placeholder="30000"' in page
-    assert 'placeholder="1000"' in page
-
-    complete = client.post("/api/wg/peers/settings", json={
-        "device_id": device_id, "interface": "wg-hub",
+        "public_endpoint": "vpn.example.net",
         "dnat_base": 30000, "dnat_multiplier": 1000,
     })
-    assert complete.status_code == 200, complete.text
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["settings"] == {"public_endpoint": "vpn.example.net"}
+
     page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
-    assert 'data-sort="dnat"' in page
-    assert '"dnat_port": 37024' in page
+    assert "DNAT" not in page
+    assert 'data-sort="dnat"' not in page
+    assert '"dnat_port"' not in page
+
     snapshot = client.get(f"/api/wg/peers?device_id={device_id}&interface=wg-hub")
     assert snapshot.status_code == 200
-    assert snapshot.json()["peers"][0]["dnat_port"] == 37024
+    assert "dnat_port" not in snapshot.json()["peers"][0]
 
 
 def test_peer_client_legacy_endpoint_is_a_warned_unsaved_fallback(client, router):
@@ -9430,18 +9440,21 @@ def test_peer_client_legacy_endpoint_is_a_warned_unsaved_fallback(client, router
     assert "Свой endpoint для peer-клиентов не задан" in page
 
 
-def test_peer_client_dnat_help_is_translated_into_italian(client, router):
-    device_id = _wireguard_peer_device(client, router, "wg-peer-dnat-italian")
+def test_peer_client_page_has_no_dnat_copy_or_help_text(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-peer-no-dnat-translation")
     client.get("/lang/it", follow_redirects=False)
 
     page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
 
     assert 'lang="it"' in page
-    assert "Accedi al router del client con Winbox attraverso il tunnel sul CHR" in page
-    assert "La porta è calcolata da Tikpilot" in page
     assert "Impostazioni EndPoint" in page
-    assert "Impostazioni DNAT" not in page
-    assert "Настройки DNAT" not in page
+    assert "DNAT" not in page
+    assert "Copia la porta" not in page
+    script = client.get("/static/wireguard_peers.js").text
+    assert "wg-peer-dnat-form" not in script
+    assert "dnat_port" not in script
+    assert "Скопировать IP" in script
+    assert "Скопировать имя" in script
     client.get("/lang/ru", follow_redirects=False)
 
 
@@ -9467,7 +9480,7 @@ def test_wireguard_peer_settings_validate_input_and_permission_scope(client, rou
 
     for payload in (
         {"public_endpoint": "vpn.example.com:70000"},
-        {"dnat_base": 30000, "dnat_multiplier": 255},
+        {"dnat_base": 30000, "dnat_multiplier": 1000},
     ):
         response = client.post("/api/wg/peers/settings", json={
             "device_id": device_id, "interface": "wg-hub", **payload,
@@ -9489,14 +9502,13 @@ def test_wireguard_peer_settings_validate_input_and_permission_scope(client, rou
     client.get("/lang/ru", follow_redirects=False)
 
 
-def test_wireguard_peer_settings_partial_updates_preserve_other_section(client, router):
+def test_wireguard_peer_endpoint_settings_update(client, router):
     from app.database import query_one
 
     device_id = _wireguard_peer_device(client, router, "wg-peer-settings-partial")
     initial = client.post("/api/wg/peers/settings", json={
         "device_id": device_id, "interface": "wg-hub",
         "public_endpoint": "vpn.example.com:13231",
-        "dnat_base": 30000, "dnat_multiplier": 1000,
     })
     assert initial.status_code == 200, initial.text
 
@@ -9506,25 +9518,12 @@ def test_wireguard_peer_settings_partial_updates_preserve_other_section(client, 
     })
     assert endpoint_update.status_code == 200, endpoint_update.text
     row = query_one(
-        "SELECT public_endpoint,dnat_base,dnat_multiplier FROM wg_peer_settings "
-        "WHERE device_id=? AND interface=?", (device_id, "wg-hub"),
+        "SELECT * FROM wg_peer_settings WHERE device_id=? AND interface=?",
+        (device_id, "wg-hub"),
     )
-    assert tuple(row) == ("new-vpn.example.com", 30000, 1000)
+    assert row["public_endpoint"] == "new-vpn.example.com"
     page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
-    assert 'data-sort="dnat"' in page
-    assert 'value="30000"' in page
-    assert 'value="1000"' in page
-
-    dnat_update = client.post("/api/wg/peers/settings", json={
-        "device_id": device_id, "interface": "wg-hub",
-        "dnat_base": 31000, "dnat_multiplier": 2000,
-    })
-    assert dnat_update.status_code == 200, dnat_update.text
-    row = query_one(
-        "SELECT public_endpoint,dnat_base,dnat_multiplier FROM wg_peer_settings "
-        "WHERE device_id=? AND interface=?", (device_id, "wg-hub"),
-    )
-    assert tuple(row) == ("new-vpn.example.com", 31000, 2000)
+    assert "DNAT" not in page
 
 
 def test_wireguard_peer_page_remembers_last_device_for_each_user(client, router):
@@ -9564,10 +9563,10 @@ def test_wireguard_peer_page_remembers_last_device_for_each_user(client, router)
         assert f'<option value="{second_id}" selected>' in scoped_reopened.text
 
 
-def test_wireguard_peer_page_defaults_to_interface_with_saved_dnat(client, router):
+def test_wireguard_peer_page_defaults_to_interface_with_saved_endpoint(client, router):
     from app.database import execute
 
-    device_id = _wireguard_peer_device(client, router, "wg-peer-dnat-interface-default")
+    device_id = _wireguard_peer_device(client, router, "wg-peer-endpoint-interface-default")
     router.wg_interfaces.append({
         ".id": "*12", "name": "wg-hub-2", "listen-port": "51821",
         "public-key": "OTHERHUBPUBLICKEY00000000000000000000000000000=",
@@ -9584,7 +9583,7 @@ def test_wireguard_peer_page_defaults_to_interface_with_saved_dnat(client, route
     )
     saved = client.post("/api/wg/peers/settings", json={
         "device_id": device_id, "interface": "wg-hub-2",
-        "dnat_base": 30000, "dnat_multiplier": 1000,
+        "public_endpoint": "hub2.example.net",
     })
     assert saved.status_code == 200, saved.text
     endpoint_only = client.post("/api/wg/peers/settings", json={
@@ -9594,7 +9593,7 @@ def test_wireguard_peer_page_defaults_to_interface_with_saved_dnat(client, route
     assert endpoint_only.status_code == 200, endpoint_only.text
     execute(
         "UPDATE wg_peer_settings SET updated_at='9999-01-01T00:00:00Z' "
-        "WHERE device_id=? AND interface='wg-hub'", (device_id,),
+        "WHERE device_id=? AND interface='wg-hub-2'", (device_id,),
     )
 
     page = client.get(f"/wireguard/peers?device_id={device_id}")
@@ -9602,8 +9601,8 @@ def test_wireguard_peer_page_defaults_to_interface_with_saved_dnat(client, route
     assert page.status_code == 200
     assert f'<option value="{device_id}" selected>' in page.text
     assert '<option value="wg-hub-2" selected>' in page.text
-    assert 'data-sort="dnat"' in page.text
-    assert 'value="30000"' in page.text
+    assert "DNAT" not in page.text
+    assert 'value="hub2.example.net"' in page.text
     reopened = client.get("/wireguard/peers")
     assert f'<option value="{device_id}" selected>' in reopened.text
     assert '<option value="wg-hub-2" selected>' in reopened.text

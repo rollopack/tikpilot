@@ -34,3 +34,6 @@ CLAUDE.md
 # Копия прежнего кода, которую оставляет tools/update.sh на случай отката
 .update-backup/
 /docker-compose.dev.yml
+
+# Локальные инструменты и тесты миграции WireGuard (не часть проекта)
+/tools/wireguard-migration/

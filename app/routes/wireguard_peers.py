@@ -96,13 +96,11 @@ def _interface(state: dict[str, list[dict[str, Any]]], name: str) -> dict[str, A
 
 def _peer_settings(device_id: int, interface: str) -> dict[str, Any]:
     row = query_one(
-        "SELECT public_endpoint,dnat_base,dnat_multiplier FROM wg_peer_settings "
+        "SELECT public_endpoint FROM wg_peer_settings "
         "WHERE device_id=? AND interface=?",
         (device_id, interface),
     )
-    return dict(row) if row else {
-        "public_endpoint": "", "dnat_base": None, "dnat_multiplier": None,
-    }
+    return dict(row) if row else {"public_endpoint": ""}
 
 
 def _neighbor_mac_key(value: Any) -> str:
@@ -368,29 +366,13 @@ def _configured_interface(device_id: int,
     if not active_names:
         return None
     settings = query(
-        "SELECT interface FROM wg_peer_settings WHERE device_id=? AND "
-        "(trim(public_endpoint)<>'' OR (dnat_base IS NOT NULL AND dnat_multiplier IS NOT NULL)) "
-        "ORDER BY CASE WHEN dnat_base IS NOT NULL AND dnat_multiplier IS NOT NULL "
-        "THEN 0 ELSE 1 END,updated_at DESC,interface",
+        "SELECT interface FROM wg_peer_settings WHERE device_id=? "
+        "AND trim(public_endpoint)<>'' ORDER BY updated_at DESC,interface",
         (device_id,),
     )
     configured = next((str(row["interface"]) for row in settings
                        if str(row["interface"]) in active_names), "")
     return next((row for row in active if row.get("name") == configured), None)
-
-
-def _optional_int(value: Any, minimum: int, maximum: int) -> int | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, bool):
-        raise ValueError("Некорректное значение DNAT.")
-    try:
-        number = int(str(value).strip())
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Некорректное значение DNAT.") from exc
-    if not minimum <= number <= maximum:
-        raise ValueError("Значение DNAT вне допустимого диапазона.")
-    return number
 
 
 def _error(request: Request, user: dict[str, Any], message: str,
@@ -443,8 +425,7 @@ def _hub(device: dict[str, Any], state: dict[str, list[dict[str, Any]]],
     return hub, allowed_ips, endpoint_fallback
 
 
-def _peer_row(peer: dict[str, Any], dnat_base: int | None = None,
-              dnat_multiplier: int | None = None,
+def _peer_row(peer: dict[str, Any],
               managed_devices_by_ip: dict[str, list[dict[str, Any]]] | None = None
               ) -> dict[str, Any]:
     """Project only display fields; RouterOS keys and PSKs never go to the list UI."""
@@ -470,8 +451,6 @@ def _peer_row(peer: dict[str, Any], dnat_base: int | None = None,
         "managed_devices": (managed_devices_by_ip or {}).get(
             clients.normalize_ip(assigned_ip), []),
     }
-    if dnat_base is not None and dnat_multiplier is not None:
-        row["dnat_port"] = clients.dnat_port(row["ip"], dnat_base, dnat_multiplier)
     return row
 
 
@@ -549,9 +528,7 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
         "devices": devices, "device_id": device_id, "interface": interface,
         "interfaces": [], "peers": [], "error": "", "selected_device": None,
         "hub": None, "allowed_ips": [], "endpoint_fallback": False,
-        "peer_settings": {"public_endpoint": "", "dnat_base": None,
-                          "dnat_multiplier": None},
-        "show_dnat_column": False,
+        "peer_settings": {"public_endpoint": ""},
         "managed_devices_by_ip": _managed_devices_by_ip(user),
         "can_add_device": permissions.has(user, "devices.edit"),
         "prefill_peer_name": str(request.query_params.get("create_name") or "").strip()[:128],
@@ -585,16 +562,10 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
                                         str(selected.get("name") or ""))
                 peer_settings = _peer_settings(device_id, selected["name"])
                 context["peer_settings"] = peer_settings
-                context["show_dnat_column"] = (
-                    peer_settings["dnat_base"] is not None
-                    and peer_settings["dnat_multiplier"] is not None
-                )
                 (context["hub"], context["allowed_ips"],
                  context["endpoint_fallback"]) = _hub(device, state, selected)
                 context["peers"] = [
-                    _peer_row(peer, peer_settings["dnat_base"],
-                              peer_settings["dnat_multiplier"],
-                              context["managed_devices_by_ip"])
+                    _peer_row(peer, context["managed_devices_by_ip"])
                     for peer in state["peers"]
                     if peer.get("interface") == selected["name"]
                 ]
@@ -667,14 +638,8 @@ def peer_discovery_page(request: Request, device_id: int = 0, interface: str = "
                 if device_id in available_device_ids:
                     _remember_selection(int(user["id"]), device_id, context["interface"])
                 managed_by_ip = _managed_devices_by_ip(user)
-                settings = _peer_settings(device_id, context["interface"])
                 peers = [
-                    _peer_row(
-                        peer,
-                        settings["dnat_base"],
-                        settings["dnat_multiplier"],
-                        managed_by_ip,
-                    )
+                    _peer_row(peer, managed_by_ip)
                     for peer in state["peers"]
                     if peer.get("interface") == context["interface"]
                 ]
@@ -712,11 +677,9 @@ def peer_clients_snapshot(request: Request, device_id: int, interface: str,
     selected = _interface(state, interface)
     if selected is None:
         return _error(request, user, "Интерфейс WireGuard не активен.", 400)
-    peer_settings = _peer_settings(device_id, interface)
     managed_devices_by_ip = _managed_devices_by_ip(user)
     peers = [
-        _peer_row(peer, peer_settings["dnat_base"],
-                  peer_settings["dnat_multiplier"], managed_devices_by_ip)
+        _peer_row(peer, managed_devices_by_ip)
         for peer in state["peers"] if peer.get("interface") == interface
     ]
     return JSONResponse(
@@ -736,30 +699,14 @@ def save_peer_settings(request: Request, payload: dict = Body(default={}),
     if not interface_name:
         return _error(request, user, "Интерфейс WireGuard обязателен.", 400)
 
-    setting_fields = {"public_endpoint", "dnat_base", "dnat_multiplier"}
-    if not setting_fields.intersection(payload):
+    if "public_endpoint" not in payload:
         return _error(request, user, "Нет параметров для обновления.", 400)
-    current = _peer_settings(int(device["id"]), interface_name)
-    public_endpoint = str(current["public_endpoint"] or "").strip()
-    if "public_endpoint" in payload:
-        raw_endpoint = payload["public_endpoint"]
-        if raw_endpoint is not None and not isinstance(raw_endpoint, str):
-            return _error(request, user, "Некорректный публичный endpoint.", 400)
-        public_endpoint = str(raw_endpoint or "").strip()
+    raw_endpoint = payload["public_endpoint"]
+    if raw_endpoint is not None and not isinstance(raw_endpoint, str):
+        return _error(request, user, "Некорректный публичный endpoint.", 400)
+    public_endpoint = str(raw_endpoint or "").strip()
     if len(public_endpoint) > 300:
         return _error(request, user, "Публичный endpoint слишком длинный.", 400)
-    try:
-        dnat_base = (
-            _optional_int(payload.get("dnat_base"), 1, 65535)
-            if "dnat_base" in payload else current["dnat_base"]
-        )
-        dnat_multiplier = (
-            _optional_int(payload.get("dnat_multiplier"), 256, 65535)
-            if "dnat_multiplier" in payload else current["dnat_multiplier"]
-        )
-    except ValueError as exc:
-        return _error(request, user, str(exc), 400)
-
     from ..sessions import pool
 
     with pool.borrow(device) as mt:
@@ -776,7 +723,7 @@ def save_peer_settings(request: Request, payload: dict = Body(default={}),
                 return _error(request, user, str(exc), 400)
 
     now = utcnow()
-    if not public_endpoint and dnat_base is None and dnat_multiplier is None:
+    if not public_endpoint:
         execute(
             "DELETE FROM wg_peer_settings WHERE device_id=? AND interface=?",
             (device["id"], interface_name),
@@ -784,20 +731,14 @@ def save_peer_settings(request: Request, payload: dict = Body(default={}),
     else:
         execute(
             "INSERT INTO wg_peer_settings "
-            "(device_id,interface,public_endpoint,dnat_base,dnat_multiplier,updated_at) "
-            "VALUES (?,?,?,?,?,?) ON CONFLICT(device_id,interface) DO UPDATE SET "
-            "public_endpoint=excluded.public_endpoint,dnat_base=excluded.dnat_base,"
-            "dnat_multiplier=excluded.dnat_multiplier,updated_at=excluded.updated_at",
-            (device["id"], interface_name, public_endpoint, dnat_base,
-             dnat_multiplier, now),
+            "(device_id,interface,public_endpoint,updated_at) "
+            "VALUES (?,?,?,?) ON CONFLICT(device_id,interface) DO UPDATE SET "
+            "public_endpoint=excluded.public_endpoint,updated_at=excluded.updated_at",
+            (device["id"], interface_name, public_endpoint, now),
         )
     log_audit(user["username"], "Aggiornate impostazioni peer WireGuard",
               device["name"], interface_name, ip=client_ip(request))
-    return JSONResponse({"settings": {
-        "public_endpoint": public_endpoint,
-        "dnat_base": dnat_base,
-        "dnat_multiplier": dnat_multiplier,
-    }})
+    return JSONResponse({"settings": {"public_endpoint": public_endpoint}})
 
 
 @router.post("/api/wg/peers/create")
