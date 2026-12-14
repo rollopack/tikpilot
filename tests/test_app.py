@@ -12295,6 +12295,45 @@ def test_audit_details_are_readable(client, router):
     assert len(described) < 200 and described.endswith("...")
 
 
+def test_history_translates_action_parameter_summaries(client, router):
+    """I dettagli composti delle azioni restano traducibili nella cronologia."""
+    from app.actions import REGISTRY, describe_params
+    from app.database import log_audit
+
+    client.get("/lang/it", follow_redirects=False)
+    try:
+        script = describe_params(REGISTRY["remove_script"], {
+            "script_name": "temp-reboot-script",
+            "kind": "script",
+        })
+        upgrade = describe_params(REGISTRY["upgrade_ros"], {
+            "make_backup": "1",
+            "download_timeout": "1800",
+            "wait_back": "360",
+            "upgrade_routerboard": "1",
+            "batch_size": "5",
+            "batch_pause": "20",
+        })
+        log_audit("admin", "Запуск: " + REGISTRY["remove_script"].label,
+                  "translation-smoke-test", script)
+        log_audit("admin", "Запуск: " + REGISTRY["upgrade_ros"].label,
+                  "translation-smoke-test", upgrade)
+
+        page = unescape(client.get("/history?q=translation-smoke-test").text)
+
+        assert "Nome sul dispositivo: temp-reboot-script" in page
+        assert "Cosa eliminare: script" in page
+        assert "Esegui un backup prima dell'aggiornamento: sì" in page
+        assert "Attesa download pacchetti, secondi: 1800" in page
+        assert "Attesa ritorno dispositivo, secondi: 360" in page
+        assert "Aggiorna anche il bootloader RouterBOOT: sì" in page
+        assert "Aggiorna in gruppi di dispositivi: 5" in page
+        assert "Pausa tra i batch, in secondi: 20" in page
+        assert "Имя на устройстве: temp-reboot-script" not in page
+    finally:
+        client.get("/lang/ru", follow_redirects=False)
+
+
 def test_highlight_rule_audit_keeps_the_pattern(client, router):
     """
     В истории у правила журнала стоит образец, а не внутренний номер.

@@ -40,7 +40,7 @@
                 <td><strong>{{ e.username or '—' }}</strong></td>
                 <td>{{ e.action | t }}</td>
                 <td class="small">{{ (e.target | t) or '—' }}</td>
-                <td class="result-cell muted">{{ e.details | t }}</td>
+                <td class="result-cell muted">{{ e.details | audit_details(e.action) }}</td>
                 <td class="nowrap mono small muted">{{ e.ip or '—' }}</td>
             </tr>
         {% else %}

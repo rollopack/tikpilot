@@ -226,6 +226,60 @@ def translate_value(ctx: Any, value: Any) -> str:
 
 
 @pass_context
+def translate_audit_details(ctx: Any, value: Any, action_name: Any) -> str:
+    """
+    Translate saved parameter summaries without translating user-entered values.
+
+    Job audit details are stored as `label: value · label: value`. Their labels
+    are translatable, but free-text values such as script names must stay intact.
+    """
+    if not isinstance(value, str) or not value:
+        return value
+
+    lang = ctx.get("lang", i18n.SOURCE_LANG)
+    prefix = "Запуск: "
+    if not isinstance(action_name, str) or not action_name.startswith(prefix):
+        return i18n.translate_text(value, lang)
+
+    from ..actions import list_actions
+
+    label = action_name[len(prefix):]
+    action = next((item for item in list_actions() if item.label == label), None)
+    if action is None:
+        return i18n.translate_text(value, lang)
+
+    params = {param.label: param for param in action.params}
+    translated_parts = []
+    for part in value.split(" · "):
+        translated = i18n.translate(part, lang)
+        if translated != part:
+            translated_parts.append(translated)
+            continue
+
+        source_label, separator, raw_value = part.partition(": ")
+        param = params.get(source_label)
+        if not separator or param is None:
+            translated_parts.append(part)
+            continue
+
+        field_label = i18n.translate_text(source_label, lang)
+        if param.type == "checkbox" and raw_value in ("да", "нет"):
+            raw_value = i18n.translate_text(raw_value, lang)
+        elif param.options:
+            for option_value, option_label in param.options:
+                if raw_value == option_label:
+                    raw_value = i18n.translate_text(option_label, lang)
+                    break
+                if raw_value == option_value and len(option_label) <= 24:
+                    raw_value = i18n.translate_text(option_label, lang)
+                    break
+
+        translated_parts.append(f"{field_label}: {raw_value}")
+
+    return " · ".join(translated_parts)
+
+
+@pass_context
 def can(ctx: Any, permission: str) -> bool:
     """
     Проверка права прямо в шаблоне: `{% if can("devices.edit") %}`.
@@ -241,6 +295,7 @@ def can(ctx: Any, permission: str) -> bool:
 templates.env.globals["can"] = can
 templates.env.globals["_"] = gettext
 templates.env.filters["t"] = translate_value
+templates.env.filters["audit_details"] = translate_audit_details
 templates.env.filters["plural"] = plural
 templates.env.filters["sort_version"] = sort_version
 templates.env.filters["uptime_seconds"] = uptime_seconds
