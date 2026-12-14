@@ -132,11 +132,6 @@ def _discovered_neighbors(
         for peer in peers
         if str(peer.get("name") or "").strip()
     }
-    peers_by_name = {
-        str(peer.get("name") or "").strip().casefold(): peer
-        for peer in peers
-        if str(peer.get("name") or "").strip()
-    }
     for peer in peers:
         for managed in peer.get("managed_devices") or []:
             try:
@@ -181,30 +176,19 @@ def _discovered_neighbors(
     )
 
     known_devices = query(
-        "SELECT d.id,d.name,d.host,d.identity,p.mac "
+        "SELECT d.id,d.name,p.mac "
         "FROM devices d LEFT JOIN device_ports p ON p.device_id=d.id "
         f"WHERE 1=1{scope}",
         tuple(scope_params),
     )
-    known_devices_by_id: dict[int, dict[str, Any]] = {}
-    known_ips: dict[str, dict[int, dict[str, Any]]] = {}
-    known_names: dict[str, dict[int, dict[str, Any]]] = {}
     known_macs: dict[str, dict[int, dict[str, Any]]] = {}
     for row in known_devices:
         device_id = int(row["id"])
-        device = known_devices_by_id.setdefault(
-            device_id,
-            {"id": device_id, "name": str(row["name"] or "")},
-        )
-        address = clients.normalize_ip(row["host"])
-        if address:
-            known_ips.setdefault(address, {})[device_id] = device
-        for label in (row["name"], row["identity"]):
-            if str(label or "").strip():
-                known_names.setdefault(str(label).strip().casefold(), {})[device_id] = device
         mac = _neighbor_mac_key(row["mac"])
         if mac:
-            known_macs.setdefault(mac, {})[device_id] = device
+            known_macs.setdefault(mac, {})[device_id] = {
+                "id": device_id, "name": str(row["name"] or ""),
+            }
 
     grouped: dict[int, dict[str, Any]] = {}
     for row in observations:
@@ -279,35 +263,17 @@ def _discovered_neighbors(
     for parent_id, group in grouped.items():
         neighbors = []
         for candidate in group["candidates"].values():
-            identities = {
-                str(identity or "").strip().casefold()
-                for identity in candidate["identities"]
-                if str(identity or "").strip()
-            }
-            ips = {_neighbor_ip(address) for address in candidate["addresses"]}
-            ips.discard("")
             known_matches: dict[int, dict[str, Any]] = {}
-            for address in ips:
-                known_matches.update(known_ips.get(address, {}))
             for mac in candidate["macs"]:
-                known_matches.update(known_macs.get(_neighbor_mac_key(mac), {}))
-            for identity in identities:
-                known_matches.update(known_names.get(identity, {}))
+                mac_key = _neighbor_mac_key(mac)
+                if mac_key:
+                    known_matches.update(known_macs.get(mac_key, {}))
             candidate["peer_name"] = _discovery_peer_name(
                 group["source"]["name"],
                 candidate["identity"],
                 candidate["mac"],
                 candidate["ip"],
             )
-            matching_peer = peers_by_name.get(candidate["peer_name"].casefold())
-            if matching_peer:
-                for managed in matching_peer.get("managed_devices") or []:
-                    try:
-                        managed_id = int(managed.get("id") or 0)
-                    except (TypeError, ValueError):
-                        continue
-                    if managed_id in known_devices_by_id:
-                        known_matches[managed_id] = known_devices_by_id[managed_id]
             candidate["known_devices"] = sorted(
                 known_matches.values(),
                 key=lambda device: (str(device["name"]).casefold(), int(device["id"])),
@@ -338,7 +304,7 @@ def _filter_discovered_neighbors(
         return groups
 
     visible_groups = []
-    seen: set[tuple[str, str]] = set()
+    seen_macs: set[str] = set()
     for group in groups:
         neighbors = []
         for neighbor in group["neighbors"]:
@@ -346,13 +312,11 @@ def _filter_discovered_neighbors(
                 continue
             if hide_duplicates:
                 mac = _neighbor_mac_key(neighbor.get("mac"))
-                identity = str(neighbor.get("identity") or "").strip().casefold()
-                # Private IP addresses can be reused by unrelated remote networks.
-                key = ("mac", mac) if mac else ("identity", identity)
-                if key[1]:
-                    if key in seen:
+                # Names and private IPs can repeat across unrelated networks.
+                if mac:
+                    if mac in seen_macs:
                         continue
-                    seen.add(key)
+                    seen_macs.add(mac)
             neighbors.append(neighbor)
         if neighbors:
             visible_groups.append({**group, "neighbors": neighbors})

@@ -8715,6 +8715,11 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(
     execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.3", parent_b))
     execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.4", unlinked_parent))
     execute("UPDATE devices SET host=? WHERE id=?", ("192.168.88.40", already_managed_id))
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (already_managed_id, "ether1", "ether", "64:D1:54:D4:72:D8"),
+    )
     router.wg_peers.extend([
         {
             ".id": "*wg-discovery-parent-a",
@@ -8761,7 +8766,7 @@ def test_wireguard_peer_discovery_aggregates_neighbors_from_all_managed_peers(
     )
     _save_peer_discovery_neighbor(
         parent_a, identity="already-managed-neighbor", address="192.168.88.40",
-        platform="MikroTik",
+        mac="64:D1:54:D4:72:D8", platform="MikroTik",
     )
     _save_peer_discovery_neighbor(
         parent_b, identity="AP-Cellar", address="192.168.1.50",
@@ -8845,6 +8850,11 @@ def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(
         "UPDATE devices SET identity=? WHERE id=?",
         ("already-known-router", known_id),
     )
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (known_id, "ether1", "ether", "64:D1:54:D4:72:D8"),
+    )
     router.wg_peers.append({
         ".id": "*wg-discovery-parent",
         "interface": "wg-hub",
@@ -8863,6 +8873,7 @@ def test_wireguard_peer_discovery_page_lists_known_and_new_neighbors(
         known_only_parent_id,
         identity="already-known-router",
         address="192.168.1.20",
+        mac="64:D1:54:D4:72:D8",
         platform="MikroTik",
     )
     _save_peer_discovery_neighbor(
@@ -8921,6 +8932,11 @@ def test_wireguard_peer_discovery_can_hide_duplicates_across_parents(
 
     hub_id = _wireguard_peer_device(client, router, "wg-discovery-duplicates-hub")
     known_id = _add_device(client, router, "known-duplicate-ap")
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (known_id, "ether1", "ether", "02:11:22:33:44:56"),
+    )
     parent_ids = []
     for index, suffix in enumerate(("a", "b", "c")):
         parent_id = _add_device(client, router, f"dedup-parent-{suffix}")
@@ -8991,7 +9007,9 @@ def test_wireguard_peer_discovery_can_hide_duplicates_across_parents(
         ({"identity": "shared-name", "mac": "02:11:22:AA:BB:CC"},
          {"identity": "shared-name", "mac": "02:11:22:AA:BB:DD"}, 2),
         ({"identity": "AP-no-mac", "mac": ""},
-         {"identity": " ap-NO-mac ", "mac": ""}, 1),
+         {"identity": " ap-NO-mac ", "mac": ""}, 2),
+        ({"identity": "same-name", "mac": "invalid"},
+         {"identity": "same-name", "mac": ""}, 2),
         ({"identity": "ap-a", "mac": ""},
          {"identity": "ap-b", "mac": ""}, 2),
         ({"identity": "", "mac": ""},
@@ -9004,7 +9022,7 @@ def test_wireguard_peer_discovery_duplicate_matching(first, second, expected_cou
 
     groups = [
         {"source": {"id": index}, "neighbors": [{
-            **neighbor, "ip": "192.168.88.1", "already_known": False,
+            **neighbor, "ip": f"192.168.88.{index + 1}", "already_known": False,
         }]}
         for index, neighbor in enumerate((first, second))
     ]
@@ -9029,6 +9047,11 @@ def test_wireguard_peer_discovery_shows_known_neighbor_without_create_action(
     execute(
         "UPDATE devices SET host=? WHERE id=?",
         ("10.30.0.3", inventory_device_id),
+    )
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (inventory_device_id, "ether1", "ether", "64:D1:54:D4:72:D8"),
     )
     router.wg_peers.extend([
         {
@@ -9091,6 +9114,93 @@ def test_wireguard_peer_discovery_shows_known_neighbor_without_create_action(
     execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", parent_id))
     execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", inventory_device_id))
     client.get("/lang/ru", follow_redirects=False)
+
+
+def test_wireguard_peer_discovery_inventory_matching_uses_only_mac(client, router):
+    from app.database import execute, query_one
+
+    hub_id = _wireguard_peer_device(client, router, "wg-discovery-mac-only-hub")
+    parent_id = _add_device(client, router, "mac-only-parent")
+    inventory_by_name_ip = _add_device(client, router, "same-neighbor")
+    inventory_by_mac = _add_device(client, router, "different-inventory-label")
+    inventory_without_mac_match = _add_device(client, router, "no-mac-neighbor")
+    match_mac = (
+        f"02:FA:CE:{(hub_id >> 16) & 0xFF:02X}:"
+        f"{(hub_id >> 8) & 0xFF:02X}:{hub_id & 0xFF:02X}"
+    )
+    mismatch_mac = f"02:FA:CF:{(hub_id >> 8) & 0xFF:02X}:{hub_id & 0xFF:02X}:01"
+    inventory_ids = (
+        inventory_by_name_ip, inventory_by_mac, inventory_without_mac_match,
+    )
+    originals = {
+        device_id: dict(query_one(
+            "SELECT host,identity FROM devices WHERE id=?", (device_id,),
+        ))
+        for device_id in inventory_ids
+    }
+    execute("UPDATE devices SET host=? WHERE id=?", ("10.30.0.2", parent_id))
+    execute(
+        "UPDATE devices SET host=?,identity=? WHERE id=?",
+        ("192.168.9.10", "same-neighbor", inventory_by_name_ip),
+    )
+    execute(
+        "UPDATE devices SET host=? WHERE id=?",
+        ("10.99.0.8", inventory_by_mac),
+    )
+    execute(
+        "UPDATE devices SET host=?,identity=? WHERE id=?",
+        ("192.168.9.11", "no-mac-neighbor", inventory_without_mac_match),
+    )
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (inventory_by_name_ip, "ether1", "ether", mismatch_mac),
+    )
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (inventory_by_mac, "ether1", "ether", match_mac),
+    )
+    execute(
+        "INSERT INTO device_ports (device_id,name,kind,mac,updated_at) "
+        "VALUES (?,?,?,?,datetime('now'))",
+        (inventory_without_mac_match, "ether1", "ether", mismatch_mac),
+    )
+    router.wg_peers.append({
+        ".id": "*mac-only-parent", "interface": "wg-hub",
+        "name": "mac-only-parent-peer", "allowed-address": "10.30.0.2/32",
+        "disabled": "false",
+    })
+    _save_peer_discovery_neighbor(
+        parent_id, identity="same-neighbor", address="192.168.9.10",
+        mac=match_mac, platform="MikroTik",
+    )
+    _save_peer_discovery_neighbor(
+        parent_id, identity="no-mac-neighbor", address="192.168.9.11",
+        platform="MikroTik",
+    )
+
+    try:
+        response = client.get(f"/api/wg/peers?device_id={hub_id}&interface=wg-hub")
+
+        assert response.status_code == 200, response.text
+        neighbors = {
+            neighbor["identity"]: neighbor
+            for group in response.json()["neighbors"]
+            for neighbor in group["neighbors"]
+        }
+        assert neighbors["same-neighbor"]["known_devices"] == [{
+            "id": inventory_by_mac, "name": "different-inventory-label",
+        }]
+        assert neighbors["no-mac-neighbor"]["known_devices"] == []
+        assert neighbors["no-mac-neighbor"]["already_known"] is False
+    finally:
+        for device_id, original in originals.items():
+            execute(
+                "UPDATE devices SET host=?,identity=? WHERE id=?",
+                (original["host"], original["identity"], device_id),
+            )
+        execute("UPDATE devices SET host=? WHERE id=?", ("127.0.0.1", parent_id))
 
 
 def test_wireguard_peer_client_page_is_separate_and_uses_inventory(client, router):
@@ -9172,6 +9282,19 @@ def test_wireguard_peer_create_action_is_in_page_header_and_uses_modal(client, r
     script = client.get("/static/wireguard_peers.js").text
     assert "root.getElementById('wg-peer-name').value.trim()" in script
     assert "psk:" not in script
+
+
+def test_wireguard_peer_search_filter_is_preserved_after_create_and_rename(client):
+    script = client.get("/static/wireguard_peers.js").text
+    create = script.split("async function createPeer", 1)[1].split(
+        "root.getElementById('wg-peer-create-form')", 1,
+    )[0]
+    rename = script.split("root.getElementById('wg-peer-rename-form').addEventListener", 1)[1].split(
+        "root.getElementById('wg-peer-search').addEventListener", 1,
+    )[0]
+
+    assert "wg-peer-search" not in create
+    assert "wg-peer-search" not in rename
 
 
 def test_wireguard_peer_actions_use_icon_controls_with_tooltips_and_labels(client):

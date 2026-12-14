@@ -315,7 +315,6 @@
             if (form) {
                 form.reset();
                 page = 1;
-                root.getElementById('wg-peer-search').value = '';
                 closeModal(root.getElementById('wg-peer-create-modal'));
             }
             const refreshed = await refresh(true);
