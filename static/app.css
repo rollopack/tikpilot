@@ -1261,6 +1261,22 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
     background: var(--err-soft); color: var(--err);
 }
 .badge.sev-warning { background: var(--warn-soft); color: var(--warn); }
+
+.api-ssl-warning {
+    display: inline-flex;
+    margin-inline-start: 4px;
+    color: var(--warn);
+    vertical-align: middle;
+}
+.api-ssl-warning svg {
+    width: 13px;
+    height: 13px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
 .badge.sev-notice, .badge.sev-info { background: var(--panel-2); color: var(--muted); }
 .badge.sev-debug { background: transparent; color: var(--muted); }
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -147,6 +148,31 @@ def _groups() -> list[Any]:
     return query("SELECT * FROM groups ORDER BY name COLLATE NOCASE")
 
 
+DEVICE_LIST_FILTERS = ("q", "group_id", "status", "operator", "model", "ros_version")
+
+
+def _device_list_return_to(request: Request) -> str:
+    """URL della lista con i soli filtri, da riportare nella scheda dispositivo."""
+    filters = [(key, request.query_params.get(key, "")) for key in DEVICE_LIST_FILTERS]
+    query_string = urlencode([(key, value) for key, value in filters if value])
+    return "/devices" + (f"?{query_string}" if query_string else "")
+
+
+def _safe_device_return_to(value: str) -> str:
+    """Accettare solo ritorni locali alla lista e conservare i filtri noti."""
+    try:
+        parsed = urlsplit(value)
+    except ValueError:
+        return "/devices"
+    if parsed.path != "/devices" or parsed.scheme or parsed.netloc or parsed.fragment:
+        return "/devices"
+    query_string = urlencode([
+        (key, item) for key, item in parse_qsl(parsed.query, keep_blank_values=True)
+        if key in DEVICE_LIST_FILTERS and item
+    ])
+    return "/devices" + (f"?{query_string}" if query_string else "")
+
+
 # -------------------------------------------------------------------- страницы
 @router.get("/devices")
 async def devices_page(
@@ -188,6 +214,7 @@ async def devices_page(
             else None
         ),
         f_ros_version=ros_version,
+        return_to=_device_list_return_to(request),
     )
 
 
@@ -209,6 +236,7 @@ async def devices_rows(
         user,
         devices=_fetch_devices(
             q, group_id, status, user, operator, model, ros_version),
+        return_to=_device_list_return_to(request),
     )
 
 
@@ -424,7 +452,8 @@ def _traffic_panel(device: dict, hours: int, lang: str) -> dict:
 
 
 @router.get("/devices/{device_id}")
-async def device_detail(request: Request, device_id: int, hours: int = 24, user=Depends(current_user)):
+async def device_detail(request: Request, device_id: int, hours: int = 24,
+                        return_to: str = "", user=Depends(current_user)):
     """Карточка устройства: параметры, последние задачи и бэкапы."""
     # Устройство вне области видимости для этого пользователя не существует
     if not permissions.can_touch(user, [device_id]):
@@ -456,6 +485,7 @@ async def device_detail(request: Request, device_id: int, hours: int = 24, user=
         user,
         active="devices",
         device=device,
+        return_to=_safe_device_return_to(return_to),
         passport=inventory.load(device_id),
         armed_rollback=rollback.current(device_id),
         update_available=_update_available(dict(device)),

@@ -38,7 +38,7 @@
            target="_blank" rel="noopener noreferrer">WebFig</a>
         {% endif %}
         <button class="btn" onclick="editDevice({{ device.id }})">Изменить</button>
-        <a class="btn" href="/devices">К списку</a>
+        <a class="btn" href="{{ return_to }}">{{ _("К списку") }}</a>
     </div>
 </div>
 

@@ -5,7 +5,7 @@
 <div class="page-head">
     <div>
         <h1>Устройства</h1>
-        <div class="sub">Всего в базе: {{ devices | length }}</div>
+        <div class="sub">{{ _("Найдено устройств:") }} <span id="device-result-count">{{ devices | length }}</span></div>
     </div>
     <div class="btn-row">
         {% if can("devices.edit") %}
@@ -112,7 +112,6 @@
             <th class="nowrap">RouterOS</th>
             <th class="nowrap">Uptime</th>
             <th>Статус</th>
-            <th class="nowrap">Проверка</th>
             <th class="no-sort"></th>
         </tr>
         </thead>

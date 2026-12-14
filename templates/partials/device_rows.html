@@ -2,14 +2,25 @@
    без перезагрузки страницы (фильтры, поиск, после правок). #}
 {% if devices %}
     {% for d in devices %}
-    <tr>
+    <tr class="device-row">
         <td><input type="checkbox" class="row-check" value="{{ d.id }}"></td>
         <td>
-            <a href="/devices/{{ d.id }}"><strong>{{ d.name }}</strong></a>
+            <a href="/devices/{{ d.id }}?return_to={{ return_to | urlencode }}"><strong>{{ d.name }}</strong></a>
             {% if not d.enabled %}<span class="badge" title="Устройство отключено в Tikpilot">выкл</span>{% endif %}
             {% if d.comment %}<div class="small muted">{{ d.comment }}</div>{% endif %}
         </td>
-        <td class="mono nowrap">{{ d.host }}{% if d.api_port != 8728 %}:{{ d.api_port }}{% endif %}</td>
+        <td class="mono nowrap">
+            {{ d.host }}
+            {% if not d.use_ssl %}
+            <span class="api-ssl-warning" title="{{ _('API без SSL') }}" aria-label="{{ _('API без SSL') }}">
+                <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16">
+                    <path d="M5 7V5a3 3 0 0 1 5.8-1"/>
+                    <rect x="3" y="7" width="10" height="8" rx="1.5"/>
+                    <path d="M8 10v2"/>
+                </svg>
+            </span>
+            {% endif %}
+        </td>
         <td>
             {% if d.group_name %}
                 <span class="badge tag-{{ d.group_color or 'slate' }}">{{ d.group_name | t }}</span>
@@ -61,7 +72,7 @@
                 </span>
             {% endif %}
         </td>
-        <td class="nowrap small" data-sort="{{ d.uptime | uptime_seconds }}">{{ d.uptime or '—' }}</td>
+        <td class="nowrap small" data-sort="{{ d.uptime | uptime_seconds }}">{{ d.uptime | uptime_display }}</td>
         <td class="nowrap" data-sort="{{ d.status | status_rank }}">
             {% if d.status == 'online' %}
                 <span class="badge online"><span class="led"></span>онлайн</span>
@@ -82,7 +93,6 @@
                 <span class="badge unknown"><span class="led"></span>неизвестно</span>
             {% endif %}
         </td>
-        <td class="nowrap small muted" data-sort="{{ d.last_check or '' }}">{{ d.last_check | dt_short }}</td>
         <td class="nowrap">
             {# Имя передаётся через data-атрибут: любые кавычки в названии безопасны #}
             <button class="btn sm" data-edit-device="{{ d.id }}">Изменить</button>

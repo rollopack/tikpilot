@@ -378,6 +378,10 @@ async function reloadDeviceRows(options = {}) {
     const response = await fetch('/devices/rows?' + params.toString());
     if (response.status === 401) { window.location.href = '/login'; return; }
     tbody.innerHTML = await response.text();
+    const resultCount = $('#device-result-count');
+    if (resultCount) {
+        resultCount.textContent = tbody.querySelectorAll('.row-check').length;
+    }
 
     $$('.row-check').forEach((cb) => {
         if (selected.has(parseInt(cb.value, 10))) { cb.checked = true; }
@@ -441,7 +445,8 @@ function newDevice() {
     form.dataset.deviceId = '';
     $('#device-modal-title').textContent = T('Новое устройство');
     $('#device-password').placeholder = T('пароль API-пользователя');
-    $('#device-form [name=api_port]').value = 8728;
+    $('#device-form [name=api_port]').value = 8729;
+    $('#device-form [name=use_ssl]').checked = true;
     $('#device-form [name=ftp_port]').value = 21;
     $('#device-form [name=ssh_port]').value = 22;
     $('#device-form [name=enabled]').checked = true;

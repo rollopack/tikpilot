@@ -28,7 +28,7 @@
                 <div class="grid cols-3">
                     <div class="field">
                         <label for="d-api-port">Порт API</label>
-                        <input type="number" id="d-api-port" name="api_port" value="8728" min="1" max="65535">
+                        <input type="number" id="d-api-port" name="api_port" value="8729" min="1" max="65535">
                         <div class="hint">8728 обычный API, 8729 API-SSL</div>
                     </div>
                     <div class="field">
@@ -116,7 +116,7 @@
                 </div>
 
                 <div class="check" style="margin-bottom:10px">
-                    <input type="checkbox" id="d-ssl" name="use_ssl" value="1">
+                    <input type="checkbox" id="d-ssl" name="use_ssl" value="1" checked>
                     <label for="d-ssl">Использовать API-SSL (порт 8729)</label>
                 </div>
                 {# Подпись объясняет последствия, а не механику. Прежняя

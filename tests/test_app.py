@@ -140,6 +140,18 @@ def test_pages_render(client):
         assert client.get(path).status_code == 200, path
 
 
+def test_new_device_form_defaults_to_api_ssl(client):
+    page = client.get("/devices").text
+    api_port = page.split('id="d-api-port"', 1)[1].split(">", 1)[0]
+    ssl_checkbox = page.split('id="d-ssl"', 1)[1].split(">", 1)[0]
+    script = client.get("/static/app.js").text
+
+    assert 'value="8729"' in api_port
+    assert "checked" in ssl_checkbox
+    assert "$('#device-form [name=api_port]').value = 8729;" in script
+    assert "$('#device-form [name=use_ssl]').checked = true;" in script
+
+
 def test_backup_schedule_sensitive_option_is_unchecked_and_warned(client):
     page = client.get("/backups").text
 
@@ -2549,6 +2561,13 @@ def test_uptime_sort_key_is_seconds():
     assert uptime_seconds("1h") < uptime_seconds("1w")
 
 
+def test_uptime_display_is_compact_and_localized():
+    from app.routes.deps import format_uptime
+
+    assert format_uptime("2w1d4h15m51s", "it") == "2 sett 1 g 4h 15min 51s"
+    assert format_uptime("1w", "en") == "1 w"
+
+
 def test_status_sort_puts_problems_first():
     from app.routes.deps import status_rank
 
@@ -2814,6 +2833,8 @@ def test_interface_switches_to_italian(client):
     page = client.get("/devices").text
     assert 'lang="it"' in page
     assert "Dispositivi" in page
+    assert "Dispositivi trovati:" in page
+    assert "Найдено устройств:" not in page
     assert "Устройства" not in page
     client.get("/lang/ru", follow_redirects=False)
 
@@ -4094,6 +4115,61 @@ def test_device_rows_can_be_filtered_by_operator_and_model(client, router):
     assert 'value="filter-model-a"' in page
     assert re.search(r'<option value="filter-operator-a"\s+selected>', page)
     assert re.search(r'<option value="filter-model-a"\s+selected>', page)
+
+
+def test_device_list_hides_api_port_marks_plain_api_and_removes_check_column(client, router):
+    from app.database import execute
+
+    plain_id = _add_device(client, router, "list-plain-api", api_port=8728)
+    ssl_id = _add_device(client, router, "list-ssl-api", api_port=8729, use_ssl=True)
+    execute("UPDATE devices SET host=? WHERE id=?", ("192.0.2.10", plain_id))
+    execute("UPDATE devices SET host=? WHERE id=?", ("192.0.2.11", ssl_id))
+
+    rows = client.get("/devices/rows?q=list-").text
+    page = client.get("/devices?q=list-").text
+    headers = page.split("<thead>", 1)[1].split("</thead>", 1)[0]
+
+    assert "192.0.2.10" in rows
+    assert "192.0.2.11" in rows
+    assert "192.0.2.10:8728" not in rows
+    assert "192.0.2.11:8729" not in rows
+    assert rows.count('class="api-ssl-warning"') == 1
+    assert "Проверка" not in headers
+
+
+def test_device_list_shows_count_for_active_filters_and_refreshes_it(client, router):
+    _add_device(client, router, "filtered-count-alpha")
+    _add_device(client, router, "filtered-count-beta")
+
+    page = client.get("/devices?q=filtered-count").text
+    filtered_page = client.get("/devices?q=filtered-count-alpha").text
+    script = client.get("/static/app.js").text
+
+    assert 'id="device-result-count">2</span>' in page
+    assert 'id="device-result-count">1</span>' in filtered_page
+    assert "device-result-count" in script
+    assert "tbody.querySelectorAll('.row-check').length" in script
+
+
+def test_device_detail_returns_to_filtered_device_list(client, router):
+    from urllib.parse import quote, urlencode
+
+    name = "return-filter-device"
+    device_id = _add_device(client, router, name)
+    from app.database import execute
+    execute("UPDATE devices SET status='online' WHERE id=?", (device_id,))
+    filters = urlencode({"q": name, "status": "online"})
+    return_to = f"/devices?{filters}"
+    encoded_return_to = quote(return_to, safe="/")
+
+    rows = client.get("/devices/rows", params={"q": name, "status": "online"}).text
+    detail = client.get(f"/devices/{device_id}", params={"return_to": return_to}).text
+    unsafe_detail = client.get(
+        f"/devices/{device_id}", params={"return_to": "https://example.com"}).text
+
+    assert f'href="/devices/{device_id}?return_to={encoded_return_to}"' in rows
+    assert f'href="{return_to}"' in unescape(detail)
+    assert 'href="/devices">К списку</a>' in unescape(unsafe_detail)
 
 
 def test_device_filter_options_respect_user_scope(client, router):

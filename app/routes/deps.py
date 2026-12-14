@@ -173,6 +173,41 @@ def uptime_seconds(value: Any) -> int:
     return total
 
 
+def format_uptime(value: Any, lang: str = i18n.SOURCE_LANG) -> str:
+    """RouterOS uptime → compatta durata leggibile con unità tradotte."""
+    text = str(value or "").strip()
+    if not text:
+        return "—"
+
+    total = uptime_seconds(text)
+    if total == 0 and not re.fullmatch(r"(?:\d+[wdhms])*(?:\d+:\d+:\d+)?", text):
+        return text
+
+    weeks, remainder = divmod(total, 604800)
+    days, remainder = divmod(remainder, 86400)
+    hours, remainder = divmod(remainder, 3600)
+    minutes, seconds = divmod(remainder, 60)
+
+    parts = []
+    if weeks:
+        parts.append(f"{weeks} {i18n.translate('нед', lang)}")
+    if days:
+        parts.append(f"{days} {i18n.translate('дн', lang)}")
+    if hours:
+        parts.append(f"{hours}{i18n.translate('ч', lang)}")
+    if minutes:
+        parts.append(f"{minutes}{i18n.translate('мин', lang)}")
+    if seconds or not parts:
+        parts.append(f"{seconds}{i18n.translate('с', lang)}")
+    return " ".join(parts)
+
+
+@pass_context
+def uptime_display(ctx: Any, value: Any) -> str:
+    """Шаблонный фильтр форматирования uptime на языке текущей страницы."""
+    return format_uptime(value, ctx.get("lang", i18n.SOURCE_LANG))
+
+
 def status_rank(value: Any) -> int:
     """Порядок статусов при сортировке: сначала проблемные."""
     return {"offline": 0, "unknown": 1, "online": 2}.get(str(value or ""), 3)
@@ -299,6 +334,7 @@ templates.env.filters["audit_details"] = translate_audit_details
 templates.env.filters["plural"] = plural
 templates.env.filters["sort_version"] = sort_version
 templates.env.filters["uptime_seconds"] = uptime_seconds
+templates.env.filters["uptime_display"] = uptime_display
 templates.env.filters["status_rank"] = status_rank
 templates.env.filters["dt"] = dt_local
 def operator_color(name: str) -> str:
