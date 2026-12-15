@@ -120,7 +120,7 @@ class SessionPool:
         finally:
             lock.release()
 
-    def poll(self, device: dict[str, Any]) -> tuple[bool | None, str, dict[str, str]]:
+    def poll(self, device: dict[str, Any]) -> tuple[bool | None, str, dict[str, Any]]:
         """
         Полный опрос: версия, uptime, загрузка, архитектура.
 

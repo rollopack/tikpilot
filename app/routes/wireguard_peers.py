@@ -491,6 +491,7 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
     context: dict[str, Any] = {
         "devices": devices, "device_id": device_id, "interface": interface,
         "interfaces": [], "peers": [], "error": "", "selected_device": None,
+        "search_query": str(request.query_params.get("q") or "").strip()[:128],
         "hub": None, "allowed_ips": [], "endpoint_fallback": False,
         "peer_settings": {"public_endpoint": ""},
         "managed_devices_by_ip": _managed_devices_by_ip(user),

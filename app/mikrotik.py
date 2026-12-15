@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 import ssl
@@ -23,11 +24,30 @@ from typing import Any, Iterable
 from librouteros import connect
 from librouteros.exceptions import LibRouterosError, MultiTrapError, TrapError
 
+from . import wireguard, wireguard_clients
 from .config import settings
 
 
 class DeviceError(Exception):
     """Любая ошибка взаимодействия с устройством (с человекочитаемым текстом)."""
+
+
+def _unsupported_routeros_command(exc: DeviceError) -> bool:
+    """Recognize only explicit RouterOS traps for commands absent on this OS."""
+    cause = exc.__cause__
+    if not isinstance(cause, (TrapError, MultiTrapError)):
+        return False
+    message = str(cause).casefold()
+    return any(marker in message for marker in (
+        "no such command", "bad command name", "unknown command",
+    ))
+
+
+def _unsupported_routerboard_command(exc: DeviceError) -> bool:
+    """Recognize RouterOS command rejection on hardware without RouterBOARD."""
+    cause = exc.__cause__
+    message = str(cause or exc).casefold()
+    return _unsupported_routeros_command(exc) or "not a routerboard" in message
 
 
 def _friendly(exc: Exception) -> str:
@@ -225,8 +245,8 @@ class MikroTik:
             self.alive = False
 
     # ------------------------------------------------------------ информация
-    def system_info(self) -> dict[str, str]:
-        """Собрать базовую информацию: версия, uptime, модель, загрузка."""
+    def system_info(self) -> dict[str, Any]:
+        """Collect version, health, firmware and network data for verification."""
         info: dict[str, str] = {}
         res = self.cmd("/system/resource/print")
         if res:
@@ -254,6 +274,65 @@ class MikroTik:
                 info["identity"] = str(ident[0].get("name", ""))
         except DeviceError:
             info["identity"] = ""
+        try:
+            routerboard = self.routerboard_info()
+        except DeviceError as exc:
+            if not _unsupported_routerboard_command(exc):
+                raise
+            routerboard = {}
+        info["current_firmware"] = str(routerboard.get("current-firmware") or "")
+        info["upgrade_firmware"] = str(routerboard.get("upgrade-firmware") or "")
+
+        addresses = self.cmd("/ip/address/print")
+        info["ip_addresses"] = []
+        for row in addresses:
+            if wireguard.is_on(row.get("disabled")) or wireguard.is_on(row.get("invalid")):
+                continue
+            address = str(row.get("address") or "").strip()
+            try:
+                ipaddress.ip_interface(address)
+            except ValueError:
+                continue
+            info["ip_addresses"].append({
+                "address": address,
+                "interface": str(row.get("interface") or ""),
+            })
+
+        try:
+            interfaces = self.cmd("/interface/wireguard/print")
+        except DeviceError as exc:
+            if not _unsupported_routeros_command(exc):
+                raise
+            interfaces = []
+        active_interfaces = {
+            str(row.get("name") or "")
+            for row in interfaces
+            if wireguard_clients.is_active_interface(row)
+        }
+        peers: list[dict[str, Any]] = []
+        if active_interfaces:
+            try:
+                rows = self.cmd("/interface/wireguard/peers/print")
+            except DeviceError as exc:
+                if not _unsupported_routeros_command(exc):
+                    raise
+                rows = []
+            for row in rows:
+                interface = str(row.get("interface") or "")
+                disabled = wireguard.is_on(row.get("disabled"))
+                assigned_ip = wireguard_clients.peer_ip(row)
+                if interface not in active_interfaces or not assigned_ip:
+                    continue
+                peers.append({
+                    "peer_id": str(row.get(".id") or ""),
+                    "peer_name": str(row.get("name") or assigned_ip),
+                    "interface": interface,
+                    "assigned_ip": assigned_ip,
+                    "disabled": disabled,
+                    "connected": wireguard_clients.is_connected(
+                        str(row.get("last-handshake") or ""), disabled),
+                })
+        info["wireguard_peers"] = peers
         return info
 
     # ------------------------------------------------------- обновления ROS
@@ -418,7 +497,7 @@ class MikroTik:
     def routerboard_info(self) -> dict[str, str]:
         """Сведения о загрузчике RouterBOOT (текущая и доступная версии)."""
         rows = self.cmd("/system/routerboard/print")
-        return {k: str(v) for k, v in rows[0].items()} if rows else {}
+        return {k: str(v or "") for k, v in rows[0].items()} if rows else {}
 
     def port_open(self, timeout: int = 3) -> bool:
         """Отвечает ли порт API. Используется для отслеживания перезагрузки."""

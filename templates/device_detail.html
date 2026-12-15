@@ -113,11 +113,17 @@
     <div class="stat">
         <div class="label">RouterOS</div>
         <div class="value" style="font-size:20px">{{ device.ros_version or '—' }}</div>
-        {% if update_available %}
+        {% if update_available or routerboard_update_available %}
             <div class="small" style="color:var(--warn);margin-top:6px">
-                доступна {{ device.latest_version }}
+                {% if update_available %}
+                    {{ _("RouterOS: доступна %(p0)s", p0=device.latest_version) }}
+                {% endif %}
+                {% if routerboard_update_available %}
+                    {% if update_available %}<br>{% endif %}
+                    {{ _("RouterBOOT: доступна %(p0)s", p0=device.upgrade_firmware) }}
+                {% endif %}
                 <button class="btn sm danger" style="margin-left:6px"
-                        onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'upgrade_ros')">
+                        onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'upgrade_ros', {{ {'upgrade_routerboard': '1'} | tojson | forceescape if routerboard_update_available else 'null' }})">
                     Обновить
                 </button>
             </div>
@@ -129,7 +135,7 @@
     </div>
     <div class="stat">
         <div class="label">Uptime</div>
-        <div class="value" style="font-size:20px">{{ device.uptime or '—' }}</div>
+        <div class="value" style="font-size:20px">{{ device.uptime | uptime_display }}</div>
         {# Датчики есть не у всех плат: у hAP их нет вовсе, у RB5009 есть
            температура, у CCR ещё и питание. Пустую плитку ради этого
            не заводим, показываем строкой там, где значение появилось. #}
@@ -180,6 +186,56 @@
                     {% endif %}
                 </td>
             </tr>
+            <tr>
+                <td class="muted">RouterBOOT</td>
+                <td class="mono">
+                    {% if device.current_firmware %}
+                        {{ device.current_firmware }}
+                    {% else %}{{ _("недоступно") }}{% endif %}
+                    {% if routerboard_update_available %}
+                        · {{ _("доступна %(p0)s", p0=device.upgrade_firmware) }}
+                    {% elif device.current_firmware and device.upgrade_firmware %}
+                        · {{ _("актуальная версия") }}
+                    {% endif %}
+                </td>
+            </tr>
+            <tr>
+                <td class="muted">{{ _("Другие IP-адреса") }}</td>
+                <td>
+                    {% if device_addresses %}
+                        {% for address in device_addresses %}
+                            {% if not loop.first %}<br>{% endif %}
+                            <span class="mono">{{ address.address }}</span>
+                            {% if address.interface %}<span class="muted"> · {{ address.interface }}</span>{% endif %}
+                        {% endfor %}
+                    {% else %}—{% endif %}
+                </td>
+            </tr>
+            {% if can_view_wireguard %}
+            <tr>
+                <td class="muted">WireGuard</td>
+                <td>
+                    {% if wg_connections %}
+                        {% for connection in wg_connections %}
+                            {% if not loop.first %}<br>{% endif %}
+                            <div class="mono small">{{ connection.interface }}
+                                <span class="muted">· {{ connection.server_name }}</span>
+                            </div>
+                            <div>
+                                <a href="{{ connection.url }}">{{ connection.peer_name }}</a>
+                                {% if connection.disabled %}
+                                    <span class="badge offline">{{ _("выключен") }}</span>
+                                {% elif connection.connected %}
+                                    <span class="badge online">{{ _("подключен") }}</span>
+                                {% else %}
+                                    <span class="badge pending">{{ _("не подключен") }}</span>
+                                {% endif %}
+                            </div>
+                        {% endfor %}
+                    {% else %}{{ _("не обнаружен") }}{% endif %}
+                </td>
+            </tr>
+            {% endif %}
             <tr><td class="muted">Загрузка CPU</td><td class="mono">{{ device.cpu_load or '—' }}{% if device.cpu_load %} %{% endif %}</td></tr>
             <tr><td class="muted">Свободно памяти</td><td class="mono">{{ device.free_memory | t or '—' }}</td></tr>
             <tr><td class="muted">Последняя проверка</td><td>{{ device.last_check | dt }}</td></tr>

@@ -617,7 +617,7 @@ def _bump(job_id: int, ok: bool, skipped: bool = False) -> None:
 
 
 # --------------------------------------------------------- кэш состояния
-def _refresh_device_cache(device_id: int, mt: MikroTik) -> dict[str, str]:
+def _refresh_device_cache(device_id: int, mt: MikroTik) -> dict[str, Any]:
     """Обновить в БД версию/uptime/модель после успешного подключения."""
     try:
         info = mt.system_info()
@@ -627,7 +627,7 @@ def _refresh_device_cache(device_id: int, mt: MikroTik) -> dict[str, str]:
     return info
 
 
-def _save_system_info(device_id: int, info: dict[str, str]) -> None:
+def _save_system_info(device_id: int, info: dict[str, Any]) -> None:
     """Записать сведения с устройства и отметить его доступным."""
     save_device_info(device_id, info)
     _set_status(device_id, alive=True)

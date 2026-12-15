@@ -168,6 +168,68 @@ def test_connect_and_read_system_info(router):
     assert info["ros_version"].startswith("7.14")
     assert info["board_name"] == "CCR2004-1G-12S+2XS"
     assert info["uptime"] == "3w2d10:15:42"
+    assert info["current_firmware"] == "7.14.3"
+    assert info["upgrade_firmware"] == "7.14.3"
+    assert info["ip_addresses"] == [
+        {"address": "10.0.0.1/24", "interface": "ether1"},
+    ]
+    assert info["wireguard_peers"] == []
+
+
+def test_system_info_does_not_hide_routerboard_transport_errors(router):
+    with MikroTik(_device(router), "s3cret") as mt:
+        original_cmd = mt.cmd
+
+        def fail_routerboard(command, **kwargs):
+            if command == "/system/routerboard/print":
+                raise DeviceError("RouterOS timeout") from OSError("connection reset")
+            return original_cmd(command, **kwargs)
+
+        mt.cmd = fail_routerboard
+        with pytest.raises(DeviceError, match="RouterOS timeout"):
+            mt.system_info()
+
+
+def test_system_info_keeps_normal_path_on_non_routerboard_device(router):
+    router.routerboard = False
+
+    with MikroTik(_device(router), "s3cret") as mt:
+        info = mt.system_info()
+
+    assert info["ros_version"].startswith("7.14")
+    assert info["current_firmware"] == ""
+    assert info["upgrade_firmware"] == ""
+
+
+def test_system_info_collects_enabled_addresses_and_wireguard_peers(router):
+    router.ip_addresses = [
+        {"address": "127.0.0.1/8", "interface": "bridge", "disabled": "false"},
+        {"address": "192.168.10.249/24", "interface": "BRIDGE-LAN", "disabled": False},
+        {"address": "192.168.10.250/24", "interface": "BRIDGE-LAN", "disabled": True},
+        {"address": "192.168.10.251/24", "interface": "BRIDGE-LAN",
+         "disabled": False, "invalid": True},
+    ]
+    router.wg_peers = [{
+        ".id": "*verified-peer", "interface": "wg-hub", "name": "Verified peer",
+        "allowed-address": "10.30.0.2/32", "disabled": "false",
+        "last-handshake": "30s",
+    }]
+
+    with MikroTik(_device(router), "s3cret") as mt:
+        info = mt.system_info()
+
+    assert info["ip_addresses"] == [
+        {"address": "127.0.0.1/8", "interface": "bridge"},
+        {"address": "192.168.10.249/24", "interface": "BRIDGE-LAN"},
+    ]
+    assert info["wireguard_peers"] == [{
+        "peer_id": "*verified-peer",
+        "peer_name": "Verified peer",
+        "interface": "wg-hub",
+        "assigned_ip": "10.30.0.2",
+        "disabled": False,
+        "connected": True,
+    }]
 
 
 def test_connect_to_fake_router_over_api_ssl():
@@ -1358,6 +1420,102 @@ def test_routerboard_upgraded_when_ros_already_current(client, router):
     assert router.download_count == 0
     assert "/system/routerboard/upgrade" in router.executed
     assert router.rebooted is True
+    assert query_one(
+        "SELECT current_firmware FROM devices WHERE id=?", (device_id,)
+    )["current_firmware"] == "7.25.1"
+
+
+def test_routerboard_can_upgrade_when_routeros_is_ahead_of_selected_channel(client, router):
+    router.version = "7.25.1"
+    router.latest_version = "7.20.1"
+    router.current_firmware = "7.25"
+    router.upgrade_firmware = "7.25.1"
+    device_id = _add_device(client, router, "up-rb-ahead-channel")
+
+    job = _run_and_wait(
+        client, "upgrade_ros", [device_id],
+        {"channel": "", "make_backup": "", "wait_back": "0",
+         "upgrade_routerboard": "1", "batch_size": "0"},
+    )
+    item = query_one("SELECT * FROM job_items WHERE job_id=?", (job["id"],))
+
+    assert item["status"] == "ok", item["result"]
+    assert router.current_firmware == "7.25.1"
+    assert "/system/routerboard/upgrade" in router.executed
+
+
+def test_device_detail_shows_routerboard_versions_and_preselects_update(client, router):
+    from app.database import execute
+
+    device_id = _add_device(client, router, "detail-routerboard")
+    execute(
+        "UPDATE devices SET current_firmware=?, upgrade_firmware=? WHERE id=?",
+        ("7.24", "7.25", device_id),
+    )
+
+    page = client.get(f"/devices/{device_id}").text
+
+    assert "RouterBOOT" in page
+    assert "7.24" in page
+    assert "7.25" in page
+    assert "upgrade_routerboard" in page
+    script = client.get("/static/app.js").text
+    assert "field.type === 'checkbox'" in script
+    assert "field.checked" in script
+
+
+def test_device_detail_does_not_offer_routerboard_update_when_firmware_matches(client, router):
+    from app.database import execute
+
+    device_id = _add_device(client, router, "detail-routerboard-current")
+    execute(
+        "UPDATE devices SET current_firmware=?, upgrade_firmware=? WHERE id=?",
+        ("7.25", "7.25", device_id),
+    )
+
+    page = client.get(f"/devices/{device_id}").text
+
+    assert "7.25" in page
+    assert "upgrade_ros" not in page
+
+
+def test_routerboard_update_runs_when_routeros_update_check_has_no_latest(router):
+    from app.actions import act_upgrade_ros
+
+    router.current_firmware = "7.24"
+    router.upgrade_firmware = "7.25"
+    with MikroTik(_device(router), "s3cret") as mt:
+        mt.update_info = lambda **_kwargs: {
+            "latest-version": "", "status": "update check unavailable",
+        }
+        result = act_upgrade_ros(
+            mt, {"_info": {}}, {"upgrade_routerboard": "1", "wait_back": "0"},
+        )
+
+    assert "Не удалось проверить обновления" in result
+    assert "RouterBOOT: 7.24 → 7.25" in result
+    assert router.current_firmware == "7.25"
+    assert "/system/routerboard/upgrade" in router.executed
+
+
+def test_save_device_info_preserves_routerboard_values_when_optional_fields_missing(
+    client, router,
+):
+    from app.database import execute, save_device_info
+
+    device_id = _add_device(client, router, "cache-routerboard")
+    execute(
+        "UPDATE devices SET current_firmware=?, upgrade_firmware=? WHERE id=?",
+        ("7.24", "7.25", device_id),
+    )
+    save_device_info(device_id, {"ros_version": "7.25.1"})
+
+    cached = query_one(
+        "SELECT current_firmware, upgrade_firmware FROM devices WHERE id=?",
+        (device_id,),
+    )
+    assert cached["current_firmware"] == "7.24"
+    assert cached["upgrade_firmware"] == "7.25"
 
 
 def test_routerboard_upgrade_with_zero_return_wait_does_not_fail(client, router):
@@ -4059,7 +4217,7 @@ def test_scope_hides_other_devices(client, router):
     _make_user(client, "narrow", ["action.check"], scope_all=False, devices=[mine])
 
     with _as("narrow") as limited:
-        page = limited.get("/devices").text
+        page = limited.get("/devices?status=").text
         assert "scope-mine" in page
         assert "scope-theirs" not in page
 
@@ -4093,24 +4251,24 @@ def test_device_rows_can_be_filtered_by_operator_and_model(client, router):
         execute("UPDATE devices SET operator = ?, board_name = ? WHERE id = ?",
                 (*devices[name], device_id))
 
-    by_operator = client.get("/devices/rows?operator=filter-operator-a").text
+    by_operator = client.get("/devices/rows?operator=filter-operator-a&status=").text
     assert "filter-device-a" in by_operator
     assert "filter-device-b" in by_operator
     assert "filter-device-c" not in by_operator
 
-    by_model = client.get("/devices/rows?model=filter-model-a").text
+    by_model = client.get("/devices/rows?model=filter-model-a&status=").text
     assert "filter-device-a" in by_model
     assert "filter-device-c" in by_model
     assert "filter-device-b" not in by_model
 
     combined = client.get(
-        "/devices/rows?operator=filter-operator-a&model=filter-model-a").text
+        "/devices/rows?operator=filter-operator-a&model=filter-model-a&status=").text
     assert "filter-device-a" in combined
     assert "filter-device-b" not in combined
     assert "filter-device-c" not in combined
 
     page = client.get(
-        "/devices?operator=filter-operator-a&model=filter-model-a").text
+        "/devices?operator=filter-operator-a&model=filter-model-a&status=").text
     assert 'value="filter-operator-a"' in page
     assert 'value="filter-model-a"' in page
     assert re.search(r'<option value="filter-operator-a"\s+selected>', page)
@@ -4125,8 +4283,11 @@ def test_device_list_hides_api_port_marks_plain_api_and_removes_check_column(cli
     execute("UPDATE devices SET host=? WHERE id=?", ("192.0.2.10", plain_id))
     execute("UPDATE devices SET host=? WHERE id=?", ("192.0.2.11", ssl_id))
 
-    rows = client.get("/devices/rows?q=list-").text
-    page = client.get("/devices?q=list-").text
+    rows = (
+        client.get("/devices/rows?q=list-plain-api&status=").text
+        + client.get("/devices/rows?q=list-ssl-api&status=").text
+    )
+    page = client.get("/devices?q=list-plain-api&status=").text
     headers = page.split("<thead>", 1)[1].split("</thead>", 1)[0]
 
     assert "192.0.2.10" in rows
@@ -4137,12 +4298,96 @@ def test_device_list_hides_api_port_marks_plain_api_and_removes_check_column(cli
     assert "Проверка" not in headers
 
 
+def test_device_list_defaults_to_online_and_preserves_explicit_any(client, router):
+    from app.database import execute
+
+    online = _add_device(client, router, "default-online-device")
+    offline = _add_device(client, router, "default-offline-device")
+    unknown = _add_device(client, router, "default-unknown-device")
+    disabled_online = _add_device(client, router, "default-disabled-online-device")
+    execute("UPDATE devices SET status='online' WHERE id=?", (online,))
+    execute("UPDATE devices SET status='offline' WHERE id=?", (offline,))
+    execute("UPDATE devices SET status='unknown' WHERE id=?", (unknown,))
+    execute(
+        "UPDATE devices SET status='online', enabled=0 WHERE id=?",
+        (disabled_online,),
+    )
+
+    page = client.get("/devices").text
+    rows = client.get("/devices/rows").text
+    all_page = client.get("/devices?status=").text
+    all_rows = client.get("/devices/rows?status=").text
+
+    assert "default-online-device" in page and "default-online-device" in rows
+    assert "default-offline-device" not in page and "default-offline-device" not in rows
+    assert "default-unknown-device" not in page and "default-unknown-device" not in rows
+    assert "default-disabled-online-device" not in page
+    assert 'option value="online"  selected' in page
+    assert all(name in all_page and name in all_rows for name in (
+        "default-online-device", "default-offline-device", "default-unknown-device",
+        "default-disabled-online-device",
+    ))
+
+
+def test_device_list_separates_routeros_and_routerboot_updates(client, router):
+    from app.database import execute
+
+    routeros_id = _add_device(client, router, "list-routeros-update")
+    routerboot_id = _add_device(client, router, "list-routerboot-update")
+    no_update_id = _add_device(client, router, "list-no-update")
+    for device_id in (routeros_id, routerboot_id, no_update_id):
+        execute("UPDATE devices SET status='online' WHERE id=?", (device_id,))
+    execute(
+        "UPDATE devices SET ros_version='7.14.3', latest_version='7.20.1', "
+        "update_channel='stable', current_firmware='7.14.3', upgrade_firmware='7.14.3' "
+        "WHERE id=?",
+        (routeros_id,),
+    )
+    execute(
+        "UPDATE devices SET ros_version='7.14.3', latest_version='7.14.3', "
+        "current_firmware='7.14.3', upgrade_firmware='7.15.0' WHERE id=?",
+        (routerboot_id,),
+    )
+    execute(
+        "UPDATE devices SET ros_version='7.14.3', latest_version='7.14.3', "
+        "current_firmware='7.14.3', upgrade_firmware='7.14.3' WHERE id=?",
+        (no_update_id,),
+    )
+
+    page = client.get("/devices?q=list-").text
+    routeros_rows = client.get("/devices?status=update&q=list-").text
+    routerboot_rows = client.get("/devices?status=routerboard_update&q=list-").text
+
+    assert "RouterOS" in page and "7.20.1" in page
+    assert "RouterBOOT" in page and "7.15.0" in page
+    rows = page.split('<tr class="device-row">')[1:]
+    routeros_row = next(row for row in rows if "list-routeros-update" in row)
+    routerboot_row = next(row for row in rows if "list-routerboot-update" in row)
+    routeros_cell = routeros_row.split(
+        '<td class="mono nowrap" data-sort=', 1)[1].split("</td>", 1)[0]
+    routerboot_cell = routerboot_row.split(
+        '<td class="mono nowrap" data-sort=', 1)[1].split("</td>", 1)[0]
+    assert routeros_cell.index("7.14.3") < routeros_cell.index('<div class="small">')
+    assert '<div class="small">' in routeros_cell and "RouterOS" in routeros_cell
+    assert '<div class="small">' in routerboot_cell and "RouterBOOT" in routerboot_cell
+    assert "list-routeros-update" in routeros_rows
+    assert "list-routerboot-update" not in routeros_rows
+    assert "list-routerboot-update" in routerboot_rows
+    assert "list-routeros-update" not in routerboot_rows
+
+    client.get("/lang/it", follow_redirects=False)
+    italian_page = client.get("/devices").text
+    assert "Aggiornamento RouterOS disponibile" in italian_page
+    assert "Aggiornamento RouterBOOT disponibile" in italian_page
+    client.get("/lang/ru", follow_redirects=False)
+
+
 def test_device_list_shows_count_for_active_filters_and_refreshes_it(client, router):
     _add_device(client, router, "filtered-count-alpha")
     _add_device(client, router, "filtered-count-beta")
 
-    page = client.get("/devices?q=filtered-count").text
-    filtered_page = client.get("/devices?q=filtered-count-alpha").text
+    page = client.get("/devices?q=filtered-count&status=").text
+    filtered_page = client.get("/devices?q=filtered-count-alpha&status=").text
     script = client.get("/static/app.js").text
 
     assert 'id="device-result-count">2</span>' in page
@@ -4170,6 +4415,134 @@ def test_device_detail_returns_to_filtered_device_list(client, router):
     assert f'href="/devices/{device_id}?return_to={encoded_return_to}"' in rows
     assert f'href="{return_to}"' in unescape(detail)
     assert 'href="/devices">К списку</a>' in unescape(unsafe_detail)
+
+
+def test_device_detail_preserves_explicit_any_status_filter(client, router):
+    from urllib.parse import quote
+
+    device_id = _add_device(client, router, "return-any-status-device")
+    return_to = f"/devices?q=return-any-status&status="
+    encoded_return_to = quote(return_to, safe="/")
+
+    rows = client.get("/devices/rows?q=return-any-status&status=").text
+    detail = unescape(client.get(
+        f"/devices/{device_id}", params={"return_to": return_to}).text)
+
+    assert f'href="/devices/{device_id}?return_to={encoded_return_to}"' in rows
+    assert f'href="{return_to}"' in detail
+
+
+def test_device_detail_renders_without_waiting_for_router_queries(client, router, monkeypatch):
+    import app.routes.devices as devices_route
+
+    device_id = _add_device(client, router, "detail-does-not-wait")
+
+    def unexpected_borrow(*_args, **_kwargs):
+        pytest.fail("device detail should read cached network snapshots, not RouterOS")
+
+    monkeypatch.setattr(devices_route.sessions.pool, "borrow", unexpected_borrow)
+
+    response = client.get(f"/devices/{device_id}")
+
+    assert response.status_code == 200
+
+
+def test_device_detail_formats_uptime_for_selected_language(client, router):
+    from app.database import execute
+    from app.routes.deps import format_uptime
+
+    device_id = _add_device(client, router, "detail-uptime-format")
+    execute(
+        "UPDATE devices SET uptime=? WHERE id=?",
+        ("2w1d4h15m51s", device_id),
+    )
+
+    russian = client.get(f"/devices/{device_id}").text
+    assert format_uptime("2w1d4h15m51s", "ru") in russian
+
+    client.get("/lang/it", follow_redirects=False)
+
+    page = client.get(f"/devices/{device_id}").text
+
+    assert format_uptime("2w1d4h15m51s", "it") in page
+    client.get("/lang/ru", follow_redirects=False)
+
+
+def test_device_detail_localizes_last_check_and_last_response(client, router):
+    device_id = _add_device(client, router, "detail-last-response")
+    client.get("/lang/it", follow_redirects=False)
+
+    page = client.get(f"/devices/{device_id}").text
+
+    assert "Ultima verifica" in page
+    assert "Ultima risposta" in page
+    assert "Ultimo contatto" not in page
+    client.get("/lang/ru", follow_redirects=False)
+
+
+def test_device_detail_shows_enabled_secondary_router_addresses(client, router):
+    device_id = _add_device(client, router, "detail-ip-addresses")
+    router.ip_addresses = [
+        {"address": "127.0.0.1/8", "interface": "BRIDGE-LAN", "disabled": "false"},
+        {"address": "192.168.10.249/24", "interface": "BRIDGE-LAN", "disabled": False},
+        {"address": "192.168.10.250/24", "interface": "BRIDGE-LAN", "disabled": True},
+        {"address": "192.168.10.251/24", "interface": "BRIDGE-LAN",
+         "disabled": "false", "invalid": "true"},
+    ]
+
+    _run_and_wait(client, "check", [device_id], {})
+    page = client.get(f"/devices/{device_id}").text
+
+    assert "127.0.0.1" in page
+    assert "192.168.10.249/24" in page
+    assert "BRIDGE-LAN" in page
+    assert "192.168.10.250/24" not in page
+    assert "192.168.10.251/24" not in page
+
+
+def test_device_detail_links_managed_wireguard_peer_with_search_prefilled(client, router):
+    server_id = _wireguard_peer_device(client, router, "detail-wg-server")
+    device_id = _add_device(client, router, "detail-wg-client")
+    router.wg_peers.append({
+        ".id": "*detail-wg-client", "interface": "wg-hub", "name": "Branch router",
+        "allowed-address": "127.0.0.1/32", "disabled": "false",
+    })
+    _run_and_wait(client, "check", [server_id], {})
+
+    page = client.get(f"/devices/{device_id}").text
+    wireguard_row = unescape(page).split(
+        '<td class="muted">WireGuard</td>', 1)[1].split("</tr>", 1)[0]
+    assert wireguard_row.index("wg-hub") < wireguard_row.index("Branch router")
+    assert wireguard_row.index("Branch router") < wireguard_row.index("не подключен")
+    assert (
+        f'href="/wireguard/peers?device_id={server_id}&interface=wg-hub&q=127.0.0.1"'
+        in unescape(page)
+    )
+    peer_page = client.get(
+        f"/wireguard/peers?device_id={server_id}&interface=wg-hub&q=127.0.0.1"
+    ).text
+    assert 'id="wg-peer-search" type="search"' in peer_page
+    assert 'value="127.0.0.1"' in peer_page
+
+
+def test_device_detail_does_not_expose_wireguard_peers_outside_user_scope(client, router):
+    server_id = _wireguard_peer_device(client, router, "detail-wg-private-server")
+    device_id = _add_device(client, router, "detail-wg-private-client")
+    router.wg_peers.append({
+        ".id": "*detail-wg-private-client", "interface": "wg-hub",
+        "name": "Private branch", "allowed-address": "127.0.0.1/32",
+        "disabled": "false",
+    })
+    _run_and_wait(client, "check", [server_id], {})
+    _make_user(
+        client, "wg-detail-limited", ["wireguard.peers.manage"],
+        scope_all=False, devices=[device_id],
+    )
+
+    with _as("wg-detail-limited") as limited:
+        page = limited.get(f"/devices/{device_id}").text
+
+    assert f"device_id={server_id}" not in page
 
 
 def test_device_filter_options_respect_user_scope(client, router):
@@ -4205,7 +4578,7 @@ def test_scope_by_group(client, router):
 
     _make_user(client, "regional", ["action.check"], scope_all=False, groups=[group_id])
     with _as("regional") as limited:
-        page = limited.get("/devices").text
+        page = limited.get("/devices?status=").text
         assert "grp-inside" in page and "grp-outside" not in page
 
 
@@ -5995,12 +6368,12 @@ def test_screenshot_mode_hides_the_real_fleet(client, router):
     demo.forget()
     _add_device(client, router, "NV Bufet 730")
 
-    honest = client.get("/devices").text
+    honest = client.get("/devices?status=").text
     assert "NV Bufet 730" in honest and router.host in honest
 
     client.post("/demo/on", data={"next": "/settings"}, follow_redirects=False)
     try:
-        page = client.get("/devices").text
+        page = client.get("/devices?status=").text
         assert "NV Bufet 730" not in page, "имя точки видно на скриншоте"
         assert router.host not in page, "адрес точки виден на скриншоте"
         assert "Кафе Ромашка" in page
@@ -6010,13 +6383,13 @@ def test_screenshot_mode_hides_the_real_fleet(client, router):
         assert "витрина" in page
 
         # Карточка точки тоже подменена, а не только список
-        card = client.get("/devices").text
+        card = client.get("/devices?status=").text
         assert "NV Bufet 730" not in card
     finally:
         client.post("/demo/off", data={"next": "/settings"}, follow_redirects=False)
         demo.forget()
 
-    assert "NV Bufet 730" in client.get("/devices").text, "данные не вернулись"
+    assert "NV Bufet 730" in client.get("/devices?status=").text, "данные не вернулись"
 
 
 def test_screenshot_mode_covers_names_the_panel_did_not_type(client, router):
@@ -6172,9 +6545,9 @@ def test_screenshot_mode_is_personal(client, router):
 
     client.post("/demo/on", data={"next": "/settings"}, follow_redirects=False)
     try:
-        assert "Магазин Пекарня" not in client.get("/devices").text
+        assert "Магазин Пекарня" not in client.get("/devices?status=").text
         with _as("напарник") as mate:
-            assert "Магазин Пекарня" in mate.get("/devices").text
+            assert "Магазин Пекарня" in mate.get("/devices?status=").text
     finally:
         client.post("/demo/off", data={"next": "/settings"}, follow_redirects=False)
         demo.forget()
@@ -6290,7 +6663,7 @@ def test_known_operators_are_renamed_at_start(client, router):
     operator.rename_known()
 
     # И в списке устройств имя стоит цветной меткой
-    page = client.get("/devices").text
+    page = client.get("/devices?status=").text
     assert "tag-red" in page and "МТС" in page
 
 
@@ -10795,15 +11168,15 @@ def test_device_list_shows_the_model(client, router):
     execute("UPDATE devices SET board_name = ?, architecture = ? WHERE id = ?",
             ("hAP ac lite", "mipsbe", device_id))
 
-    page = client.get("/devices")
+    page = client.get("/devices?status=")
     assert page.status_code == 200
     assert "hAP ac lite" in page.text
     assert "Модель" in page.text
 
     # Поиск по модели: «покажи все hAP ac lite»
-    found = client.get("/devices?q=hAP+ac")
+    found = client.get("/devices?q=hAP+ac&status=")
     assert "model-device" in found.text
-    other = client.get("/devices?q=CCR2004")
+    other = client.get("/devices?q=CCR2004&status=")
     assert "model-device" not in other.text
 
     csv_text = client.get("/api/devices/export/csv").text

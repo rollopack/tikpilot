@@ -37,7 +37,8 @@ from typing import Any, Callable
 
 from .config import settings
 from .database import execute, utcnow
-from .mikrotik import DeviceError, MikroTik, flatten_rows, is_newer, safe_filename
+from .mikrotik import (DeviceError, MikroTik, _unsupported_routerboard_command,
+                       flatten_rows, is_newer, safe_filename)
 
 log = logging.getLogger("tikpilot.actions")
 
@@ -1488,26 +1489,35 @@ def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
     }
 
     if not latest:
-        raise DeviceError(f"Не удалось проверить обновления: {status or 'нет ответа'}")
+        message = f"Не удалось проверить обновления: {status or 'нет ответа'}"
+        if _as_bool(params.get("upgrade_routerboard", False)):
+            return message + "; " + _upgrade_routerboard(
+                mt, wait_back, device.setdefault("_info", {}))
+        raise DeviceError(message)
 
     channel_name = info.get("channel", "?")
     if _same_version(installed, latest):
         result = f"Пропущено: уже актуальная версия {installed} (канал {channel_name})"
         if _as_bool(params.get("upgrade_routerboard", False)):
-            return result + "; " + _upgrade_routerboard(mt, wait_back)
+            return result + "; " + _upgrade_routerboard(
+                mt, wait_back, device.setdefault("_info", {}))
         return result
 
     # Защита от отката. Если в выбранном канале версия старше установленной,
     # /system/package/update/install ничего не сделает: он умеет только вперёд.
     # Без этой проверки задача просто ждала бы перезагрузки, которой не будет.
     if not is_newer(latest, installed):
-        return (
+        result = (
             f"Пропущено: установлена {installed}, а в канале {channel_name} только {latest}. "
             "Это откат назад, через обновление он не выполняется. "
             "Откат делается вручную, файлами .npk, и может испортить конфигурацию: "
             "настройки новых версий старая RouterOS не понимает, а бинарный бэкап "
             "с новой версии на старую не восстанавливается."
         )
+        if _as_bool(params.get("upgrade_routerboard", False)):
+            return result + "; " + _upgrade_routerboard(
+                mt, wait_back, device.setdefault("_info", {}))
+        return result
 
     log.append(f"{installed} → {latest}")
 
@@ -1555,17 +1565,21 @@ def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
 
     # --- 5. Загрузчик RouterBOOT -------------------------------------------
     if _as_bool(params.get("upgrade_routerboard", False)):
-        log.append(_upgrade_routerboard(mt, wait_back))
+        log.append(_upgrade_routerboard(
+            mt, wait_back, device.setdefault("_info", {})))
 
     return "Обновлено: " + "; ".join(log)
 
 
-def _upgrade_routerboard(mt: MikroTik, wait_back: int) -> str:
+def _upgrade_routerboard(mt: MikroTik, wait_back: int,
+                         info: dict[str, Any] | None = None) -> str:
     """Обновить RouterBOOT, если доступная версия отличается от текущей."""
     try:
         rb = mt.routerboard_info()
-    except DeviceError:
-        return "RouterBOOT: устройство не является RouterBOARD, пропущено"
+    except DeviceError as exc:
+        if _unsupported_routerboard_command(exc):
+            return "RouterBOOT: устройство не является RouterBOARD, пропущено"
+        raise
 
     current = rb.get("current-firmware", "")
     available = rb.get("upgrade-firmware", "")
@@ -1577,6 +1591,10 @@ def _upgrade_routerboard(mt: MikroTik, wait_back: int) -> str:
     if wait_back <= 0:
         return f"RouterBOOT: {current} → {available}, перезагрузка отправлена (возврат не проверялся)"
     seconds = mt.wait_until_back(timeout=wait_back)
+    refreshed = mt.routerboard_info()
+    if info is not None:
+        info["current_firmware"] = refreshed.get("current-firmware", "")
+        info["upgrade_firmware"] = refreshed.get("upgrade-firmware", "")
     return f"RouterBOOT: {current} → {available}, вернулось за {seconds} с"
 
 

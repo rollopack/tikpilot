@@ -129,7 +129,13 @@ async function openActionModal(target, targetLabel, preselect, values) {
     if (window.__actionValues) {
         Object.entries(window.__actionValues).forEach(([name, value]) => {
             const field = document.querySelector(`[data-param="${name}"]`);
-            if (field) { field.value = value; }
+            if (!field) { return; }
+            if (field.type === 'checkbox') {
+                field.checked = value === true || value === 1 ||
+                    ['1', 'true', 'yes', 'on'].includes(String(value).toLowerCase());
+            } else {
+                field.value = value;
+            }
         });
         window.__actionValues = null;
     }

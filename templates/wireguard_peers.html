@@ -107,7 +107,8 @@
     <div class="panel-body">
         <div class="field wg-peer-search-field">
             <label for="wg-peer-search">Найти peer</label>
-            <input id="wg-peer-search" type="search" placeholder="Имя, IP или endpoint">
+            <input id="wg-peer-search" type="search" placeholder="Имя, IP или endpoint"
+                   value="{{ search_query }}">
         </div>
     </div>
     <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Пагинация peer' | t }}" hidden>

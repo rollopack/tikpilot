@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import csv
 import io
+import ipaddress
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .. import sessions
+from .. import sessions, wireguard_clients
 from ..auth import client_ip, current_user
 from ..crypto import encrypt
 from ..database import (execute, forget_device_traces, log_audit, query,
@@ -83,7 +84,9 @@ def _fetch_devices(q: str = "", group_id: str = "", status: str = "",
         # Отдельно от статусов связи: выключенная точка сохраняет тот
         # статус, что застал последний опрос, и по нему её не найти
         sql.append("AND d.enabled = 0")
-    elif status and status != "update":
+    elif status == "online":
+        sql.append("AND d.enabled = 1 AND d.status = 'online'")
+    elif status and status not in ("update", "routerboard_update"):
         sql.append("AND d.status = ?")
         params.append(status)
 
@@ -93,9 +96,12 @@ def _fetch_devices(q: str = "", group_id: str = "", status: str = "",
     for row in rows:
         row["update_available"] = _update_available(row)
         row["ahead_of_channel"] = _ahead_of_channel(row)
+        row["routerboard_update_available"] = _routerboard_update_available(row)
 
     if status == "update":
         rows = [r for r in rows if r["update_available"]]
+    elif status == "routerboard_update":
+        rows = [r for r in rows if r["routerboard_update_available"]]
     return rows
 
 
@@ -144,6 +150,79 @@ def _ahead_of_channel(row: dict[str, Any]) -> bool:
     return is_newer(row.get("ros_version"), row.get("latest_version"))
 
 
+def _routerboard_update_available(row: dict[str, Any]) -> bool:
+    """Показать предложение RouterBOOT, если доступная версия отличается."""
+    current = str(row.get("current_firmware") or "").strip()
+    offered = str(row.get("upgrade_firmware") or "").strip()
+    return bool(offered and offered != current)
+
+
+def _device_addresses(device_id: int, host: str) -> list[dict[str, str]]:
+    """Read the latest verified IP snapshot, excluding the configured host."""
+    rows = query(
+        "SELECT address,interface FROM device_network_addresses "
+        "WHERE device_id=? ORDER BY address,interface",
+        (device_id,),
+    )
+    configured_ip = wireguard_clients.normalize_ip(host)
+    addresses: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for row in rows:
+        address = str(row["address"] or "").strip()
+        interface = str(row["interface"] or "").strip()
+        try:
+            parsed = ipaddress.ip_interface(address)
+        except ValueError:
+            continue
+        if configured_ip and str(parsed.ip) == configured_ip:
+            continue
+        key = (address, interface)
+        if key in seen:
+            continue
+        seen.add(key)
+        addresses.append({"address": address, "interface": interface})
+    return addresses
+
+
+def _wireguard_connections(device: dict[str, Any], user: dict[str, Any]
+                           ) -> list[dict[str, Any]]:
+    """Find cached, visible WireGuard peers assigned the device's host IP."""
+    if not permissions.has(user, "wireguard.peers.manage"):
+        return []
+    target_ip = wireguard_clients.normalize_ip(device.get("host", ""))
+    if not target_ip:
+        return []
+
+    scope, params = permissions.scope_sql(user, alias="d")
+    rows = query(
+        "SELECT p.*,d.id AS server_id,d.name AS server_name "
+        "FROM device_network_peers p JOIN devices d ON d.id=p.device_id "
+        "WHERE p.assigned_ip=? AND d.enabled=1" + scope +
+        " ORDER BY d.name COLLATE NOCASE,d.id,p.interface,p.peer_name",
+        (target_ip, *params),
+    )
+    connections: list[dict[str, Any]] = []
+    for row in rows:
+        assigned_ip = str(row["assigned_ip"])
+        server_id = int(row["server_id"])
+        interface = str(row["interface"] or "")
+        connections.append({
+            "peer_name": str(row["peer_name"] or assigned_ip),
+            "server_name": str(row["server_name"] or ""),
+            "server_id": server_id,
+            "interface": interface,
+            "ip": assigned_ip,
+            "disabled": bool(row["disabled"]),
+            "connected": bool(row["connected"]),
+            "url": "/wireguard/peers?" + urlencode({
+                "device_id": server_id,
+                "interface": interface,
+                "q": assigned_ip,
+            })
+        })
+    return connections
+
+
 def _groups() -> list[Any]:
     return query("SELECT * FROM groups ORDER BY name COLLATE NOCASE")
 
@@ -154,7 +233,10 @@ DEVICE_LIST_FILTERS = ("q", "group_id", "status", "operator", "model", "ros_vers
 def _device_list_return_to(request: Request) -> str:
     """URL della lista con i soli filtri, da riportare nella scheda dispositivo."""
     filters = [(key, request.query_params.get(key, "")) for key in DEVICE_LIST_FILTERS]
-    query_string = urlencode([(key, value) for key, value in filters if value])
+    query_string = urlencode([
+        (key, value) for key, value in filters
+        if value or (key == "status" and key in request.query_params)
+    ])
     return "/devices" + (f"?{query_string}" if query_string else "")
 
 
@@ -166,9 +248,10 @@ def _safe_device_return_to(value: str) -> str:
         return "/devices"
     if parsed.path != "/devices" or parsed.scheme or parsed.netloc or parsed.fragment:
         return "/devices"
+    params = parse_qsl(parsed.query, keep_blank_values=True)
     query_string = urlencode([
-        (key, item) for key, item in parse_qsl(parsed.query, keep_blank_values=True)
-        if key in DEVICE_LIST_FILTERS and item
+        (key, item) for key, item in params
+        if key in DEVICE_LIST_FILTERS and (item or key == "status")
     ])
     return "/devices" + (f"?{query_string}" if query_string else "")
 
@@ -179,7 +262,7 @@ async def devices_page(
     request: Request,
     q: str = "",
     group_id: str = "",
-    status: str = "",
+    status: str = "online",
     operator: str = "",
     model: str = "",
     add_name: str = "",
@@ -223,7 +306,7 @@ async def devices_rows(
     request: Request,
     q: str = "",
     group_id: str = "",
-    status: str = "",
+    status: str = "online",
     operator: str = "",
     model: str = "",
     ros_version: str = "",
@@ -452,8 +535,8 @@ def _traffic_panel(device: dict, hours: int, lang: str) -> dict:
 
 
 @router.get("/devices/{device_id}")
-async def device_detail(request: Request, device_id: int, hours: int = 24,
-                        return_to: str = "", user=Depends(current_user)):
+def device_detail(request: Request, device_id: int, hours: int = 24,
+                  return_to: str = "", user=Depends(current_user)):
     """Карточка устройства: параметры, последние задачи и бэкапы."""
     # Устройство вне области видимости для этого пользователя не существует
     if not permissions.can_touch(user, [device_id]):
@@ -479,6 +562,9 @@ async def device_detail(request: Request, device_id: int, hours: int = 24,
     from .. import inventory, monitor, rollback
     from ..actions import list_actions
 
+    device_addresses = _device_addresses(device_id, str(device["host"] or ""))
+    wg_connections = _wireguard_connections(dict(device), user)
+
     return render(
         "device_detail.html",
         request,
@@ -489,7 +575,11 @@ async def device_detail(request: Request, device_id: int, hours: int = 24,
         passport=inventory.load(device_id),
         armed_rollback=rollback.current(device_id),
         update_available=_update_available(dict(device)),
+        routerboard_update_available=_routerboard_update_available(dict(device)),
         ahead_of_channel=_ahead_of_channel(dict(device)),
+        device_addresses=device_addresses,
+        wg_connections=wg_connections,
+        can_view_wireguard=permissions.has(user, "wireguard.peers.manage"),
         groups=_groups(),
         items=items,
         backups=backups,

@@ -61,12 +61,24 @@
         </td>
         <td class="mono nowrap" data-sort="{{ d.ros_version | sort_version }}">
             {{ d.ros_version or '—' }}
-            {# Метка появляется, только если доступная версия действительно НОВЕЕ.
-               Если канал предлагает более старую (например, после перехода
-               stable → long-term), обновлять нечего — это был бы откат. #}
-            {% if d.update_available %}
-                <span class="badge pending" title="Канал: {{ d.update_channel or '?' }}">&#8593; {{ d.latest_version }}</span>
-            {% elif d.ahead_of_channel %}
+            {% if d.update_available or d.routerboard_update_available %}
+                <div class="small">
+                    {% if d.update_available %}
+                    <span class="badge pending"
+                          title="{{ _('Обновление RouterOS доступно') }} · {{ d.update_channel or '?' }}"
+                          aria-label="{{ _('Обновление RouterOS доступно') }}: {{ d.latest_version }}">
+                        RouterOS &#8593; {{ d.latest_version }}
+                    </span>
+                    {% endif %}
+                    {% if d.routerboard_update_available %}
+                    <span class="badge pending" title="{{ _('Обновление RouterBOOT доступно') }}"
+                          aria-label="{{ _('Обновление RouterBOOT доступно') }}: {{ d.upgrade_firmware }}">
+                        RouterBOOT &#8593; {{ d.upgrade_firmware }}
+                    </span>
+                    {% endif %}
+                </div>
+            {% endif %}
+            {% if d.ahead_of_channel %}
                 <span class="badge" title="В канале {{ d.update_channel or '?' }} доступна только {{ d.latest_version }}, переход на неё был бы откатом назад">
                     новее канала
                 </span>

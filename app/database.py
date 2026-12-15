@@ -235,6 +235,32 @@ CREATE TABLE IF NOT EXISTS device_ports (
 );
 CREATE INDEX IF NOT EXISTS idx_ports_device ON device_ports(device_id);
 
+-- Кэш IP-адресов и WireGuard peers с последней проверки роутера.
+-- Страница устройства читает этот снимок из SQLite и не ждёт API роутера.
+CREATE TABLE IF NOT EXISTS device_network_addresses (
+    device_id  INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    address    TEXT NOT NULL,
+    interface  TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (device_id,address,interface)
+);
+CREATE INDEX IF NOT EXISTS idx_network_addresses_device
+    ON device_network_addresses(device_id);
+
+CREATE TABLE IF NOT EXISTS device_network_peers (
+    device_id   INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+    interface   TEXT NOT NULL,
+    peer_id     TEXT NOT NULL,
+    peer_name   TEXT NOT NULL DEFAULT '',
+    assigned_ip TEXT NOT NULL,
+    disabled    INTEGER NOT NULL DEFAULT 0,
+    connected   INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT NOT NULL,
+    PRIMARY KEY (device_id,interface,peer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_network_peers_ip
+    ON device_network_peers(assigned_ip);
+
 CREATE TABLE IF NOT EXISTS device_services (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     device_id  INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
@@ -374,6 +400,8 @@ CREATE TABLE IF NOT EXISTS devices (
     -- Кэш последнего опроса
     status        TEXT NOT NULL DEFAULT 'unknown',   -- online | offline | unknown
     ros_version   TEXT NOT NULL DEFAULT '',
+    current_firmware TEXT NOT NULL DEFAULT '',
+    upgrade_firmware TEXT NOT NULL DEFAULT '',
     board_name    TEXT NOT NULL DEFAULT '',
     identity      TEXT NOT NULL DEFAULT '',
     uptime        TEXT NOT NULL DEFAULT '',
@@ -756,6 +784,8 @@ CREATE TABLE IF NOT EXISTS backup_schedules (
 MIGRATIONS: dict[str, list[tuple[str, str]]] = {
     "devices": [
         ("architecture", "TEXT NOT NULL DEFAULT ''"),
+        ("current_firmware", "TEXT NOT NULL DEFAULT ''"),
+        ("upgrade_firmware", "TEXT NOT NULL DEFAULT ''"),
         # Всего памяти на плате, байты. Нужно, чтобы судить о свободной
         # памяти долей, а не абсолютным числом: 11 МиБ это треть hAP lite
         # и последние крохи на CCR
@@ -974,13 +1004,18 @@ def save_device_info(device_id: int, info: dict[str, Any]) -> None:
     """
     now = utcnow()
     execute(
-        "UPDATE devices SET ros_version=?, board_name=?, identity=?, uptime=?, "
+        "UPDATE devices SET ros_version=?, "
+        "current_firmware=COALESCE(NULLIF(?, ''), current_firmware), "
+        "upgrade_firmware=COALESCE(NULLIF(?, ''), upgrade_firmware), "
+        "board_name=?, identity=?, uptime=?, "
         "cpu_load=?, free_memory=?, total_memory=COALESCE(NULLIF(?, 0), total_memory), "
         "free_space=?, total_space=COALESCE(NULLIF(?, 0), total_space), "
         "architecture=?, last_check=?, last_seen=?, "
         "last_error='', fail_streak=0, updated_at=? WHERE id=?",
         (
             info.get("ros_version", ""),
+            info.get("current_firmware", ""),
+            info.get("upgrade_firmware", ""),
             info.get("board_name", ""),
             info.get("identity", ""),
             info.get("uptime", ""),
@@ -1001,6 +1036,77 @@ def save_device_info(device_id: int, info: dict[str, Any]) -> None:
             device_id,
         ),
     )
+    if "ip_addresses" in info and "wireguard_peers" in info:
+        save_device_network_info(
+            device_id,
+            info["ip_addresses"],
+            info["wireguard_peers"],
+        )
+
+
+def save_device_network_info(device_id: int, addresses: list[dict[str, Any]],
+                             peers: list[dict[str, Any]]) -> None:
+    """Replace the latest IP/WireGuard snapshot from a successful device check."""
+    now = utcnow()
+    unique_addresses = {
+        (str(row.get("address") or "").strip(),
+         str(row.get("interface") or "").strip())
+        for row in addresses
+        if str(row.get("address") or "").strip()
+    }
+    peer_rows = []
+    seen_peers: set[tuple[str, str]] = set()
+    for index, row in enumerate(peers):
+        assigned_ip = str(row.get("assigned_ip") or "").strip()
+        if not assigned_ip:
+            continue
+        interface = str(row.get("interface") or "")
+        peer_id = str(row.get("peer_id") or f"{assigned_ip}:{index}")
+        key = (interface, peer_id)
+        if key in seen_peers:
+            continue
+        seen_peers.add(key)
+        peer_rows.append((
+            device_id,
+            interface,
+            peer_id,
+            str(row.get("peer_name") or ""),
+            assigned_ip,
+            int(bool(row.get("disabled"))),
+            int(bool(row.get("connected"))),
+            now,
+        ))
+
+    conn = get_conn()
+    with write_lock:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.execute(
+                "DELETE FROM device_network_addresses WHERE device_id=?",
+                (device_id,),
+            )
+            conn.executemany(
+                "INSERT INTO device_network_addresses "
+                "(device_id,address,interface,updated_at) VALUES (?,?,?,?)",
+                [
+                    (device_id, address, interface, now)
+                    for address, interface in unique_addresses
+                ],
+            )
+            conn.execute(
+                "DELETE FROM device_network_peers WHERE device_id=?",
+                (device_id,),
+            )
+            conn.executemany(
+                "INSERT INTO device_network_peers "
+                "(device_id,interface,peer_id,peer_name,assigned_ip,disabled,"
+                "connected,updated_at) VALUES (?,?,?,?,?,?,?,?)",
+                peer_rows,
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
 
 
 def save_device_update(device_id: int, update: dict[str, Any]) -> None:

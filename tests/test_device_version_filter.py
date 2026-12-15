@@ -97,6 +97,7 @@ def test_devices_page_filters_by_exact_routeros_version(monkeypatch, device_data
     response = asyncio.run(devices.devices_page(
         _request(),
         ros_version="7.14.3",
+        status="",
         user=None,
     ))
 
@@ -136,7 +137,7 @@ def test_routeros_version_options_only_include_visible_devices(monkeypatch, devi
         "permissions": set(),
     }
 
-    response = asyncio.run(devices.devices_page(_request(), user=user))
+    response = asyncio.run(devices.devices_page(_request(), status="", user=user))
 
     assert json.loads(response.body) == {
         "names": [
@@ -168,6 +169,7 @@ def test_device_rows_endpoint_preserves_routeros_version_filter(monkeypatch, dev
     response = asyncio.run(devices.devices_rows(
         _request("/devices/rows"),
         ros_version="7.14.3",
+        status="",
         user=None,
     ))
 
