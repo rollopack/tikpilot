@@ -6799,6 +6799,92 @@ def test_naming_an_operator_needs_the_right(client, router):
     assert page.status_code == 403
 
 
+def test_model_aliases_are_managed_from_reference_settings(client, router):
+    """Модель отображается под псевдонимом, но в базе сохраняется board-name."""
+    from app import model_aliases
+    from app.database import execute, query_one
+
+    assert model_aliases.display_name("S53UG+5HaxD2HaxD&EG18-EA") == "Chateau LTE18 ax"
+    assert model_aliases.display_name("RBD53GR-5HacD2HnD") == "hAP ac³ LTE6 kit"
+    assert model_aliases.display_name(
+        "CHR QEMU Standard PC (Q35 + ICH9, 2009)") == "CHR"
+
+    raw_model = "RB-local-alias-test"
+    raw_model_sort = "RB-local-sort-test"
+    first = _add_device(client, router, "устройство-с-алиасом")
+    second = _add_device(client, router, "второе-устройство-с-алиасом")
+    third = _add_device(client, router, "устройство-с-сортировкой-алиасов")
+    execute("UPDATE devices SET board_name = ? WHERE id IN (?, ?)",
+            (raw_model, first, second))
+    execute("UPDATE devices SET board_name = ? WHERE id = ?",
+            (raw_model_sort, third))
+
+    try:
+        model_aliases.save_local(raw_model_sort, "ААА тестовая модель")
+        assert raw_model in client.get("/settings/reference").text
+        response = client.post("/settings/models", data={
+            "model": raw_model, "alias": "Моя модель"})
+        assert response.status_code == 200
+        assert model_aliases.display_name(raw_model) == "Моя модель"
+
+        # Имя видно в карточках и поиске, а селектор использует исходный ключ.
+        rows = client.get("/devices/rows", params={"q": "Моя модель", "status": ""}).text
+        assert "устройство-с-алиасом" in rows
+        assert "второе-устройство-с-алиасом" in rows
+        assert "Моя модель" in rows
+        assert "Моя модель" in client.get(f"/devices/{first}").text
+        assert "Моя модель" in client.get(
+            f"/devices/{first}/report?hours=24").text
+
+        page = client.get("/devices", params={"model": raw_model}).text
+        assert f'value="{raw_model}" selected' in page
+        assert "Моя модель" in page
+        sorted_filter = client.get("/devices").text
+        assert sorted_filter.index("ААА тестовая модель") < sorted_filter.index("Моя модель")
+        assert query_one("SELECT board_name FROM devices WHERE id = ?", (first,))[
+            "board_name"] == raw_model
+
+        client.get("/lang/en", follow_redirects=False)
+        english_page = client.get("/settings/reference").text
+        assert "Model aliases" in english_page
+        assert "RouterOS name" in english_page
+        assert "Delete" in english_page
+        client.get("/lang/it", follow_redirects=False)
+        italian_page = client.get("/settings/reference").text
+        assert "Alias dei modelli" in italian_page
+        assert "Nome RouterOS" in italian_page
+        assert "Elimina" in italian_page
+
+        # Локальный алиас читается заново из файла, а не только из кэша.
+        model_aliases.forget_cache()
+        assert model_aliases.display_name(raw_model) == "Моя модель"
+
+        client.get("/lang/ru", follow_redirects=False)
+        edited = client.post("/settings/models", data={
+            "model": raw_model, "alias": "Переименованная модель"})
+        assert edited.status_code == 200
+        assert model_aliases.display_name(raw_model) == "Переименованная модель"
+
+        deleted = client.post("/settings/models", data={
+            "model": raw_model, "alias": "Переименованная модель", "remove": "1"})
+        assert deleted.status_code == 200
+        assert model_aliases.display_name(raw_model) == raw_model
+    finally:
+        client.get("/lang/ru", follow_redirects=False)
+        model_aliases.save_local(raw_model, "")
+        model_aliases.save_local(raw_model_sort, "")
+        model_aliases.forget_cache()
+
+
+def test_naming_a_model_needs_device_edit_permission(client, router):
+    """Создавать псевдонимы может только пользователь с правом редактировать устройства."""
+    _make_user(client, "смотритель-моделей", ["devices.view", "settings.view"])
+    with _as("смотритель-моделей") as watcher:
+        response = watcher.post("/settings/models", data={
+            "model": "permission-check-model", "alias": "Не должно сохраниться"})
+    assert response.status_code == 403
+
+
 def test_grey_addresses_are_not_sent_to_the_registry():
     """
     В реестр уходят только публичные адреса.

@@ -131,7 +131,7 @@
     </div>
     <div class="stat">
         <div class="label">Модель</div>
-        <div class="value" style="font-size:20px">{{ device.board_name or '—' }}</div>
+        <div class="value" style="font-size:20px">{{ (device.board_name | model_alias) if device.board_name else '—' }}</div>
     </div>
     <div class="stat">
         <div class="label">Uptime</div>

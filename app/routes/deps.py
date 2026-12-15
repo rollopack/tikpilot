@@ -353,6 +353,16 @@ templates.env.filters["duration"] = duration
 templates.env.filters["poe_state"] = poe_state
 
 
+def model_alias(model: str) -> str:
+    """Human-friendly model label for device templates."""
+    from .. import model_aliases
+
+    return model_aliases.display_name(str(model or ""))
+
+
+templates.env.filters["model_alias"] = model_alias
+
+
 # ------------------------------------------------------------------- язык
 LANG_COOKIE = "tikpilot_lang"
 

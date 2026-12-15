@@ -200,7 +200,7 @@
         <h2>Оборудование площадки</h2>
         <table>
             <tbody>
-            <tr><td>Модель</td><td><strong>{{ (device.board_name or 'нет данных') | t }}</strong></td></tr>
+            <tr><td>Модель</td><td><strong>{{ ((device.board_name | model_alias) if device.board_name else 'нет данных') | t }}</strong></td></tr>
             <tr><td>RouterOS</td><td class="mono">{{ (device.ros_version or 'нет данных') | t }}</td></tr>
             {% if device.operator %}
             <tr><td>Оператор связи</td><td><strong>{{ device.operator }}</strong></td></tr>

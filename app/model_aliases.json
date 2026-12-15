@@ -1,0 +1,17 @@
+{
+  "_note": "Common RouterOS board-name aliases.",
+  "models": [
+    {
+      "model": "S53UG+5HaxD2HaxD&EG18-EA",
+      "alias": "Chateau LTE18 ax"
+    },
+    {
+      "model": "RBD53GR-5HacD2HnD",
+      "alias": "hAP ac³ LTE6 kit"
+    },
+    {
+      "model": "CHR QEMU Standard PC (Q35 + ICH9, 2009)",
+      "alias": "CHR"
+    }
+  ]
+}

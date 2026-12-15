@@ -31,7 +31,7 @@
            а вместе они отвечают ещё и на «подойдёт ли ей эта прошивка». #}
         <td class="nowrap">
             {% if d.board_name %}
-                {{ d.board_name }}
+                {{ d.board_name | model_alias }}
                 {% if d.architecture %}<div class="small muted mono">{{ d.architecture }}</div>{% endif %}
             {% else %}<span class="muted small">—</span>{% endif %}
         </td>
@@ -60,7 +60,13 @@
             {% else %}<span class="muted small">—</span>{% endif %}
         </td>
         <td class="mono nowrap" data-sort="{{ d.ros_version | sort_version }}">
-            {{ d.ros_version or '—' }}
+            {% set version_parts = (d.ros_version or '').rsplit(' (', 1) %}
+            {% if version_parts | length == 2 and version_parts[1].endswith(')') %}
+                {{ version_parts[0] }}<br>
+                <span class="small muted">({{ version_parts[1] }}</span>
+            {% else %}
+                {{ d.ros_version or '—' }}
+            {% endif %}
             {% if d.update_available or d.routerboard_update_available %}
                 <div class="small">
                     {% if d.update_available %}

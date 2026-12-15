@@ -19,7 +19,8 @@ from ..auth import (
 )
 from ..config import settings
 from ..crypto import hash_password
-from .. import demo, i18n, invites, loginguard, operator, permissions, prefs, vendors
+from .. import (demo, i18n, invites, loginguard, model_aliases, operator,
+                permissions, prefs, vendors)
 from ..database import execute, log_audit, query, query_one, utcnow
 from .deps import LANG_COOKIE, form_bool, render, resolve_lang, templates
 
@@ -340,6 +341,8 @@ def _render_tab(tab: str, request: Request, user: dict,
         context["local_operators"] = operator.local_mappings()
         context["unknown_operators"] = operator.unknown_names()
         context["operator_colors"] = operator.COLORS
+        context["local_models"] = model_aliases.local_mappings()
+        context["unknown_models"] = model_aliases.unknown_models()
     elif current["key"] == "system":
         context["diag"] = _diagnostics()
 
@@ -681,6 +684,36 @@ async def name_operator(request: Request,
                   "", ip=client_ip(request))
         message = f"Имя для {needle.strip()} убрано"
 
+    return _render_tab("reference", request, user, message)
+
+
+@router.post("/settings/models")
+async def name_model(request: Request,
+                     model: str = Form(""),
+                     alias: str = Form(""),
+                     remove: str = Form(""),
+                     user=Depends(require("devices.edit"))):
+    """Store a local exact board-name alias without changing device data."""
+    model = model.strip()
+    alias = alias.strip()
+    if not model:
+        return _render_tab(
+            "reference", request, user,
+            error="Укажите исходное название модели.",
+        )
+
+    removing = remove == "1"
+    if removing:
+        alias = ""
+    model_aliases.save_local(model, alias)
+    if alias:
+        log_audit(user["username"], "Задано имя модели", model,
+                  alias, client_ip(request))
+        message = f"Модель {model} теперь отображается как {alias}"
+    else:
+        log_audit(user["username"], "Убрано имя модели", model,
+                  "", client_ip(request))
+        message = f"Локальное имя для модели {model} удалено"
     return _render_tab("reference", request, user, message)
 
 

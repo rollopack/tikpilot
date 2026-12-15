@@ -28,6 +28,105 @@
 </div>
 {% endif %}
 
+{% if can("devices.edit") %}
+<div class="panel" data-fold="model-aliases">
+    <h2>Псевдонимы моделей
+        <span class="badge tag-slate">{{ local_models | length }}</span>
+    </h2>
+    <div class="panel-body">
+        <div class="hint">
+            Исходное название RouterOS остаётся в базе. Псевдоним меняет только отображение;
+            пустое имя удаляет локальное правило.
+        </div>
+        {% if local_models %}
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Название из RouterOS</th>
+                    <th scope="col">Читаемое имя</th>
+                    <th scope="col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in local_models %}
+                {% set form_id = "local-model-" ~ loop.index %}
+                <tr>
+                    <td class="mono">
+                        {{ row.model }}
+                        <form id="{{ form_id }}" method="post" action="/settings/models">
+                            <input type="hidden" name="model" value="{{ row.model }}">
+                        </form>
+                    </td>
+                    <td>
+                        <input form="{{ form_id }}" type="text" name="alias"
+                               value="{{ row.alias }}" maxlength="80"
+                                aria-label="{{ 'Читаемое имя для' | t }} {{ row.model }}">
+                    </td>
+                    <td>
+                        <button form="{{ form_id }}" class="btn" type="submit"
+                                aria-label="{{ 'Сохранить псевдоним' | t }} {{ row.model }}">
+                            Сохранить
+                        </button>
+                        <button form="{{ form_id }}" class="btn" type="submit"
+                                name="remove" value="1"
+                                aria-label="{{ 'Удалить псевдоним' | t }} {{ row.model }}">
+                            Удалить
+                        </button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+
+        <form method="post" action="/settings/models">
+            <label>
+                Название из RouterOS
+                <input type="text" name="model" maxlength="200" required>
+            </label>
+            <label>
+                Читаемое имя
+                <input type="text" name="alias" maxlength="80" required>
+            </label>
+            <button class="btn" type="submit">Добавить псевдоним</button>
+        </form>
+
+        {% if unknown_models %}
+        <h3>Модели без псевдонима</h3>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th scope="col">Название из RouterOS</th>
+                    <th scope="col">Устройств</th>
+                    <th scope="col">Читаемое имя</th>
+                    <th scope="col"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in unknown_models %}
+                {% set form_id = "unknown-model-" ~ loop.index %}
+                <tr>
+                    <td class="mono">
+                        {{ row.model }}
+                        <form id="{{ form_id }}" method="post" action="/settings/models">
+                            <input type="hidden" name="model" value="{{ row.model }}">
+                        </form>
+                    </td>
+                    <td>{{ row.devices }}</td>
+                    <td>
+                        <input form="{{ form_id }}" type="text" name="alias" maxlength="80"
+                               required aria-label="{{ 'Читаемое имя для' | t }} {{ row.model }}">
+                    </td>
+                    <td><button form="{{ form_id }}" class="btn" type="submit">Назначить</button></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
+
 {% if local_operators and can("devices.edit") %}
 <div class="panel" data-fold="local-operators">
     <h2>Свои операторы

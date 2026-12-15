@@ -35,6 +35,10 @@ The interface comes in English and Russian, switchable from the menu.
 | ![Device card](docs/screenshots/device.png) | ![WireGuard](docs/screenshots/wireguard.png) |
 | **Device card.** Status, clients behind the router, latency and loss | **WireGuard.** Router-to-router links through a hub, with handshakes and traffic |
 
+Device model names can be given local aliases under **Settings → Reference**.
+The original RouterOS board name remains stored unchanged; the client inventory
+Excel export uses the alias when one is defined.
+
 <details>
 <summary>More screenshots: clients, backups, groups, audit log, rights, ports and services</summary>
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import sqlite3
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -17,6 +18,13 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 EXPORT_DIR = Path(__file__).resolve().parent
 HEADERS = ("Cliente", "Descrizione", "Modello", "Dubbio", "Fattura")
 
+# Import only the pure JSON reader; importing app.model_aliases would initialize
+# the web app configuration and access its encryption key.
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+from app.model_alias_data import display_name as model_display_name
+from app.model_alias_data import load_aliases
+
 
 def default_database_path() -> Path:
     """Resolve the configured Tikpilot data directory without importing the app."""
@@ -24,6 +32,14 @@ def default_database_path() -> Path:
     data_dir = os.environ.get("DATA_DIR")
     return (Path(data_dir).expanduser() / "tikpilot.db" if data_dir
             else PROJECT_ROOT / "data" / "tikpilot.db").resolve()
+
+
+def default_alias_path() -> Path:
+    """Find local aliases in the configured data directory."""
+    load_dotenv(PROJECT_ROOT / ".env")
+    data_dir = os.environ.get("DATA_DIR")
+    directory = Path(data_dir).expanduser() if data_dir else PROJECT_ROOT / "data"
+    return (directory / "model_aliases.local.json").resolve()
 
 
 def parse_name(name: str) -> tuple[str, str]:
@@ -37,6 +53,10 @@ def read_devices(database_path: Path) -> list[tuple[str, str, str, bool]]:
     if not database_path.is_file():
         raise FileNotFoundError(f"Database Tikpilot non trovato: {database_path}")
 
+    aliases = load_aliases(
+        PROJECT_ROOT / "app" / "model_aliases.json",
+        default_alias_path(),
+    )
     uri = f"{database_path.as_uri()}?mode=ro"
     with sqlite3.connect(uri, uri=True) as connection:
         rows = connection.execute(
@@ -47,7 +67,11 @@ def read_devices(database_path: Path) -> list[tuple[str, str, str, bool]]:
         ).fetchall()
 
     return [
-        (*parse_name(str(name or "")), str(model or "").strip(), not last_seen)
+        (
+            *parse_name(str(name or "")),
+            model_display_name(str(model or "").strip(), aliases),
+            not last_seen,
+        )
         for name, model, last_seen in rows
     ]
 

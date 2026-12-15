@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 from fastapi import APIRouter, Depends, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .. import sessions, wireguard_clients
+from .. import model_aliases, sessions, wireguard_clients
 from ..auth import client_ip, current_user
 from ..crypto import encrypt
 from ..database import (execute, forget_device_traces, log_audit, query,
@@ -61,11 +61,16 @@ def _fetch_devices(q: str = "", group_id: str = "", status: str = "",
         # lower_ru, а не LIKE напрямую: встроенное сравнение SQLite
         # приводит к нижнему регистру только латиницу, и поиск «магазин»
         # не находил «Магазин»
-        sql.append("AND (lower_ru(d.name) LIKE ? OR lower_ru(d.host) LIKE ? "
-                   "OR lower_ru(d.comment) LIKE ? OR lower_ru(d.identity) LIKE ? "
-                   "OR lower_ru(d.board_name) LIKE ? OR lower_ru(d.operator) LIKE ?)")
+        search = ("AND (lower_ru(d.name) LIKE ? OR lower_ru(d.host) LIKE ? "
+                  "OR lower_ru(d.comment) LIKE ? OR lower_ru(d.identity) LIKE ? "
+                  "OR lower_ru(d.board_name) LIKE ? OR lower_ru(d.operator) LIKE ?")
         like = f"%{q.lower()}%"
         params += [like] * 6
+        alias_sources = model_aliases.sources_matching_alias(q)
+        if alias_sources:
+            search += " OR d.board_name IN (" + ",".join("?" for _ in alias_sources) + ")"
+            params.extend(alias_sources)
+        sql.append(search + ")")
     if group_id == "none":
         sql.append("AND d.group_id IS NULL")
     elif group_id:
@@ -129,9 +134,15 @@ def _device_filter_options(
         (str(row["ros_version"]) for row in ros_versions),
         key=lambda version: (sort_version(version), version.casefold()),
     )
-    return ([str(row["operator"]) for row in operators],
-            [str(row["board_name"]) for row in models],
-            versions)
+    model_names = [str(row["board_name"]) for row in models]
+    model_names.sort(
+        key=lambda name: (model_aliases.display_name(name).casefold(), name.casefold())
+    )
+    return (
+        [str(row["operator"]) for row in operators],
+        model_names,
+        versions,
+    )
 
 
 def _update_available(row: dict[str, Any]) -> bool:

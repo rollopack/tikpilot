@@ -28,7 +28,9 @@ Se non viene specificato `--database`, usa `DATA_DIR/tikpilot.db` dal file
 
 - **Cliente**: parte del campo Nome prima del primo `-`.
 - **Descrizione**: parte del campo Nome dopo il primo `-`.
-- **Modello**: modello rilevato dal dispositivo.
+- **Modello**: alias leggibile, se definito; altrimenti il nome RouterOS
+  rilevato. Usa le corrispondenze integrate e quelle locali in
+  `DATA_DIR/model_aliases.local.json`.
 - **Dubbio**: spunta `✓` se il dispositivo non ha mai superato una verifica
   (`last_seen` assente); altrimenti resta vuoto.
 - **Fattura**: lasciato vuoto per la compilazione.

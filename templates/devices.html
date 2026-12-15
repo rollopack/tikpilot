@@ -56,7 +56,7 @@
         <select id="f-model" onchange="reloadDeviceRows()">
             <option value="">Все модели</option>
             {% for model in models %}
-                <option value="{{ model }}" {% if f_model == model %}selected{% endif %}>{{ model }}</option>
+                <option value="{{ model }}" {% if f_model == model %}selected{% endif %}>{{ model | model_alias }}</option>
             {% endfor %}
         </select>
     </div>
