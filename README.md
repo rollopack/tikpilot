@@ -212,6 +212,18 @@ docker compose up -d --build
 The panel opens at `http://your-server:8080`. Login `admin`, password `admin`,
 change it right after the first login.
 
+To store router backups on a separate disk or NAS, keep `./data:/data` and add
+this second mount under `volumes` in `docker-compose.yml`:
+
+```yaml
+- /mnt/nas/tikpilot-backups:/data/backups
+```
+
+The database and keys remain in `./data`; make sure the host directory is
+writable by the container and that the disk or NAS is mounted before starting
+the container. Otherwise, backups may be written to the host's local mount
+directory instead.
+
 **Settings live in `.env` next to `docker-compose.yml`, on the host, not inside
 the container.** The image does not contain `.env` at all: the values are passed
 in as environment variables at start. Edit the file and apply:
