@@ -50,7 +50,7 @@ def dt_short(ctx: Any, value: str | None) -> str:
     local = dt.astimezone()
     lang = ctx.get("lang", i18n.SOURCE_LANG)
     if local.date() == datetime.now().astimezone().date():
-        return i18n.translate("сегодня %(p0)s", lang, p0=local.strftime("%H:%M"))
+        return i18n.translate("today %(p0)s", lang, p0=local.strftime("%H:%M"))
     return local.strftime("%d.%m %H:%M")
 
 
@@ -86,11 +86,11 @@ def human_size(ctx: Any, value: Any) -> str:
     except (TypeError, ValueError):
         return "—"
     lang = ctx.get("lang", i18n.SOURCE_LANG)
-    for unit in ("Б", "КиБ", "МиБ", "ГиБ"):
+    for unit in ("B", "KiB", "MiB", "GiB"):
         if num < 1024:
             return f"{num:.1f} {i18n.translate(unit, lang)}"
         num /= 1024
-    return f"{num:.1f} {i18n.translate('ТиБ', lang)}"
+    return f"{num:.1f} {i18n.translate('TiB', lang)}"
 
 
 @pass_context
@@ -125,12 +125,12 @@ def _duration(seconds: Any, lang: str = i18n.SOURCE_LANG) -> str:
     hours, minutes = divmod(minutes, 60)
     days, hours = divmod(hours, 24)
     if days:
-        return f"{days} {unit('дн')} {hours} {unit('ч')}"
+        return f"{days} {unit('d')} {hours} {unit('h')}"
     if hours:
-        return f"{hours} {unit('ч')} {minutes} {unit('мин')}"
+        return f"{hours} {unit('h')} {minutes} {unit('min')}"
     if minutes:
-        return f"{minutes} {unit('мин')}"
-    return f"{sec} {unit('с')}"
+        return f"{minutes} {unit('min')}"
+    return f"{sec} {unit('s')}"
 
 
 @pass_context
@@ -190,15 +190,15 @@ def format_uptime(value: Any, lang: str = i18n.SOURCE_LANG) -> str:
 
     parts = []
     if weeks:
-        parts.append(f"{weeks} {i18n.translate('нед', lang)}")
+        parts.append(f"{weeks} {i18n.translate('w', lang)}")
     if days:
-        parts.append(f"{days} {i18n.translate('дн', lang)}")
+        parts.append(f"{days} {i18n.translate('d', lang)}")
     if hours:
-        parts.append(f"{hours}{i18n.translate('ч', lang)}")
+        parts.append(f"{hours}{i18n.translate('h', lang)}")
     if minutes:
-        parts.append(f"{minutes}{i18n.translate('мин', lang)}")
+        parts.append(f"{minutes}{i18n.translate('min', lang)}")
     if seconds or not parts:
-        parts.append(f"{seconds}{i18n.translate('с', lang)}")
+        parts.append(f"{seconds}{i18n.translate('s', lang)}")
     return " ".join(parts)
 
 
@@ -272,14 +272,23 @@ def translate_audit_details(ctx: Any, value: Any, action_name: Any) -> str:
         return value
 
     lang = ctx.get("lang", i18n.SOURCE_LANG)
-    prefix = "Запуск: "
-    if not isinstance(action_name, str) or not action_name.startswith(prefix):
+    prefixes = ("Started: ", "Запуск: ")
+    prefix = next(
+        (value for value in prefixes
+         if isinstance(action_name, str) and action_name.startswith(value)),
+        None,
+    )
+    if prefix is None:
         return i18n.translate_text(value, lang)
 
     from ..actions import list_actions
 
     label = action_name[len(prefix):]
-    action = next((item for item in list_actions() if item.label == label), None)
+    label_en = i18n.translate_text(label, "en")
+    action = next(
+        (item for item in list_actions() if item.label in (label, label_en)),
+        None,
+    )
     if action is None:
         return i18n.translate_text(value, lang)
 
@@ -292,20 +301,40 @@ def translate_audit_details(ctx: Any, value: Any, action_name: Any) -> str:
             continue
 
         source_label, separator, raw_value = part.partition(": ")
-        param = params.get(source_label)
-        if not separator or param is None:
+        if not separator:
             translated_parts.append(part)
             continue
 
+        # Existing audit rows may have Russian labels even though current
+        # action definitions use English. Resolve through the compatibility
+        # map, but only translate values for parameters we can identify.
+        source_label_en = i18n.translate_text(source_label, "en")
+        param = params.get(source_label) or params.get(source_label_en)
+        if param is None:
+            translated_label = i18n.translate_text(source_label, lang)
+            translated_parts.append(
+                f"{translated_label}: {raw_value}"
+                if translated_label != source_label else part
+            )
+            continue
+
         field_label = i18n.translate_text(source_label, lang)
-        if param.type == "checkbox" and raw_value in ("да", "нет"):
-            raw_value = i18n.translate_text(raw_value, lang)
+        if param.type == "checkbox":
+            checkbox_value = raw_value.strip().lower()
+            if checkbox_value in {"yes", "да", "sì", "si", "1", "true", "on"}:
+                raw_value = i18n.translate_text("yes", lang)
+            elif checkbox_value in {"no", "нет", "0", "false", "off"}:
+                raw_value = i18n.translate_text("no", lang)
         elif param.options:
             for option_value, option_label in param.options:
-                if raw_value == option_label:
-                    raw_value = i18n.translate_text(option_label, lang)
-                    break
-                if raw_value == option_value and len(option_label) <= 24:
+                raw_value_en = i18n.translate_text(raw_value, "en")
+                matches_label = (
+                    raw_value == option_label or raw_value_en == option_label
+                )
+                matches_value = raw_value in (option_value, raw_value_en)
+                if matches_label or (
+                    matches_value and len(option_label) <= 24
+                ):
                     raw_value = i18n.translate_text(option_label, lang)
                     break
 

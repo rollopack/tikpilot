@@ -1,27 +1,27 @@
 {% extends "base.html" %}
-{% block title %}Поиск по конфигурациям · Tikpilot{% endblock %}
+{% block title %}Configuration search · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Поиск по конфигурациям</h1>
+        <h1>Search configurations</h1>
         <div class="sub">
-            По последнему текстовому экспорту каждой точки ·
-            <a href="/backups">к списку копий</a>
+            Over the latest text export of every site ·
+            <a href="/backups">back to the copies</a>
         </div>
     </div>
 </div>
 
 <form class="filters" method="get" action="/backups/search">
     <div class="field grow">
-        <label for="s-q">Что искать</label>
+        <label for="s-q">What to look for</label>
         <input type="search" id="s-q" name="q" value="{{ q }}" autofocus
-               placeholder="адрес, имя правила, кусок строки">
+               placeholder="an address, a rule name, part of a line">
     </div>
     <div class="field">
-        <label for="s-device">Точка</label>
+        <label for="s-device">Site</label>
         <select id="s-device" name="device_id">
-            <option value="">Все точки</option>
+            <option value="">All sites</option>
             {% for d in devices %}
                 <option value="{{ d.id }}" {% if f_device == d.id|string %}selected{% endif %}>{{ d.name }}</option>
             {% endfor %}
@@ -29,27 +29,27 @@
     </div>
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn primary" type="submit">Найти</button>
+        <button class="btn primary" type="submit">Search</button>
     </div>
 </form>
 
 {% if q %}
 <div class="panel">
-    <h2>Найдено
+    <h2>Found
         <span class="h2-extra muted">
-            точек: {{ found | length }} из {{ scanned }} · совпадений: {{ total_matches }}
+            sites: {{ found | length }} of {{ scanned }} · matches: {{ total_matches }}
         </span>
     </h2>
     {% if found %}
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Точка</th><th>Строки</th><th class="nowrap">Копия от</th></tr></thead>
+            <thead><tr><th>Site</th><th>Lines</th><th class="nowrap">Copy from</th></tr></thead>
             <tbody>
             {% for item in found %}
                 <tr>
                     <td>
                         <strong>{{ item.device_name }}</strong>
-                        <div class="small muted">{{ item.count }} {{ item.count | plural('совпадение', 'совпадения', 'совпадений') }}</div>
+                        <div class="small muted">{{ item.count }} {{ item.count | plural('match', 'matches', 'matches') }}</div>
                     </td>
                     <td>
                         {% for m in item.matches %}
@@ -63,16 +63,15 @@
         </table>
     </div>
     {% else %}
-    <div class="empty">Ничего не нашлось. Проверено копий: {{ scanned }}</div>
+    <div class="empty">Nothing found. Copies checked: {{ scanned }}</div>
     {% endif %}
 </div>
 {% else %}
 <div class="panel">
     <div class="panel-body">
         <div class="hint">
-            Ищет по последней копии каждой точки, без учёта регистра.
-            Точки, с которых ни разу не снимали текстовый экспорт, в поиск
-            не попадают.
+            Searches the latest copy of each site, case insensitive. Sites that never had
+            a text export taken are not included.
         </div>
     </div>
 </div>

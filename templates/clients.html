@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% block title %}Клиенты · Tikpilot{% endblock %}
+{% block title %}Clients · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Клиенты <span class="muted">({{ fresh }} на связи)</span></h1>
+        <h1>{{ _("Clients (%(p0)s connected)", p0=fresh) }}</h1>
         <div class="sub">
-            Что подключено к площадкам · всего записей: {{ total }}
+            {{ _("What is connected at the sites · rows in total: %(p0)s", p0=total) }}
         </div>
     </div>
     <div class="btn-row">
-        <button class="btn primary" onclick="collectClients()">Собрать сейчас</button>
+        <button class="btn primary" onclick="collectClients()">Collect now</button>
         {% if clients %}
         <button class="btn danger" onclick="forgetAll()">
-            {% if f_q or f_device or f_seen or f_link %}Забыть найденных{% else %}Забыть всех{% endif %}
+            {% if f_q or f_device or f_seen or f_link %}Forget the found{% else %}Forget all{% endif %}
         </button>
         {% endif %}
     </div>
@@ -21,43 +21,43 @@
 
 <form class="filters" method="get" action="/clients">
     <div class="field grow">
-        <label for="cl-q">Поиск</label>
+        <label for="cl-q">Search</label>
         <input type="search" id="cl-q" name="q" value="{{ f_q }}"
-               placeholder="имя, подпись, комментарий, MAC, адрес или вендор">
+               placeholder="name, label, comment, MAC, address or vendor">
     </div>
     <div class="field">
-        <label for="cl-device">Точка</label>
+        <label for="cl-device">Site</label>
         <select id="cl-device" name="device_id">
-            <option value="">Все точки</option>
+            <option value="">All sites</option>
             {% for d in devices %}
                 <option value="{{ d.id }}" {% if f_device == d.id|string %}selected{% endif %}>{{ d.name }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="cl-link">Подключение</label>
+        <label for="cl-link">Connection</label>
         <select id="cl-link" name="link">
-            <option value="">Любое</option>
-            <option value="wired" {% if f_link == 'wired' %}selected{% endif %}>По кабелю</option>
-            <option value="wireless" {% if f_link == 'wireless' %}selected{% endif %}>По воздуху</option>
+            <option value="">Any</option>
+            <option value="wired" {% if f_link == 'wired' %}selected{% endif %}>Wired</option>
+            <option value="wireless" {% if f_link == 'wireless' %}selected{% endif %}>Wireless</option>
         </select>
     </div>
     <div class="field">
-        <label for="cl-seen">Состояние</label>
+        <label for="cl-seen">State</label>
         <select id="cl-seen" name="seen">
-            <option value="">Все</option>
-            <option value="online" {% if f_seen == 'online' %}selected{% endif %}>На связи</option>
-            <option value="gone" {% if f_seen == 'gone' %}selected{% endif %}>Пропали</option>
+            <option value="">All</option>
+            <option value="online" {% if f_seen == 'online' %}selected{% endif %}>Online</option>
+            <option value="gone" {% if f_seen == 'gone' %}selected{% endif %}>Gone</option>
         </select>
     </div>
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn primary" type="submit">Найти</button>
+        <button class="btn primary" type="submit">Search</button>
     </div>
     {% if f_q or f_device or f_seen or f_link %}
     <div class="field">
         <label>&nbsp;</label>
-        <a class="btn" href="/clients">Сбросить</a>
+        <a class="btn" href="/clients">Reset</a>
     </div>
     {% endif %}
 </form>
@@ -67,13 +67,13 @@
     <table class="sortable" id="clients-table">
         <thead>
         <tr>
-            <th>Имя / вендор / MAC</th>
-            <th class="nowrap">Адрес</th>
-            <th class="nowrap">Подключение</th>
-            <th class="nowrap">Порт</th>
+            <th>Name / vendor / MAC</th>
+            <th class="nowrap">Address</th>
+            <th class="nowrap">Connection</th>
+            <th class="nowrap">Port</th>
             <th class="nowrap">VLAN</th>
-            <th>Точка</th>
-            <th class="nowrap">Видели</th>
+            <th>Site</th>
+            <th class="nowrap">Last seen</th>
             <th class="no-sort"></th>
         </tr>
         </thead>
@@ -85,10 +85,10 @@
                        на роутере, а тот важнее имени, которое устройство
                        сообщает о себе само. Комментарий писал человек. #}
                     {% set title = c.label or c.comment or c.hostname %}
-                    <strong>{{ title or ('без имени' | t) }}</strong>
-                    {% if c.label %}<span class="badge">своя подпись</span>{% endif %}
-                    {% if not c.label and c.comment %}<span class="badge" title="Комментарий, проставленный на самом роутере">с роутера</span>{% endif %}
-                    {% if not c.dynamic %}<span class="badge" title="Адрес закреплён за этим MAC">закреплён</span>{% endif %}
+                    <strong>{{ title or ('no name' | t) }}</strong>
+                    {% if c.label %}<span class="badge">custom label</span>{% endif %}
+                    {% if not c.label and c.comment %}<span class="badge" title="A comment set on the router itself">from router</span>{% endif %}
+                    {% if not c.dynamic %}<span class="badge" title="The address is reserved for this MAC">reserved</span>{% endif %}
                     {# Остальные имена показываем ниже, чтобы ни одно
                        не потерялось: искать будут по любому из них #}
                     {% if c.comment and c.comment != title %}<div class="small">{{ c.comment }}</div>{% endif %}
@@ -99,11 +99,11 @@
                 <td class="mono nowrap">{{ c.ip or '—' }}</td>
                 <td class="nowrap small">
                     {% if c.link == 'wireless' %}
-                        <span class="badge air">по воздуху</span>
+                        <span class="badge air">wireless</span>
                         {% if c.ssid %}<div class="small muted">{{ c.ssid }}</div>{% endif %}
-                        {% if c.signal %}<div class="small muted">{{ c.signal }} дБм</div>{% endif %}
+                        {% if c.signal %}<div class="small muted">{{ c.signal }} dBm</div>{% endif %}
                     {% else %}
-                        <span class="badge">по кабелю</span>
+                        <span class="badge">wired</span>
                     {% endif %}
                 </td>
                 <td class="mono nowrap small">{{ c.port or '—' }}</td>
@@ -111,17 +111,17 @@
                 <td><a href="/devices/{{ c.device_id }}">{{ c.device_name }}</a></td>
                 <td class="nowrap small muted" data-sort="{{ c.last_seen }}">
                     {{ c.last_seen | since }}
-                    <div class="small">{{ c.first_seen | dt_short }}<span class="muted"> впервые</span></div>
+                    <div class="small">{{ c.first_seen | dt_short }}<span class="muted"> first seen</span></div>
                 </td>
                 <td class="nowrap">
-                    <button class="btn sm" onclick="labelClient({{ c.id }}, '{{ c.label }}')">Подпись</button>
+                    <button class="btn sm" onclick="labelClient({{ c.id }}, '{{ c.label }}')">Label</button>
                     <button class="btn sm danger" onclick="forgetClient({{ c.id }})">×</button>
                 </td>
             </tr>
         {% else %}
             <tr><td colspan="7" class="empty">
-                {% if f_q or f_device or f_seen or f_link %}По этому запросу ничего не найдено
-                {% else %}Клиентов пока нет. Они появятся после полного опроса или по кнопке «Собрать сейчас»{% endif %}
+                {% if f_q or f_device or f_seen or f_link %}Nothing matches this query
+                {% else %}No clients yet. They appear after a full poll, or right away with "Collect now"{% endif %}
             </td></tr>
         {% endfor %}
         </tbody>
@@ -130,19 +130,19 @@
 </div>
 
 {% if limited %}
-<div class="hint">Показана первая тысяча записей. Уточните поиск, чтобы увидеть остальные.</div>
+<div class="hint">Showing the first thousand rows. Narrow the search to see the rest.</div>
 {% endif %}
 
 {# Было втрое длиннее: как данные сливаются по MAC, почему в списке нет
    самого роутера, почему в колонке «порт» не пишется bridge. Всё это про
    наши внутренности, а не про работу человека #}
 <div class="hint">
-    Собирается с самого роутера при полном опросе, раз в {{ full_minutes }} минут:
-    аренды DHCP, ARP, таблица моста и подключённые по воздуху.
-    Имя берётся из комментария на роутере, своя подпись в панели важнее.
+    Collected from the router during a full poll every {{ full_minutes }} minutes:
+    DHCP leases, ARP, the bridge table, and wireless clients.
+    Names come from router comments; a panel label takes precedence.
     <br>
-    Пропавшие остаются в списке: «видели» отвечает на вопрос, когда железка
-    была на месте в последний раз.
+    Missing clients remain listed: "Last seen" shows when the device was
+    last present.
 </div>
 {% endblock %}
 
@@ -152,18 +152,18 @@
         // Выбрана точка, значит опрашиваем только её: обход всего парка
         // ради одной площадки это минуты ожидания на ровном месте
         const only = document.getElementById('cl-device').value;
-        toast(only ? T('Опрашиваю точку') : T('Опрашиваю точки, это займёт время'), '');
+        toast(only ? T('Polling the site') : T('Polling the sites, this takes a while'), '');
         try {
             const data = await api('/api/clients/collect' + (only ? '?device_id=' + only : ''),
                                    { method: 'POST' });
-            toast(T('Точек: %s, клиентов: %s')
+            toast(T('Sites: %s, clients: %s')
                 .replace('%s', data.devices).replace('%s', data.clients), 'ok');
             setTimeout(() => window.location.reload(), 1200);
         } catch (err) { toast(err.message, 'error'); }
     }
 
     async function labelClient(id, current) {
-        const label = prompt(T('Как называется эта железка? Пустое поле снимет подпись.'), current || '');
+        const label = prompt(T('What is this box called? An empty field removes the label.'), current || '');
         if (label === null) { return; }
         try {
             await api(`/api/clients/${id}/label`, { json: { label: label } });
@@ -176,10 +176,10 @@
         const params = new URLSearchParams(window.location.search);
         const filtered = params.toString().length > 0;
         const question = filtered
-            ? T('Забыть все найденные записи? Подписанные останутся.')
-            : T('Забыть всех клиентов? Подписанные останутся.');
+            ? T('Forget every found row? Labelled ones stay.')
+            : T('Forget every client? Labelled ones stay.');
         if (!confirm(question + '\n'
-            + T('Список соберётся заново при следующем опросе, на сеть это не влияет.'))) { return; }
+            + T('The list is rebuilt at the next poll, and the network is not touched.'))) { return; }
         try {
             const data = await api('/api/clients/forget-all', { json: {
                 q: params.get('q') || '',
@@ -187,13 +187,13 @@
                 seen: params.get('seen') || '',
                 link: params.get('link') || '',
             }});
-            toast(T('Забыто записей: %s').replace('%s', data.removed), 'ok');
+            toast(T('Rows forgotten: %s').replace('%s', data.removed), 'ok');
             setTimeout(() => window.location.reload(), 800);
         } catch (err) { toast(err.message, 'error'); }
     }
 
     async function forgetClient(id) {
-        if (!confirm(T('Забыть эту запись? На саму сеть это не влияет, и если железка снова появится, она запишется заново.'))) { return; }
+        if (!confirm(T('Forget this row? It does not touch the network, and if the box shows up again it will be recorded anew.'))) { return; }
         try {
             await api(`/api/clients/${id}/delete`, { method: 'POST' });
             window.location.reload();

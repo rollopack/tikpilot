@@ -104,18 +104,22 @@ def arm(mt: Any, device: dict[str, Any], minutes: int, username: str,
     try:
         mt.cmd("/system/backup/save", **{"name": BACKUP_NAME, "dont-encrypt": "yes"})
     except Exception as exc:  # noqa: BLE001 — текст уйдёт человеку
-        raise RollbackError(f"Не удалось снять снимок для отката: {exc}") from exc
+        raise RollbackError(
+            f"Could not create rollback snapshot: {exc}"
+        ) from exc
 
     try:
         mt.cmd("/system/scheduler/add", **{
             "name": SCHEDULER_NAME,
             "interval": "00:%02d:00" % minutes if minutes < 60 else "01:00:00",
             "on-event": _script(minutes),
-            "comment": "Tikpilot: откат, если изменение не подтвердят",
+            "comment": "Tikpilot: rollback if the change is not confirmed",
             "policy": "read,write,policy,reboot,test",
         })
     except Exception as exc:  # noqa: BLE001
-        raise RollbackError(f"Не удалось завести отложенный откат: {exc}") from exc
+        raise RollbackError(
+            f"Could not schedule rollback: {exc}"
+        ) from exc
 
     now = utcnow()
     execute(
@@ -125,8 +129,8 @@ def arm(mt: Any, device: dict[str, Any], minutes: int, username: str,
         (device_id, str(device.get("name") or ""), username, note[:200], minutes,
          now, now, f"+{minutes} minutes"),
     )
-    log_audit(username, "Взведена страховка", str(device.get("name") or ""),
-              f"откат через {minutes} мин", "")
+    log_audit(username, "Rollback armed", str(device.get("name") or ""),
+              f"Rollback in {minutes} min", "")
     return current(device_id) or {}
 
 
@@ -145,7 +149,9 @@ def disarm_device(mt: Any, device_id: int, quiet: bool = False) -> bool:
                 removed = True
     except Exception as exc:  # noqa: BLE001
         if not quiet:
-            raise RollbackError(f"Не удалось снять отложенный откат: {exc}") from exc
+            raise RollbackError(
+                f"Could not remove pending rollback: {exc}"
+            ) from exc
         return False
 
     try:
@@ -157,7 +163,7 @@ def disarm_device(mt: Any, device_id: int, quiet: bool = False) -> bool:
     return removed
 
 
-def confirm(mt: Any, device_id: int, username: str, how: str = "руками") -> bool:
+def confirm(mt: Any, device_id: int, username: str, how: str = "by hand") -> bool:
     """Подтвердить изменение: снять страховку с устройства и из базы."""
     row = current(device_id)
     if row is None:
@@ -166,7 +172,7 @@ def confirm(mt: Any, device_id: int, username: str, how: str = "руками") -
     disarm_device(mt, device_id)
     execute("UPDATE rollbacks SET state = 'confirmed', closed_at = ? WHERE id = ?",
             (utcnow(), row["id"]))
-    log_audit(username, "Изменение подтверждено", str(row["device_name"]), how, "")
+    log_audit(username, "Change confirmed", str(row["device_name"]), how, "")
     return True
 
 
@@ -191,12 +197,12 @@ def rollback_now(mt: Any, device_id: int, username: str) -> bool:
     except Exception as exc:  # noqa: BLE001
         # Команда рвёт соединение: устройство уходит в перезагрузку, и
         # ошибка здесь обычно означает как раз успех
-        log.debug("Откат %s: %s", row["device_name"], exc)
+        log.debug("Rollback %s: %s", row["device_name"], exc)
 
     execute("UPDATE rollbacks SET state = 'rolled-back', closed_at = ? WHERE id = ?",
             (utcnow(), row["id"]))
-    log_audit(username, "Откат выполнен вручную", str(row["device_name"]),
-              "устройство перезагружается", "")
+    log_audit(username, "Rolled back by hand", str(row["device_name"]),
+              "the device is rebooting", "")
     return True
 
 
@@ -255,7 +261,7 @@ def confirm_all(username: str, scope: tuple[str, list[Any]] = ("", [])) -> dict[
             return False
         try:
             with pool.borrow(dict(device)) as mt:
-                return confirm(mt, int(item["device_id"]), username, "подтверждено разом")
+                return confirm(mt, int(item["device_id"]), username, "confirmed in bulk")
         except Exception:  # noqa: BLE001 — одна точка не должна ломать обход
             return False
 
@@ -265,8 +271,8 @@ def confirm_all(username: str, scope: tuple[str, list[Any]] = ("", [])) -> dict[
         for ok in executor.map(one, items):
             done += 1 if ok else 0
 
-    log_audit(username, "Подтверждены все изменения",
-              f"точек: {len(items)}", f"снято: {done}", "")
+    log_audit(username, "All changes confirmed",
+              f"{len(items)} devices", f"cleared: {done}", "")
     return {"total": len(items), "done": done, "failed": len(items) - done}
 
 
@@ -287,8 +293,13 @@ def sweep() -> int:
         # Формулировка осторожная намеренно: панель не видит отката, она
         # знает только, что срок вышел. Утверждать «устройство откатилось»
         # значит выдавать расчёт за наблюдение
-        log_audit("система", "Срок страховки вышел", str(row["device_name"]),
-                  "подтверждения не было, устройство должно было откатиться само", "")
+        log_audit(
+            "system",
+            "Rollback deadline passed",
+            str(row["device_name"]),
+            "no confirmation came, the device should have rolled itself back",
+            "",
+        )
     if rows:
         execute_changes(
             "UPDATE rollbacks SET state = 'expired', closed_at = ? "

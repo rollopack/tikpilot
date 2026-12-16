@@ -12,17 +12,17 @@
 <div class="btn-row" style="margin-bottom:13px">
     {% if can("syslog.view") %}
         <a class="btn {% if active == 'syslog' %}primary{% endif %}" href="/syslog">
-            С устройств
+            Devices
         </a>
     {% endif %}
     {% if can("console.view") %}
         <a class="btn {% if active == 'console' %}primary{% endif %}" href="/console">
-            Панели
+            Panel
         </a>
     {% endif %}
     {% if can("visits.view") %}
         <a class="btn {% if active == 'visits' %}primary{% endif %}" href="/logs/visits">
-            Публичные ссылки
+            Public links
         </a>
     {% endif %}
 </div>

@@ -1,14 +1,14 @@
-# Security Policy
+# Tikpilot² Security Policy
 
-> The code in this repository was written by an AI model and has not been
-> reviewed line by line by a human. There is a test suite, and the panel runs a
-> real 49-device fleet in production, but security reports are especially
-> welcome here.
+> Tikpilot² is an independently maintained fork of
+> [Tikpilot by maximdr86](https://github.com/maximdr86/tikpilot). The
+> maintainer's installation manages around 300 devices; this is operational
+> use, not a formal security audit or a benchmark. Security reports are welcome.
 
 ## Reporting a vulnerability
 
 Please do **not** open a public issue. Use GitHub's private reporting instead:
-**Security → Report a vulnerability** on this repository.
+[Report a vulnerability](https://github.com/rollopack/tikpilot2/security/advisories/new).
 
 Expect an acknowledgement within a few days. This is a spare-time project, so
 please be patient with the fix timeline. Anything that exposes device
@@ -16,7 +16,7 @@ credentials will be treated as urgent.
 
 ## What matters most here
 
-Tikpilot stores credentials for an entire router fleet. In rough order of
+Tikpilot² stores credentials for an entire router fleet. In rough order of
 severity:
 
 1. **Anything that leaks device passwords:** decryption without the key, or

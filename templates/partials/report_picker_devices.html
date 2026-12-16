@@ -8,15 +8,15 @@
    два списка со временем разъедутся, и человек, привыкший к одному,
    в другом будет искать заново. #}
 <div class="line">
-    <span class="muted">Отмеченные точки сильнее выбранной группы</span>
+    <span class="muted">Selected sites take precedence over the selected group</span>
 </div>
 
 <details {% if chosen %}open{% endif %}>
-    <summary>Отдельные точки{% if chosen %}: {{ chosen | length }}{% endif %}</summary>
+    <summary>Individual sites{% if chosen %}: {{ chosen | length }}{% endif %}</summary>
     <div class="devices">
         {% for grp in device_groups %}
             <div class="dev-group">
-                <div class="dev-group-name">{% if grp.name %}{{ grp.name | t }}{% else %}без группы{% endif %}</div>
+                <div class="dev-group-name">{% if grp.name %}{{ grp.name | t }}{% else %}No group{% endif %}</div>
                 {% for d in grp.devices %}
                     <label>
                         <input type="checkbox" name="devices" value="{{ d.id }}"

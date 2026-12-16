@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Задачи · Tikpilot{% endblock %}
+{% block title %}Jobs · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Задачи</h1>
-        <div class="sub">История массовых операций (последние 200)</div>
+        <h1>Jobs</h1>
+        <div class="sub">{{ _("Bulk operation history (last 200)") }}</div>
     </div>
-    <a class="btn" href="/devices">К устройствам</a>
+    <a class="btn" href="/devices">Back to devices</a>
 </div>
 
 <div class="panel">
@@ -16,14 +16,14 @@
         <thead>
         <tr>
             <th class="nowrap">#</th>
-            <th>Действие</th>
-            <th>Инициатор</th>
-            <th class="nowrap">Устройств</th>
-            <th class="nowrap">Успешно</th>
-            <th class="nowrap">Ошибок</th>
-            <th>Статус</th>
-            <th class="nowrap">Запущена</th>
-            <th class="nowrap">Завершена</th>
+            <th>Action</th>
+            <th>Started by</th>
+            <th class="nowrap">Devices</th>
+            <th class="nowrap">Succeeded</th>
+            <th class="nowrap">Errors</th>
+            <th>Status</th>
+            <th class="nowrap">Started</th>
+            <th class="nowrap">Finished</th>
         </tr>
         </thead>
         <tbody>
@@ -37,17 +37,17 @@
                 <td style="color:var(--err)">{{ j.fail_count }}</td>
                 <td class="nowrap">
                     <span class="badge {{ j.status }}">
-                        {{ {'pending':'В очереди','running':'Выполняется','done':'Завершена','cancelled':'Отменена'}.get(j.status, j.status) | t }}
+                        {{ {'pending':'Queued','running':'Running','done':'Completed','cancelled':'Cancelled'}.get(j.status, j.status) | t }}
                     </span>
                     {% if j.status == 'pending' and j.scheduled_at %}
-                        <div class="small muted">запуск {{ j.scheduled_at | dt_short }}</div>
+                        <div class="small muted">starts {{ j.scheduled_at | dt_short }}</div>
                     {% endif %}
                 </td>
                 <td class="nowrap small muted" data-sort="{{ j.created_at or '' }}">{{ j.created_at | dt_short }}</td>
                 <td class="nowrap small muted" data-sort="{{ j.finished_at or '' }}">{{ j.finished_at | dt_short }}</td>
             </tr>
         {% else %}
-            <tr><td colspan="9" class="empty">Задач ещё не было</td></tr>
+            <tr><td colspan="9" class="empty">No jobs yet</td></tr>
         {% endfor %}
         </tbody>
     </table>

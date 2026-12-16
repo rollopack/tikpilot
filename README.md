@@ -1,69 +1,77 @@
-# Tikpilot
+# Tikpilot²
 
-**English** · [Русский](README.ru.md)
+**English** · [Italiano](README.it.md)
 
-[![tests](https://github.com/maximdr86/tikpilot/actions/workflows/tests.yml/badge.svg)](https://github.com/maximdr86/tikpilot/actions/workflows/tests.yml)
-[![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![tests](https://github.com/rollopack/tikpilot2/actions/workflows/tests.yml/badge.svg)](https://github.com/rollopack/tikpilot2/actions/workflows/tests.yml)
+[![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-Central management for a fleet of MikroTik routers over the RouterOS API: monitoring, bulk upgrades, scheduled backups, syslog, WireGuard. Self-hosted, no cloud, MIT.
+Tikpilot² is an independent evolution for managing MikroTik networks: fleet monitoring, bulk operations, resilient backups, Winbox export, and two distinct WireGuard workflows. Many existing sections have also been reworked. Self-hosted and open source.
 
 Runs on any server with Python, as a single process. No Redis, no Celery, no
 Node.js, no frontend build step. The panel itself needs no internet access:
 nothing is loaded from third-party sites.
 
-The interface comes in English and Russian, switchable from the menu.
+The interface is available in English and Italian.
 
-> **The code was written by Claude, an AI model by Anthropic.** See
-> [How this project came about](#how-this-project-came-about).
-
-> The prompt and the project context behind it: [docs/prompt-mikrotik-panel.en.md](docs/prompt-mikrotik-panel.en.md).
-
-
-**Site: [tikpilot.ru](https://tikpilot.ru)**
+Tikpilot² is maintained independently from the original project. See
+[Project origin and credits](#project-origin-and-credits).
+An in-place upgrade from the original Tikpilot is expected to work, but has not
+been tested or guaranteed. Back up first; see the
+[compatibility and upgrade notes](COMPATIBILITY.md). A fresh installation can
+import its device inventory from CSV, but that does not transfer operational
+history.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
 | | |
 |---|---|
-| ![Devices](docs/screenshots/devices.png) | ![Monitoring](docs/screenshots/monitoring.png) |
-| **Devices.** Filters, search, sorting, RouterOS version, uptime and mobile operator for each site | **Monitoring.** Fleet map, uptime over 24 h, latency and loss |
+| ![Devices](docs/screenshots/devices.png) | ![Clients](docs/screenshots/clients.png) |
+| **Devices.** Filters, search, sorting, RouterOS version, uptime and mobile operator for each site | **Connected clients.** View devices attached to each MikroTik |
 | ![Scripts](docs/screenshots/scripts.png) | ![Device log](docs/screenshots/logs.png) |
 | **Scripts.** A library of commands and what actually sits on the routers | **Device log.** Syslog from the whole fleet, with filters and hiding rules |
 | ![Bulk action](docs/screenshots/actions.png) | ![Jobs](docs/screenshots/jobs.png) |
 | **One action for the whole fleet.** Reboot, upgrade, a script, a backup, an API call | **Jobs.** History with per-device success and failure counts |
 | ![Device card](docs/screenshots/device.png) | ![WireGuard](docs/screenshots/wireguard.png) |
-| **Device card.** Status, clients behind the router, latency and loss | **WireGuard.** Router-to-router links through a hub, with handshakes and traffic |
+| **Device card.** Status, clients behind the router, latency and loss | **WireGuard.** Site-to-site hub links plus a separate client-peer manager |
 
 Device model names can be given local aliases under **Settings → Reference**.
 The original RouterOS board name remains stored unchanged; the client inventory
 Excel export uses the alias when one is defined.
 
-<details>
-<summary>More screenshots: clients, backups, groups, audit log, rights, ports and services</summary>
+The WireGuard client-peer manager is derived from
+[rollopack/mikrotik-wireguard](https://github.com/rollopack/mikrotik-wireguard)
+and integrated into Tikpilot². It is separate from the existing site-to-site
+link workflow.
 
-![Clients](docs/screenshots/clients.png)
+<details>
+<summary>More screenshots: backups, groups, audit log, rights, ports, services and WireGuard client peers</summary>
+
 ![Backups](docs/screenshots/backups.png)
 ![Groups](docs/screenshots/groups.png)
 ![Audit log](docs/screenshots/history.png)
 ![Rights](docs/screenshots/permissions.png)
-![Settings](docs/screenshots/settings.png)
 ![Ports and services](docs/screenshots/device-ports.png)
 ![WireGuard links](docs/screenshots/wireguard-links.png)
 
 </details>
 
-*The screenshots are taken from a live fleet with screenshot mode on: site names,
-addresses, client names and accounts are replaced with made-up ones by the panel
-itself. Addresses come from the ranges reserved for documentation.*
+*All screenshots show Tikpilot², including the WireGuard client-peer section.
+They illustrate the interface and are not a benchmark of the maintainer's
+300-device deployment.*
 
 ---
 
 ## What it does
 
 **Device list.** Name, address, group, RouterOS version, uptime, status, time of
-the last check. Filters, search, sorting by any column. Add devices by hand or
-load a CSV file.
+the last check. Filter by operator, model, and RouterOS version; search and sort
+the list; add devices by hand or load a CSV file. Model aliases make inventory
+and reports easier to read without changing the board name reported by RouterOS.
+
+Tikpilot² is used in the maintainer's own installation to manage a fleet of
+around **300 devices**. This describes that live deployment, not a formal
+benchmark or a claim that every model has been tested at that scale.
 
 **Winbox export.** Devices → Export Winbox downloads a Winbox 4 `.cdb` with
 all devices visible to the user, regardless of filters. Passwords are omitted
@@ -128,6 +136,23 @@ also the network and the signal level. A comment set on the router itself is
 shown as the name.
 
 **Backups.** Files are stored on the server, searchable and downloadable.
+Backups can be fetched over SFTP, with an optional FTP fallback, and scheduled
+rules can include RouterOS sensitive values only when explicitly enabled.
+The backup page also supports bulk deletion. In Docker, backup storage can be
+mounted on a separate disk or NAS.
+
+**Winbox address book.** Export visible devices as a Winbox 4 `.cdb` file.
+Passwords are excluded unless a user with the required permission explicitly
+chooses to include them; exported credentials are plain text and must be
+protected accordingly.
+
+**WireGuard client peers.** Manage client peers independently from site-to-site
+links: Tikpilot² assigns a free tunnel address, generates keys and a required
+pre-shared key, and offers the client configuration as `.conf`, RouterOS `.rsc`
+or a QR code. The private key is shown only when the configuration is created
+or regenerated and is not stored by the panel. Search, sort and paginate peers,
+inspect handshakes and traffic, and rename, enable, disable, delete or rotate a
+peer's keys.
 
 **Console.** A tab showing what the panel is doing right now: checks, jobs,
 device errors. Lines live in memory, and passwords never reach them.
@@ -139,7 +164,9 @@ neighbour that also lives in the panel becomes a link to its own card.
 
 Services deserve a separate mention: telnet, ftp, www without ssl, or api with
 no address restriction are flagged as risky. One forgotten site with telnet
-open is a hole, and you cannot find it by eye across fifty boxes.
+open is a hole, and you cannot find it by eye across a large fleet.
+The bulk **Disable insecure services** action can turn off unsafe RouterOS
+services while preserving the secure management path and verifying connectivity.
 
 Collected during the full poll, in the same session, and rendered from the
 database: the card opens instantly and still works when the site is down.
@@ -175,9 +202,35 @@ attempts the address gets a pause that grows with every excess.
 
 ---
 
+## WireGuard client peers
+
+The client-peer manager is a separate WireGuard workflow derived from
+[rollopack/mikrotik-wireguard](https://github.com/rollopack/mikrotik-wireguard).
+It manages client devices on a router's WireGuard interface; it does not replace
+site-to-site links, which connect routers in a hub-and-spoke layout.
+
+Choose a managed router and active WireGuard interface. Tikpilot² finds a free
+address in the tunnel subnet, generates a key pair and a mandatory pre-shared
+key, then offers the client configuration as a standard `.conf`, RouterOS
+`.rsc`, or QR code. The private key is shown only when the configuration is
+created or regenerated; the panel does not store it.
+
+Search, sort and paginate the peer list. View each peer's endpoint, status,
+latest handshake and traffic; rename, enable, disable or delete peers, or
+regenerate their keys. A discovery view helps associate peers with MikroTik
+neighbors in the inventory. Public endpoint settings are stored per router and
+interface.
+
+The client configuration is sensitive: it contains private key material. Copy
+or download it only to the intended device, and treat QR codes like credentials.
+
+---
+
 ## What you need to run it
 
-The numbers are measured on a live install with 50 devices, not estimated.
+The resource figures below are inherited reference measurements from an upstream
+installation with 50 devices. They are not a benchmark of Tikpilot² or of the
+maintainer's current 300-device deployment.
 
 | Resource | Minimum | Recommended |
 |---|---|---|
@@ -192,7 +245,8 @@ install including the virtualenv takes 72 MiB. The database grows by about
 1.6 MiB per day and then stops: old rows are pruned automatically.
 
 Backups take the most space. A hAP ac lite copy is 80 to 150 KiB, a text export
-15 to 60 KiB. For 49 sites that is roughly 67 MiB for seven daily copies.
+15 to 60 KiB. On the 49-site reference fleet, seven daily copies took roughly
+67 MiB.
 
 A VM with one core and one gigabyte of RAM is plenty. The bottleneck is not the
 server, it is the links to the sites.
@@ -204,7 +258,7 @@ server, it is the links to the sites.
 ### Docker
 
 ```bash
-git clone https://github.com/maximdr86/tikpilot.git && cd tikpilot
+git clone https://github.com/rollopack/tikpilot2.git && cd tikpilot2
 cp .env.example .env
 docker compose up -d --build
 ```
@@ -216,7 +270,7 @@ To store router backups on a separate disk or NAS, keep `./data:/data` and add
 this second mount under `volumes` in `docker-compose.yml`:
 
 ```yaml
-- /mnt/nas/tikpilot-backups:/data/backups
+- /mnt/nas/tikpilot2-backups:/data/backups
 ```
 
 The database and keys remain in `./data`; make sure the host directory is
@@ -244,7 +298,7 @@ is no reason to change the inner one.
 This is the way to go on a production server. Copy the project folder and run:
 
 ```bash
-cd ~/tikpilot
+cd ~/tikpilot2
 sudo bash install-ubuntu.sh
 ```
 
@@ -262,18 +316,14 @@ sudo systemctl restart tikpilot
 sudo journalctl -u tikpilot -f
 ```
 
-The installer, `restore-data.sh` and `run.sh` speak English or Russian
-depending on the server locale. Force one with `TIKPILOT_LANG=en` or
-`TIKPILOT_LANG=ru`:
-
-```bash
-sudo TIKPILOT_LANG=ru bash install-ubuntu.sh
-```
+The panel's interface language is configured separately from the messages
+printed by installation and maintenance scripts. The interface supports English
+and Italian.
 
 ### Windows, or just to try it out
 
 ```bash
-git clone https://github.com/maximdr86/tikpilot.git && cd tikpilot
+git clone https://github.com/rollopack/tikpilot2.git && cd tikpilot2
 cp .env.example .env
 ./run.sh
 ```
@@ -1022,7 +1072,7 @@ If the script is not in the panel directory yet, the first run can go without
 it, from that directory:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maximdr86/tikpilot/main/tools/update.sh \
+curl -fsSL https://raw.githubusercontent.com/rollopack/tikpilot2/main/tools/update.sh \
     | bash -s -- main
 ```
 
@@ -1051,32 +1101,25 @@ restarted.
 Everything worth keeping lives in the `data` folder: the database, the
 encryption keys and the backups. Migrating means copying that folder.
 
-**Stop the panel on the old machine first.** SQLite keeps part of the data in
-separate files, and a copy of a running database can be incomplete.
+For Docker deployments, extract the panel archive and use its `data/` folder.
+Stop the destination container first so SQLite is not being written. From the
+extracted archive directory, copy the data and restart the container:
 
 ```bash
-# on the old machine
-scp -r /path/to/project/data user@new-server:~/tikpilot-data
-
-# on the new server
-sudo bash /opt/tikpilot/restore-data.sh
+docker stop tikpilot
+docker cp data/. tikpilot:/data/
+docker start tikpilot
 ```
 
-The script finds the folder itself, validates it **before** touching anything,
-and refuses to run if there is no database inside. The old data is not deleted
-but moved aside to `data.bak-<date>`.
+Replace `tikpilot` with the destination container's name if it differs. Back up
+the destination's existing data before restoring; files with matching names
+will be overwritten, while other files in `/data` remain.
 
 The main thing to check is that `data/fernet.key` is there. Without it the
 device passwords cannot be decrypted: the list survives, but nothing will
-connect. The script warns about this up front.
+connect.
 
 After a migration the login and password **from the old machine** apply.
-
-To validate already migrated data separately:
-
-```bash
-sudo bash /opt/tikpilot/check-data.sh
-```
 
 ---
 
@@ -1168,8 +1211,15 @@ Extra copies are removed as soon as new ones are taken. Kinds are counted
 separately: "keep 14" means 14 binary backups and 14 text exports per device,
 not 14 files mixed together.
 
-Scheduled text exports never carry passwords. Such a file sits on disk for
-months, and putting passwords in it is a decision made by hand.
+Scheduled text exports omit passwords by default. A schedule can explicitly
+enable RouterOS `show-sensitive` exports, but those files contain credentials
+and other secrets and remain on the server for the configured retention period.
+Enable this only when necessary and restrict access to the backup directory.
+
+Backups can be deleted in bulk from the Backups page. Docker installations can
+also mount `/data/backups` on a separate disk or NAS; mount it before starting
+the container so files are not accidentally written to the underlying host
+directory.
 
 The time is the server's local time. The Run button next to a rule fires it
 immediately: it is better to find out that a rule does what you meant right
@@ -1198,7 +1248,7 @@ The archive can be put on a schedule like ordinary backups.
 The same thing by hand:
 
 ```bash
-tar czf tikpilot-$(date +%F).tar.gz data/ .env
+tar czf tikpilot2-$(date +%F).tar.gz data/ .env
 ```
 
 **Without `fernet.key` the device passwords cannot be recovered.**
@@ -1214,7 +1264,7 @@ tar czf tikpilot-$(date +%F).tar.gz data/ .env
 
 | Variable | Default | What it sets |
 |---|---|---|
-| `DEFAULT_LANG` | `en` | interface language: `en` or `ru` |
+| `DEFAULT_LANG` | `en` | interface language: `en` or `it` |
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD` | `admin` / `admin` | the account created on first start |
 | `SECRET_KEY` | generated | cookie signing |
 | `FERNET_KEY` | generated | device password encryption |
@@ -1224,6 +1274,7 @@ tar czf tikpilot-$(date +%F).tar.gz data/ .env
 | `API_TIMEOUT` | `10` | RouterOS API timeout, seconds |
 | `FTP_TIMEOUT` | `30` | backup download timeout, seconds |
 | `BACKUP_TRANSPORT` | `auto` | how backups are fetched: `auto` (SFTP, then FTP), `sftp`, `ftp` |
+| `UPDATE_CHECK` | `0` | optionally check GitHub for a newer Tikpilot² release |
 | `MONITOR_ENABLED` | `1` | availability monitoring |
 | `MONITOR_INTERVAL` | `60` | how often to check the link, seconds |
 | `MONITOR_FULL_INTERVAL` | `900` | how often to poll in detail, seconds |
@@ -1246,8 +1297,8 @@ tar czf tikpilot-$(date +%F).tar.gz data/ .env
 | `TRUSTED_PROXIES` | `127.0.0.1,::1` | proxies whose `X-Forwarded-For` may be trusted |
 | `COOKIE_SECURE` | `0` | set to `1` when running behind HTTPS |
 
-About `MAX_WORKERS`: 12 threads is fine for 50 to 200 devices. For fleets in the
-thousands, raise it to 30 or 50, watching your link and server CPU.
+About `MAX_WORKERS`: 12 threads is a reasonable default. For larger fleets,
+increase it gradually while watching the router links and server CPU.
 
 ---
 
@@ -1296,10 +1347,10 @@ nginx example:
 ```nginx
 server {
     listen 443 ssl http2;
-    server_name tikpilot.example.com;
+    server_name tikpilot2.example.com;
 
-    ssl_certificate     /etc/letsencrypt/live/tikpilot.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/tikpilot.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/tikpilot2.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/tikpilot2.example.com/privkey.pem;
 
     location / {
         proxy_pass         http://127.0.0.1:8080;
@@ -1319,7 +1370,7 @@ the trust chain deliberately instead of accepting untrusted headers. Set
 trusted peer with a valid client chain; it preserves HTTPS redirects.
 
 Uvicorn must run with `--no-proxy-headers`, so it does not rewrite the peer
-before Tikpilot checks it. The supplied launchers use this option. Add it to
+before Tikpilot² checks it. The supplied launchers use this option. Add it to
 custom commands and existing systemd/launchd services, then reload and restart
 the service. Do not enable Uvicorn's proxy-header rewriting separately.
 
@@ -1352,8 +1403,8 @@ administrator and survives logging in from another machine.
 switcher. It ships as `en`.
 
 **Adding your own language** means copying `app/locales/en.json` to a file named
-after your language code and translating the values. The keys are the original
-Russian strings, so the file reads like a plain dictionary.
+after your language code and translating the values. English is the source
+language and the keys are English strings.
 
 A few rules for the translator:
 
@@ -1361,7 +1412,8 @@ A few rules for the translator:
   them, just do not lose any;
 * tags such as `<code>` and `<strong>` inside a string must be kept, only the
   words between them are translated;
-* keys containing `|` are plural forms. Russian has three, English has two;
+* keys containing `|` are plural forms. Preserve the forms required by the
+  target language;
 * the `__patterns__` section holds rules for messages assembled at runtime, for
   example with a number of seconds inside.
 
@@ -1395,11 +1447,10 @@ one row per device. A separate thread picks jobs up and spreads the devices
 across a thread pool. Progress is written to the database, so it is visible to
 every administrator and survives a page reload. No Redis, no Celery.
 
-**How translations work.** The templates contain plain Russian text and nothing
-is wrapped by hand. A Jinja2 extension finds the text when the template is
-compiled and marks it automatically. Forgetting to translate a new button is
-impossible: the `test_every_interface_string_is_translated` test rejects any
-string with no English counterpart.
+**How translations work.** English is the source language. A Jinja2 extension
+marks interface text automatically when templates are compiled, and the
+`test_every_interface_string_is_translated` test checks that the Italian
+catalogue covers it.
 
 ---
 
@@ -1411,19 +1462,19 @@ form and the execution are picked up automatically; no templates or JS to edit.
 ```python
 @register(
     name="disable_wifi",                       # internal name
-    label="Выключить Wi-Fi",                   # what the operator sees
-    description="Отключает все беспроводные интерфейсы",
+    label="Disable Wi-Fi",                     # what the operator sees
+    description="Disables all wireless interfaces",
     dangerous=True,                            # asks for confirmation
     params=[
-        ActionParam("band", "Диапазон", "select",
-                    options=[("all", "Все"), ("2ghz", "2.4 ГГц"), ("5ghz", "5 ГГц")]),
+        ActionParam("band", "Band", "select",
+                    options=[("all", "All"), ("2ghz", "2.4 GHz"), ("5ghz", "5 GHz")]),
     ],
 )
 def act_disable_wifi(mt, device, params):
     """mt is an open connection, device a database row, params the form values."""
     for iface in mt.cmd("/interface/wireless/print"):
         mt.cmd("/interface/wireless/set", **{".id": iface[".id"], "disabled": "yes"})
-    return "Wi-Fi выключен"          # this text lands in the job result
+    return "Wi-Fi disabled"          # this text lands in the job result
 ```
 
 What you get inside:
@@ -1438,8 +1489,8 @@ down.
 
 Field types: `text`, `password`, `textarea`, `checkbox`, `select`.
 
-Labels are written in Russian and translated through `app/locales/en.json`, so
-add the English strings there.
+Write labels and messages in English, then add their Italian translations to
+`app/locales/it.json`.
 
 ---
 
@@ -1450,7 +1501,7 @@ RouterOS API protocol and can serve files over FTP.
 
 ```bash
 pip install -r requirements-dev.txt
-DATA_DIR=/tmp/tikpilot-test MONITOR_ENABLED=0 pytest -q
+DATA_DIR=/tmp/tikpilot2-test MONITOR_ENABLED=0 pytest -q
 ```
 
 Covered: password encryption, login and access control, rendering of every page,
@@ -1514,37 +1565,34 @@ copies of the project sit next to each other.
 
 ---
 
-## How this project came about
+## Project origin and credits
 
-The code in this repository was written by **Claude**, Anthropic's AI model,
-across a series of conversations. Not as autocomplete for a programmer: the
-model wrote the modules, the tests and this documentation.
+Tikpilot² is an independent evolution of
+[Tikpilot by maximdr86](https://github.com/maximdr86/tikpilot). It keeps the
+original project's MIT copyright and notices for inherited code while following
+its own roadmap, release process and branding. Tikpilot² is not affiliated with
+or endorsed by the original project's maintainer.
 
-The other half of the work belongs to [maximdr86](https://github.com/maximdr86),
-a network administrator. He set the task and the requirements, ran every version
-on a live fleet of 49 MikroTik devices behind WireGuard tunnels, and reported
-what broke. Most of the entries in [CHANGELOG.md](CHANGELOG.md) exist because
-something misbehaved on real hardware, not because it looked wrong in review.
+The WireGuard client-peer manager is derived from
+[rollopack/mikrotik-wireguard](https://github.com/rollopack/mikrotik-wireguard).
+Tikpilot² is distributed as a whole under GPL-3.0. See [`LICENSE`](LICENSE)
+for the project licence and [`LICENSE-MIT`](LICENSE-MIT) for the preserved
+MIT notice covering inherited Tikpilot code.
 
-Several design decisions came directly from that. Monitoring keeps a persistent
-API session because the first version filled the routers' logs and triggered
-`possible SYN flooding` warnings. The download step is separated from the install
-because a site on a thin link failed to come back after an upgrade. The free
-space check was removed before an upgrade because it would have rejected the
-entire hAP ac lite fleet, which upgrades perfectly well.
-
-**What this means for you.** Nobody has reviewed every line by hand. What exists
-instead is a test suite of 106 tests running against a stub that speaks the real
-RouterOS API protocol, and a fleet of 49 devices this has been managing in
-production. The panel can reboot and upgrade your routers, so try it on one
-non-critical device first. That advice would hold for any tool of this kind.
+The maintainer's own installation manages around 300 MikroTik devices. This is
+operational experience with a live fleet, not a formal benchmark or a guarantee
+of support for every RouterOS model. The automated test suite uses a stub that
+speaks the RouterOS API protocol, and `tools/reality_check.py` can compare
+selected responses against real routers. The panel can reboot and upgrade
+devices, so try it on a non-critical router first.
 
 ---
 
 ## Contributing
 
-Bug reports and ideas go to Issues, where there are templates. How to set up the
-environment and what to check before a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
+Bug reports and feature requests can be submitted through
+[GitHub Issues](https://github.com/rollopack/tikpilot2/issues). Development and
+test instructions are included in this README.
 
 Please report security issues via [SECURITY.md](SECURITY.md) rather than a
 public issue.
@@ -1553,4 +1601,5 @@ public issue.
 
 ## License
 
-[MIT](LICENSE). Use it, modify it, embed it. No warranty of any kind.
+[GNU GPL-3.0](LICENSE). See [`LICENSE-MIT`](LICENSE-MIT) for the preserved
+MIT notice covering inherited Tikpilot code. No warranty of any kind.

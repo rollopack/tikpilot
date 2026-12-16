@@ -120,7 +120,7 @@ def _names(rows: list[dict[str, Any]], key: str = "name") -> str:
         return ""
     if len(titles) <= NAMES_SHOWN:
         return ", ".join(titles)
-    return ", ".join(titles[:NAMES_SHOWN]) + f" и ещё {len(titles) - NAMES_SHOWN}"
+    return ", ".join(titles[:NAMES_SHOWN]) + f" and {len(titles) - NAMES_SHOWN} more"
 
 
 # ---------------------------------------------------------------- доступность
@@ -138,11 +138,11 @@ def _check_offline(scope: tuple[str, list[Any]]) -> Item | None:
         key="offline",
         level="bad",
         group="availability",
-        title="Не в сети",
+        title="Offline",
         detail=_names(rows),
         count=len(rows),
         href="/monitoring",
-        link_text="мониторинг",
+        link_text="monitoring",
         devices=rows,
     )
 
@@ -170,12 +170,12 @@ def _check_flapping(scope: tuple[str, list[Any]]) -> Item | None:
         key="flapping",
         level="warn",
         group="availability",
-        title="Мигают",
-        detail=f"{_names(rows)} · чаще всех {worst['name']}, "
-               f"{worst['changes']} смен за {FLAP_HOURS} ч",
+        title="Flapping",
+        detail=f"{_names(rows)} · most changes: {worst['name']}, "
+               f"{worst['changes']} changes in {FLAP_HOURS} h",
         count=len(rows),
         href="/monitoring",
-        link_text="мониторинг",
+        link_text="monitoring",
         devices=rows,
     )
 
@@ -197,11 +197,11 @@ def _check_loss(scope: tuple[str, list[Any]]) -> Item | None:
         key="loss",
         level="warn",
         group="availability",
-        title="Потери на канале",
-        detail=f"{_names(rows)} · хуже всех {worst['name']}, {worst['loss']}%",
+        title="Packet loss",
+        detail=f"{_names(rows)} · worst: {worst['name']}, {worst['loss']}%",
         count=len(rows),
         href="/monitoring",
-        link_text="мониторинг",
+        link_text="monitoring",
         devices=rows,
     )
 
@@ -228,16 +228,16 @@ def _check_backups(scope: tuple[str, list[Any]]) -> Item | None:
     never = sum(1 for row in rows if not row["last_backup"])
     detail = _names(rows)
     if never:
-        detail += f" · без единого бэкапа: {never}"
+        detail += f" · no backups ever: {never}"
     return Item(
         key="backups",
         level="warn",
         group="hygiene",
-        title=f"Бэкап старше {BACKUP_DAYS} суток",
+        title=f"Backup older than {BACKUP_DAYS} days",
         detail=detail,
         count=len(rows),
         href="/backups",
-        link_text="бэкапы",
+        link_text="backups",
         devices=rows,
     )
 
@@ -265,12 +265,12 @@ def _check_syslog(scope: tuple[str, list[Any]]) -> Item | None:
         key="syslog",
         level="warn",
         group="hygiene",
-        title="Журнал замолчал",
-        detail=f"{_names(rows)} · слали раньше, за последние "
-               f"{SYSLOG_SILENT_HOURS} ч ни строки",
+        title="Syslog went quiet",
+        detail=f"{_names(rows)} · sent logs before; no lines in the last "
+               f"{SYSLOG_SILENT_HOURS} h",
         count=len(rows),
         href="/syslog",
-        link_text="журнал",
+        link_text="syslog",
         devices=rows,
     )
 
@@ -289,9 +289,8 @@ def _check_rollbacks(scope: tuple[str, list[Any]]) -> Item | None:
         key="rollbacks",
         level="bad",
         group="hygiene",
-        title="Ждут подтверждения",
-        detail=f"{_names(rows)} · без подтверждения откатят конфигурацию "
-               "сами и перезагрузятся",
+        title="Waiting for confirmation",
+        detail=f"{_names(rows)} · will roll back and reboot if not confirmed",
         count=len(rows),
         devices=rows,
     )
@@ -316,13 +315,13 @@ def _check_jobs(scope: tuple[str, list[Any]]) -> Item | None:
         key="jobs",
         level="warn",
         group="hygiene",
-        title="Задачи с ошибками",
+        title="Jobs with errors",
         # Без склонения числительного: строка уходит в перевод целиком,
         # а склеенное внутри неё русское слово переводом не заменится
-        detail=f"за сутки задач: {len(rows)}, точек с ошибкой: {failed}",
+        detail=f"Jobs in the last 24 hours: {len(rows)}, failed items: {failed}",
         count=len(rows),
         href="/jobs",
-        link_text="история задач",
+        link_text="job history",
     )
 
 
@@ -344,9 +343,9 @@ def _check_cpu(scope: tuple[str, list[Any]]) -> Item | None:
         key="cpu",
         level="warn",
         group="resources",
-        title="Загружен процессор",
-        detail=f"{_names(rows)} · выше всех {worst['name']}, {worst['cpu']:g}% "
-               "в среднем за полчаса",
+        title="CPU under load",
+        detail=f"{_names(rows)} · highest: {worst['name']}, {worst['cpu']:g}% "
+               "average over 30 minutes",
         count=len(rows),
         devices=rows,
     )
@@ -382,15 +381,15 @@ def _check_memory(scope: tuple[str, list[Any]]) -> Item | None:
     if not rows:
         return None
     worst = rows[0]
-    share = (f", это {worst['free_percent']:g}% от платы"
+    share = (f", {worst['free_percent']:g}% of board memory"
              if worst["free_percent"] is not None else "")
     return Item(
         key="memory",
         level="warn",
         group="resources",
-        title="Мало памяти",
-        detail=f"{_names(rows)} · меньше всех у {worst['name']}, "
-               f"{worst['free_mib']:g} МиБ{share}",
+        title="Low memory",
+        detail=f"{_names(rows)} · lowest: {worst['name']}, "
+               f"{worst['free_mib']:g} MiB free{share}",
         count=len(rows),
         devices=rows,
     )
@@ -427,10 +426,10 @@ def _check_router_space(scope: tuple[str, list[Any]]) -> Item | None:
         # Название своё, а не «Мало места на диске»: так называется
         # проверка диска самой панели, и на дашборде две одинаковые
         # строки не дали бы понять, о чьём диске речь
-        title="Мало места на роутерах",
-        detail=f"{_names(rows)} · меньше всех у {worst['name']}, "
-               f"{worst['free_mib']:g} МиБ, это {worst['free_percent']:g}% от диска."
-               f" Обновление RouterOS на такой точке может не встать",
+        title="Low disk space on routers",
+        detail=f"{_names(rows)} · lowest: {worst['name']}, "
+               f"{worst['free_mib']:g} MiB free ({worst['free_percent']:g}% of disk)."
+               " RouterOS updates may fail on these devices",
         count=len(rows),
         devices=rows,
     )
@@ -458,11 +457,11 @@ def _check_panel_update(scope: tuple[str, list[Any]]) -> Item | None:
         key="panel_update",
         level="info",
         group="resources",
-        title="Вышла новая версия панели",
-        detail=f"установлена {__version__}, доступна {state['latest']}",
+        title="A new panel version is out",
+        detail=f"Installed: {__version__}; available: {state['latest']}",
         count=1,
         href=state["page"],
-        link_text="что изменилось",
+        link_text="what changed",
     )
 
 
@@ -484,13 +483,13 @@ def _check_panel_disk(scope: tuple[str, list[Any]]) -> Item | None:
         key="panel_disk",
         level="bad",
         group="resources",
-        title="Мало места на диске панели",
-        detail=f"свободно {disk.human(space['free'])} из "
+        title="Low disk space on the panel",
+        detail=f"{disk.human(space['free'])} free of "
                f"{disk.human(space['total'])} ({disk.percent_free()}%) · "
-               f"база {disk.human(parts['db'])}, бэкапы {disk.human(parts['backups'])}",
+               f"database {disk.human(parts['db'])}, backups {disk.human(parts['backups'])}",
         count=1,
         href="/settings/system",
-        link_text="настройки",
+        link_text="settings",
     )
 
 
@@ -514,12 +513,12 @@ def _check_risky_services(scope: tuple[str, list[Any]]) -> Item | None:
         key="risky",
         level="warn",
         group="security",
-        title="Открытые сервисы",
-        detail=f"{_names(rows)} · {', '.join(sorted(kinds))} доступны "
-               "с любого адреса",
+        title="Open services",
+        detail=f"{_names(rows)} · {', '.join(sorted(kinds))} are reachable "
+               "from any address",
         count=len(rows),
         href="/devices",
-        link_text="устройства",
+        link_text="devices",
         devices=rows,
     )
 
@@ -541,11 +540,11 @@ def _check_updates(scope: tuple[str, list[Any]]) -> Item | None:
         key="updates",
         level="info",
         group="security",
-        title="Доступно обновление RouterOS",
+        title="RouterOS update available",
         detail=_names(pending),
         count=len(pending),
         href="/devices?status=update",
-        link_text="показать списком",
+        link_text="show as a list",
         devices=pending,
     )
 
@@ -581,7 +580,7 @@ def collect(scope: tuple[str, list[Any]] = ("", [])) -> list[Item]:
         try:
             item = check(scope)
         except Exception:  # noqa: BLE001 — одна проверка не должна гасить сводку
-            log.exception("Проверка %s не отработала", getattr(check, "__name__", "?"))
+            log.exception("Attention check %s failed", getattr(check, "__name__", "?"))
             continue
         if item is not None:
             items.append(item)

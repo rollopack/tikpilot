@@ -1,27 +1,26 @@
-"""
-Реестр массовых действий.
+"""Registry of bulk actions.
 
-КАК ДОБАВИТЬ НОВОЕ ДЕЙСТВИЕ
----------------------------
-Достаточно описать его прямо здесь — интерфейс, форма параметров и запуск
-подхватятся автоматически:
+ADDING A NEW ACTION
+-------------------
+Define an action here. The interface, parameter form, and execution flow are
+registered automatically:
 
     @register(
         name="disable_wifi",
-        label="Выключить Wi-Fi",
-        description="Отключает все беспроводные интерфейсы",
+        label="Disable Wi-Fi",
+        description="Disables all wireless interfaces",
         icon="wifi-off",
         dangerous=True,
-        params=[ActionParam("confirm_text", "Комментарий", "text")],
+        params=[ActionParam("confirm_text", "Comment", "text")],
     )
     def act_disable_wifi(mt, device, params):
         for iface in mt.cmd("/interface/wireless/print"):
             mt.cmd("/interface/wireless/set", **{".id": iface[".id"], "disabled": "yes"})
-        return "Wi-Fi выключен"
+        return "Wi-Fi disabled"
 
-Обработчик получает открытое соединение `mt` (класс MikroTik), строку
-устройства из БД и словарь параметров. Он должен вернуть строку-результат
-либо бросить DeviceError — воркер сам запишет это в историю.
+The handler receives an open `mt` connection (a MikroTik instance), the device
+row from the database, and a parameter dictionary. Return a result string or
+raise DeviceError; the worker stores it in the job history.
 """
 
 from __future__ import annotations
@@ -43,10 +42,10 @@ from .mikrotik import (DeviceError, MikroTik, _unsupported_routerboard_command,
 log = logging.getLogger("tikpilot.actions")
 
 
-# --------------------------------------------------------------------- модели
+# --------------------------------------------------------------------- models
 @dataclass
 class ActionParam:
-    """Описание одного поля формы параметров действия."""
+    """Describe one action parameter field."""
 
     name: str
     label: str
@@ -60,7 +59,7 @@ class ActionParam:
 
 @dataclass
 class Action:
-    """Массовое действие, доступное в интерфейсе."""
+    """A bulk action available in the interface."""
 
     name: str
     label: str
@@ -69,22 +68,20 @@ class Action:
     icon: str = "play"
     dangerous: bool = False
     params: list[ActionParam] = field(default_factory=list)
-    # Действие обрывает соединение (перезагружает устройство). Для таких
-    # постоянная сессия после выполнения закрывается — она всё равно мертва.
+    # The action disconnects the device, for example by rebooting it. Drop the
+    # persistent session afterwards because it is no longer usable.
     disrupts_connection: bool = False
-    # Нужно ли открывать соединение с устройством (пока всегда да,
-    # но флаг оставлен для будущих локальных действий)
+    # Whether the action needs a device connection. Currently always true, but
+    # retained for possible local actions.
     needs_connection: bool = True
-    # Точки обрабатываются по одной, даже когда потоков хватает на всех.
-    # Нужно там, где параллельный запуск искажает сам результат: замер
-    # полосы до общей цели, поделённый на двенадцать одновременных замеров,
-    # это не двенадцать измерений, а одно, разделённое на двенадцать.
+    # Run devices sequentially when parallel execution would distort the
+    # result. For example, twelve simultaneous bandwidth tests to one target
+    # measure one shared link, not twelve independent links.
     serial: bool = False
-    # Действие написано и покрыто тестами на заглушке, но на живом парке
-    # ещё не проверялось. Честно говорим об этом в форме: заглушка ловит
-    # ошибки протокола, а не различия между версиями RouterOS и не то,
-    # как поведёт себя конкретная плата. Снимается после первой удачной
-    # проверки на настоящем устройстве.
+    # The action has been tested with a stub but not on a live fleet. Show this
+    # to the operator because a stub catches protocol errors, not differences
+    # between RouterOS versions or device models. Clear it after a successful
+    # check on real hardware.
     untested: bool = False
 
 
@@ -92,7 +89,7 @@ REGISTRY: dict[str, Action] = {}
 
 
 def register(**kwargs: Any) -> Callable:
-    """Декоратор регистрации действия в реестре."""
+    """Register an action in the registry."""
 
     def wrapper(func: Callable) -> Callable:
         action = Action(handler=func, **kwargs)
@@ -103,35 +100,34 @@ def register(**kwargs: Any) -> Callable:
 
 
 def get_action(name: str) -> Action:
-    """Получить действие по имени (или бросить ValueError)."""
+    """Return an action by name, or raise ValueError if it is unknown."""
     if name not in REGISTRY:
-        raise ValueError(f"Неизвестное действие: {name}")
+        raise ValueError(f"Unknown action: {name}")
     return REGISTRY[name]
 
 
 def list_actions() -> list[Action]:
-    """Все действия в порядке объявления — используется для отрисовки меню."""
+    """Return actions in declaration order for menu rendering."""
     return list(REGISTRY.values())
 
 
 def describe_params(action: Action, params: dict[str, Any]) -> str:
     """
-    Параметры запуска человеческим языком, для журнала действий.
+    Format run parameters as readable text for the audit log.
 
-    Раньше туда клался JSON как есть, и в истории стояло `{"channel":
-    "long-term"}`, а у действий без параметров и вовсе `{}`. Пустая пара
-    скобок это чистый мусор на экране, а JSON человек читает медленнее,
-    чем свою же подпись поля.
+    Storing raw JSON produced entries such as `{"channel": "long-term"}` or
+    `{}` for actions without parameters. Empty braces add noise, and people
+    read a field's own label more quickly than its JSON key.
 
-    Названия полей берутся на языке исходников: строка уходит в базу
-    целиком и переводу по частям не поддаётся. Это осознанный размен,
-    в остальном журнал действий и так хранится как есть.
+    Parameter labels come from the source language. The complete description is
+    stored as one string and cannot be translated in pieces. This is an
+    intentional trade-off; the rest of the audit log is stored as-is too.
     """
     labels = {p.name: p for p in action.params}
     parts: list[str] = []
 
     for name, value in params.items():
-        # Пароли в журнал не попадают ни при каких обстоятельствах
+        # Never write passwords to the audit log.
         if "password" in name:
             continue
         text = str(value).strip()
@@ -144,21 +140,21 @@ def describe_params(action: Action, params: dict[str, Any]) -> str:
             continue
 
         if param.type == "device":
-            # В параметрах хранится номер точки, а в журнале должно стоять
-            # имя: «Куда мерить: 51» не говорит ничего даже автору задачи
+            # Store the device name rather than its ID; "Measure to: 51" is
+            # not useful, even to the person who started the job.
             text = _device_name(text) or text
         elif param.type == "checkbox":
-            text = "да" if text in ("1", "true", "yes", "on") else "нет"
+            text = "yes" if text in ("1", "true", "yes", "on") else "no"
         elif param.options:
-            # У выпадающих списков в журнале должна стоять подпись,
-            # а не внутреннее значение вроде «bsd-syslog». Но только если
-            # подпись короткая: у каналов обновлений там целое пояснение
-            # на строку, и в журнале от него больше вреда, чем пользы.
+            # Use the visible label for select fields instead of internal
+            # values such as "bsd-syslog", but only when the label is short.
+            # Update-channel labels contain long explanations that would make
+            # the audit log harder to read.
             label = dict(param.options).get(text, text)
             text = label if len(label) <= 24 else text
 
-        # Код скрипта или список сетей может быть на экран длиной,
-        # а журнал читают строкой
+        # Script source and network lists can be very long; audit entries
+        # should remain a single readable line.
         if len(text) > 120:
             text = text[:117] + "..."
 
@@ -167,18 +163,18 @@ def describe_params(action: Action, params: dict[str, Any]) -> str:
     return " · ".join(parts)
 
 
-# ================================================================ ДЕЙСТВИЯ ===
+# ================================================================ ACTIONS ===
 
 
 @register(
     name="check",
-    label="Проверить статус",
-    description="Подключиться и обновить версию RouterOS, uptime и модель",
+    label="Check status",
+    description="Connect and refresh the RouterOS version, uptime and model",
     icon="activity",
 )
 def act_check(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
-    """Опрос устройства. Кэш в таблице devices обновляет сам воркер."""
-    # Воркер уже опросил /system/resource при подключении — переиспользуем.
+    """Check a device. The worker refreshes the cache in the devices table."""
+    # The worker already queried /system/resource while connecting; reuse it.
     info = device.get("_info") or mt.system_info()
     return (
         f"RouterOS {info.get('ros_version', '?')}, "
@@ -192,7 +188,7 @@ SERVICE_HARDENING_TARGETS = ("ftp", "telnet", "www", "api")
 
 
 def _service_rows(rows: list[dict[str, Any]], name: str) -> list[dict[str, Any]]:
-    """Настроенные службы без динамики и записей текущих соединений."""
+    """Return configured services, excluding dynamic entries and live connections."""
     return [
         row for row in rows
         if str(row.get("name", "")) == name
@@ -202,7 +198,7 @@ def _service_rows(rows: list[dict[str, Any]], name: str) -> list[dict[str, Any]]
 
 
 def _service_enabled(row: dict[str, Any]) -> bool:
-    """Отсутствие флага disabled означает включённую службу."""
+    """A missing disabled flag means the service is enabled."""
     truthy = ("true", "yes", "1")
     return (
         str(row.get("disabled", "")).strip().lower() not in truthy
@@ -213,17 +209,17 @@ def _service_enabled(row: dict[str, Any]) -> bool:
 def _require_api_ssl(rows: list[dict[str, Any]], port: int) -> None:
     services = _service_rows(rows, "api-ssl")
     if len(services) != 1 or not _service_enabled(services[0]):
-        raise DeviceError("Служба api-ssl отсутствует или выключена")
+        raise DeviceError("The api-ssl service is missing or disabled")
     try:
         service_port = int(services[0].get("port") or 0)
     except (TypeError, ValueError):
         service_port = 0
     if service_port != port:
-        raise DeviceError("Порт API-SSL в карточке устройства не совпадает с роутером")
+        raise DeviceError("The API-SSL port in the device details does not match the router")
 
 
 def _verify_sftp_for_backups(device: dict[str, Any]) -> None:
-    """Убедиться, что отключение FTP не лишит Tikpilot возможности снять бэкап."""
+    """Ensure that disabling FTP will not prevent Tikpilot² from taking backups."""
     from .terminal import connect
 
     client = None
@@ -232,16 +228,16 @@ def _verify_sftp_for_backups(device: dict[str, Any]) -> None:
         client = connect(device)
         sftp = client.open_sftp()
         sftp.listdir(".")
-    except Exception as exc:  # noqa: BLE001 — SSH-библиотека имеет несколько типов ошибок
+    except Exception as exc:  # noqa: BLE001 - the SSH library has several error types
         log.warning("SFTP preflight for %s failed: %s", device.get("host"), exc)
         raise DeviceError(
-            "Не удалось проверить SFTP. Проверьте доступ по SSH и повторите"
+            "Could not verify SFTP. Check SSH access and try again"
         ) from exc
     finally:
         if sftp is not None:
             try:
                 sftp.close()
-            except Exception:  # noqa: BLE001 — уборка не должна подменять результат
+            except Exception:  # noqa: BLE001 - cleanup must not replace the result
                 pass
         if client is not None:
             try:
@@ -262,15 +258,14 @@ def _verify_hardened_services(mt: MikroTik, port: int,
         if any(_service_enabled(row) for row in _service_rows(rows, name))
     ]
     if enabled_targets:
-        raise DeviceError("RouterOS не подтвердил отключение всех выбранных служб")
+        raise DeviceError("RouterOS did not confirm that all selected services were disabled")
 
 
 @register(
     name="secure_services",
-    label="Отключить небезопасные службы",
+    label="Disable insecure services",
     description=(
-        "Выключить FTP, Telnet, WWW и обычный API после проверки API-SSL и SFTP. "
-        "Сертификат роутера не проверяется"
+        "Disable FTP, Telnet, WWW, and the plain API after checking API-SSL and SFTP. The router certificate is not verified"
     ),
     icon="shield-check",
     dangerous=True,
@@ -278,15 +273,14 @@ def _verify_hardened_services(mt: MikroTik, port: int,
 )
 def act_secure_services(mt: MikroTik, device: dict[str, Any],
                         params: dict[str, Any]) -> str:
-    """Безопасное отключение служб RouterOS с проверкой API-SSL."""
+    """Safely disable RouterOS services after verifying API-SSL."""
     if not mt.use_ssl or not device.get("use_ssl"):
         raise DeviceError(
-            "Сначала включите API-SSL в карточке устройства и проверьте подключение"
+            "First enable API-SSL in the device details and verify the connection"
         )
     if settings.backup_transport == "ftp":
         raise DeviceError(
-            "В Tikpilot для бэкапов выбран только FTP. Сначала переключите "
-            "BACKUP_TRANSPORT на auto или sftp"
+            "Tikpilot² is configured to use FTP only for backups. Set BACKUP_TRANSPORT to auto or sftp first"
         )
 
     from .crypto import decrypt
@@ -294,11 +288,11 @@ def act_secure_services(mt: MikroTik, device: dict[str, Any],
     port = int(device.get("api_port") or 8728)
     password = decrypt(device.get("password_enc", ""))
     if not password:
-        raise DeviceError("В карточке устройства нет пароля для проверки API-SSL")
+        raise DeviceError("The device details do not contain a password to verify API-SSL")
 
     api_row = None
     with MikroTik(device, password, timeout=settings.api_timeout) as secure:
-        # Новая авторизация важна: соединение в пуле могло быть открыто давно.
+        # Reauthenticate because the pooled connection may have been opened long ago.
         secure.cmd("/system/identity/print")
         rows = secure.cmd("/ip/service/print")
         _require_api_ssl(rows, port)
@@ -314,8 +308,8 @@ def act_secure_services(mt: MikroTik, device: dict[str, Any],
 
     api_changed = False
     try:
-        # Новое подключение доказывает, что API-SSL продолжает принимать
-        # входы после отключения остальных служб.
+        # A new connection verifies that API-SSL still accepts logins after
+        # the other services have been disabled.
         with MikroTik(device, password, timeout=settings.api_timeout) as before_api:
             before_api.cmd("/system/identity/print")
             _verify_hardened_services(before_api, port, require_api_disabled=False)
@@ -325,8 +319,8 @@ def act_secure_services(mt: MikroTik, device: dict[str, Any],
                     "/ip/service/set", **{".id": api_row[".id"], "disabled": "yes"},
                 )
 
-        # Закрываем предыдущее TLS-соединение до проверки, чтобы не держать
-        # на слабых устройствах несколько одновременных API-сессий.
+        # Close the previous TLS connection before verification so low-end
+        # devices do not have to keep multiple API sessions open.
         with MikroTik(device, password, timeout=settings.api_timeout) as verify:
             verify.cmd("/system/identity/print")
             _verify_hardened_services(verify, port)
@@ -343,56 +337,53 @@ def act_secure_services(mt: MikroTik, device: dict[str, Any],
                 pass
         if api_changed:
             message = (
-                "Проверка после отключения служб не прошла. Обычный API включён обратно"
+                "The post-change check failed. The plain API was re-enabled"
                 if restored
-                else "Проверка после отключения служб не прошла. "
-                     "Состояние обычного API не проверено"
+                else "The post-change check failed. The state of the plain API could not be verified"
             )
         else:
             message = (
-                "После отключения FTP, Telnet и WWW не удалось подтвердить "
-                "состояние служб. Обычный API не изменялся"
+                "After disabling FTP, Telnet, and WWW, the service state could not be confirmed. The plain API was not changed"
             )
         raise DeviceError(message) from exc
 
-    return "Подключение через API-SSL проверено. FTP, Telnet, WWW и API без шифрования отключены"
+    return "The API-SSL connection was verified. FTP, Telnet, WWW, and the unencrypted API were disabled"
 
 
 @register(
     name="reboot",
-    label="Перезагрузить",
-    description="Отправить команду /system/reboot",
+    label="Reboot",
+    description="Send the /system/reboot command",
     icon="power",
     dangerous=True,
     disrupts_connection=True,
 )
 def act_reboot(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
-    """Перезагрузка. Обрыв соединения после команды — нормальная ситуация."""
+    """Reboot the device; a disconnect after the command is expected."""
     mt.cmd_fire_and_forget("/system/reboot")
-    return "Команда перезагрузки отправлена"
+    return "Reboot command sent"
 
 
 @register(
     name="run_script",
-    label="Запустить скрипт по имени",
-    description="Выполнить скрипт, который уже сохранён на устройстве",
+    label="Run a script by name",
+    description="Run a script already stored on the device",
     icon="file-code",
     dangerous=True,
     params=[
         ActionParam(
             "script_name",
-            "Имя скрипта на устройстве",
+            "Script name on the device",
             "text",
             required=True,
-            placeholder="например: backup-nightly",
+            placeholder="for example: backup-nightly",
         ),
         ActionParam(
             "wait_seconds",
-            "Ждать выполнения, секунд",
+            "Wait for completion, seconds",
             "text",
             default="120",
-            help="RouterOS не отвечает, пока скрипт не отработает. "
-                 "Для бэкапов и выгрузок конфигурации ставьте с запасом.",
+            help="RouterOS does not reply until the script has finished. Be generous for backups and configuration exports.",
         ),
     ],
 )
@@ -405,31 +396,31 @@ def act_run_script(mt: MikroTik, device: dict[str, Any], params: dict[str, Any])
 
 @register(
     name="run_source",
-    label="Выполнить код скрипта",
-    description="Вставить код RouterOS-скрипта и выполнить его на устройствах",
+    label="Run script source",
+    description="Paste RouterOS script source and run it on the devices",
     icon="terminal",
     dangerous=True,
     params=[
         ActionParam(
             "source",
-            "Код скрипта",
+            "Script source",
             "textarea",
             required=True,
-            placeholder=':log info "hello from Tikpilot"',
-            help="Код будет загружен как временный скрипт, выполнен и удалён.",
+            placeholder=':log info "hello from Tikpilot²"',
+            help="The source is uploaded as a temporary script, executed, and removed.",
         ),
         ActionParam(
             "keep_name",
-            "Сохранить на устройстве под именем",
+            "Save on the device under the name",
             "text",
-            placeholder="оставьте пустым, чтобы не сохранять",
+            placeholder="leave empty to avoid saving it",
         ),
         ActionParam(
             "wait_seconds",
-            "Ждать выполнения, секунд",
+            "Wait for completion, seconds",
             "text",
             default="120",
-            help="RouterOS не отвечает, пока скрипт не отработает.",
+            help="RouterOS does not reply until the script has finished.",
         ),
     ],
 )
@@ -444,18 +435,18 @@ def act_run_source(mt: MikroTik, device: dict[str, Any], params: dict[str, Any])
 
 @register(
     name="upload_script",
-    label="Загрузить скрипт (без запуска)",
-    description="Создать или обновить скрипт на устройствах, не выполняя его",
+    label="Upload a script (without running it)",
+    description="Create or update a script on the devices without running it",
     icon="upload",
     params=[
-        ActionParam("script_name", "Имя скрипта", "text", required=True),
-        ActionParam("source", "Код скрипта", "textarea", required=True),
+        ActionParam("script_name", "Script name", "text", required=True),
+        ActionParam("source", "Script source", "textarea", required=True),
         ActionParam(
             "policy",
-            "Политики",
+            "Policies",
             "text",
             default="read,write,policy,test,ftp,reboot",
-            help="Список политик RouterOS через запятую.",
+            help="Comma-separated list of RouterOS policies.",
         ),
     ],
 )
@@ -466,41 +457,39 @@ def act_upload_script(mt: MikroTik, device: dict[str, Any], params: dict[str, An
 
 @register(
     name="remove_script",
-    label="Удалить скрипт или расписание",
-    description="Снять с точек скрипт или расписание с указанным именем",
+    label="Remove a script or scheduler",
+    description="Remove a script or scheduler with this name from the sites",
     icon="trash-2",
     dangerous=True,
     params=[
-        ActionParam("script_name", "Имя на устройстве", "text", required=True),
+        ActionParam("script_name", "Name on the device", "text", required=True),
         ActionParam(
             "kind",
-            "Что удалять",
+            "What to remove",
             "select",
             default="script",
             options=[
-                ("script", "скрипт"),
-                ("scheduler", "расписание"),
-                ("both", "и скрипт, и расписание с этим именем"),
+                ("script", "script"),
+                ("scheduler", "scheduler"),
+                ("both", "both the script and the scheduler with this name"),
             ],
-            help="Расписание обычно называется иначе, чем скрипт, который "
-                 "оно вызывает. Удалив только скрипт, вы оставите расписание "
-                 "звать пустоту, и наоборот.",
+            help="A scheduler is usually named differently from the script it calls. Remove only the script and the scheduler will keep calling nothing, and vice versa.",
         ),
     ],
 )
 def act_remove_script(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Удалить с точки скрипт или расписание по имени.
+    Remove a named script or scheduler from a site.
 
-    Паспорт устройства правится сразу, не дожидаясь следующего обхода:
-    иначе в разделе «Скрипты» удалённое висело бы до утра, а человек
-    решал бы, что удаление не сработало, и жал кнопку второй раз.
+    Update the device inventory immediately instead of waiting for the next
+    poll. Otherwise, the removed item would remain in the Scripts section and
+    an operator might repeat the action.
     """
     from .database import execute_changes
 
     name = str(params.get("script_name") or "").strip()
     if not name:
-        raise ValueError("Не указано имя")
+        raise ValueError("A name is required")
 
     kinds = ["script", "scheduler"] if params.get("kind") == "both" else \
         [str(params.get("kind") or "script")]
@@ -509,7 +498,7 @@ def act_remove_script(mt: MikroTik, device: dict[str, Any], params: dict[str, An
     for kind in kinds:
         count = mt.remove_named(name, kind)
         if count:
-            word = "расписание" if kind == "scheduler" else "скрипт"
+            word = "scheduler" if kind == "scheduler" else "script"
             removed.append(f"{word}: {count}" if count > 1 else word)
             execute_changes(
                 "DELETE FROM device_scripts WHERE device_id = ? AND name = ? AND kind = ?",
@@ -517,53 +506,50 @@ def act_remove_script(mt: MikroTik, device: dict[str, Any], params: dict[str, An
             )
 
     if not removed:
-        return f"«{name}»: на этой точке не было, удалять нечего"
-    return f"Удалено «{name}» ({', '.join(removed)})"
+        return f"“{name}”: nothing to remove on this site"
+    return f"Removed “{name}” ({', '.join(removed)})"
 
 
 @register(
     name="detect_operator",
-    label="Определить оператора",
-    description="Спросить у точки, чей канал: модем, публичный адрес, реестр",
+    label="Detect the operator",
+    description="Ask the site whose link it is: modem, public address, registry",
     icon="radio",
 )
 def act_detect_operator(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Определить оператора прямо сейчас, не дожидаясь суточной проверки.
+    Identify the mobile operator now instead of waiting for the daily check.
 
-    Отдельное действие нужно ровно потому, что колонка «Оператор» может
-    оказаться пустой по трём разным причинам: нет модема, адрес за NAT,
-    выключен поиск в реестре. Пустая клетка об этом молчит, а результат
-    задачи говорит прямо.
+    The Operator column can be empty for different reasons: there is no modem,
+    the address is behind NAT, or registry lookup is disabled. A blank cell
+    does not explain why; the job result can.
     """
     from . import operator
 
     name, note = operator.collect(mt, device)
     if name:
         return f"{name}{' · ' + note if note else ''}"
-    return f"Оператор не определён: {note}"
+    return f"Operator not identified: {note}"
 
 
 @register(
     name="command",
-    label="Команда по API",
-    description="Вызов API по имени и параметрам: точный ответ таблицей",
+    label="API call",
+    description="Call the API by name and parameters: an exact answer as a table",
     icon="chevrons-right",
     dangerous=True,
     params=[
         ActionParam(
             "command",
-            "Команда",
+            "Command",
             "text",
             required=True,
             placeholder="/ip/address/print",
-            help="Синтаксис API, а не консоли: путь через слэши, параметры "
-                 "отдельно. Консольную команду выполняет действие "
-                 "«Команда как в терминале (SSH)».",
+            help="API syntax, not console syntax: path with slashes, parameters separately. For a console command use the \"Command as in the terminal (SSH)\" action.",
         ),
         ActionParam(
             "arguments",
-            "Аргументы (по одному в строке, вида ключ=значение)",
+            "Arguments (one per line, in the form key=value)",
             "textarea",
             placeholder="interface=ether1\ndisabled=yes",
         ),
@@ -580,85 +566,79 @@ def act_command(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
 
 @register(
     name="speedtest",
-    label="Тест скорости до другой точки",
-    description="Померить полосу между этой точкой и выбранной, средствами самих роутеров",
+    label="Speed test to another site",
+    description="Measure the bandwidth between this site and the selected one, using the routers themselves",
     icon="gauge",
     dangerous=True,
     serial=True,
     params=[
         ActionParam(
             "target_id",
-            "Куда мерить",
+            "Measure to",
             "device",
             required=True,
-            help="Вторая сторона теста. Панель сама включит на ней сервер btest "
-                 "и выключит его после измерения.",
+            help="The other end of the test. The panel enables the btest server on it and switches it back off afterwards.",
         ),
         ActionParam(
             "direction",
-            "Направление",
+            "Direction",
             "select",
             default="receive",
             options=[
-                ("receive", "Приём: цель шлёт, точка принимает"),
-                ("transmit", "Передача: точка шлёт, цель принимает"),
-                ("both", "В обе стороны одновременно"),
+                ("receive", "Receive: the target sends, the site receives"),
+                ("transmit", "Transmit: the site sends, the target receives"),
+                ("both", "Both directions at once"),
             ],
         ),
         ActionParam(
             "duration",
-            "Длительность",
+            "Duration",
             "select",
             default="10",
-            options=[("5", "5 секунд"), ("10", "10 секунд"),
-                     ("20", "20 секунд"), ("30", "30 секунд")],
+            options=[("5", "5 seconds"), ("10", "10 seconds"),
+                     ("20", "20 seconds"), ("30", "30 seconds")],
         ),
         ActionParam(
             "limit",
-            "Ограничение, Мбит/с",
+            "Limit, Mbit/s",
             "text",
             default="",
-            placeholder="пусто, без ограничения",
-            help="Тест занимает канал целиком. На рабочей площадке это заметят "
-                 "все, кто в этот момент работает: поставьте ограничение или "
-                 "меряйте после закрытия.",
+            placeholder="empty, no limit",
+            help="The test takes the whole channel. On a working site everyone who is online will notice: set a limit, or measure after closing time.",
         ),
         ActionParam(
             "protocol",
-            "Протокол",
+            "Protocol",
             "select",
             default="tcp",
             options=[("tcp", "TCP"), ("udp", "UDP")],
-            help="UDP показывает предельную полосу, TCP ближе к тому, что "
-                 "увидит человек за кассой.",
+            help="UDP shows the peak bandwidth, TCP is closer to what the person at the till will see.",
         ),
     ],
 )
 def act_speedtest(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Полоса между двумя точками парка, измеренная самими точками.
+    Measure bandwidth between two fleet sites using the routers themselves.
 
-    Панель здесь делает то, чего человек руками делает долго: у неё есть
-    доступ к обеим сторонам сразу. Она включает на цели сервер btest,
-    подставляет её же логин и пароль, гоняет тест с исходной точки и
-    возвращает цель в прежнее состояние, включая случай, когда тест
-    провалился.
+    The panel can reach both endpoints at once. It enables the btest server on
+    the target, uses that device's credentials, runs the test from the source
+    site, and restores the target's previous state even if the test fails.
 
-    Тест занимает канал. Поэтому действие помечено опасным, длительность
-    по умолчанию десять секунд, а ограничение полосы вынесено в форму.
+    The test consumes bandwidth, so this action is marked as dangerous. The
+    default duration is ten seconds and the bandwidth limit is configurable.
     """
     from .crypto import decrypt
     from .database import query_one
 
     target_id = _as_int(params.get("target_id"), 0)
     if not target_id:
-        raise DeviceError("Не выбрана вторая точка")
+        raise DeviceError("No second site was selected")
     if target_id == int(device["id"]):
-        raise DeviceError("Точка не может мерить скорость сама до себя")
+        raise DeviceError("A site cannot run a speed test against itself")
 
     target = query_one("SELECT * FROM devices WHERE id = ?", (target_id,))
     if target is None:
-        raise DeviceError("Вторая точка не найдена: возможно, её удалили")
+        raise DeviceError("Second site not found: it may have been deleted")
     target = dict(target)
 
     duration = _as_int(params.get("duration"), 10)
@@ -666,9 +646,8 @@ def act_speedtest(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) 
     direction = str(params.get("direction") or "receive")
     protocol = str(params.get("protocol") or "tcp")
 
-    # Готовим цель: сервер btest может быть выключен, и тогда тест
-    # оборвётся на подключении. Прежнее состояние запоминаем, чтобы
-    # вернуть его при любом исходе
+    # Prepare the target. Its btest server may be disabled, which would make
+    # the connection fail. Remember its previous state so it can be restored.
     password = decrypt(target["password_enc"])
     was_enabled: bool | None = None
     try:
@@ -678,7 +657,7 @@ def act_speedtest(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) 
             if not was_enabled:
                 remote.set_bandwidth_server(True, authenticate=True)
     except DeviceError as exc:
-        raise DeviceError(f"Цель {target['name']} недоступна: {exc}") from exc
+        raise DeviceError(f"Target site {target['name']} is unreachable: {exc}") from exc
 
     try:
         result = mt.bandwidth_test(
@@ -691,9 +670,9 @@ def act_speedtest(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) 
             limit_mbps=limit,
         )
     finally:
-        # Выключаем ровно то, что сами включили. Отдельным соединением:
-        # исходная точка могла и не достучаться, а дверь на цели закрыть
-        # надо в любом случае
+        # Disable only what this action enabled, using a separate connection.
+        # The source site may have failed to connect, but the target server
+        # must still be shut down.
         if was_enabled is False:
             try:
                 with MikroTik(target, password, timeout=settings.api_timeout) as remote:
@@ -702,73 +681,71 @@ def act_speedtest(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) 
                 pass
 
     if not result.get("rx") and not result.get("tx"):
-        status = result.get("status") or "нет данных"
-        raise DeviceError(f"Тест не дал результата: {status}")
+        status = result.get("status") or "no data"
+        raise DeviceError(f"The speed test produced no result: {status}")
 
-    # В строку попадает только то, что мерили. RouterOS не сообщает
-    # встречное направление, если его не запрашивали, и «передача -»
-    # при направлении «приём» читается как поломка теста, хотя тест
-    # отработал ровно так, как просили.
+    # Include only the directions that were measured. RouterOS omits the
+    # unrequested direction; showing a dash could make a successful test look
+    # broken.
     #
-    # Единицы одни на все строки: столбик, где рядом стоят «104 бит/с»
-    # и «61,7 Мбит/с», заставляет пересчитывать в уме на каждой строке.
+    # Use the same units on every line to avoid mental conversion between
+    # values such as 104 bit/s and 61.7 Mbit/s.
     measured: list[str] = []
     if direction in ("receive", "both"):
-        measured.append(f"приём {_mbit(result.get('rx'))}")
+        measured.append(f"rx {_mbit(result.get('rx'))}")
     if direction in ("transmit", "both"):
-        measured.append(f"передача {_mbit(result.get('tx'))}")
+        measured.append(f"tx {_mbit(result.get('tx'))}")
 
-    line = (f"До {target['name']} ({target['host']}): "
-            f"{', '.join(measured)} Мбит/с, "
-            f"за {result.get('duration') or duration}")
+    line = (f"To {target['name']} ({target['host']}): "
+            f"{', '.join(measured)} Mbit/s, "
+            f"in {result.get('duration') or duration}")
     if result.get("lost"):
-        line += f", потеряно пакетов {result['lost']}"
+        line += f", lost packets {result['lost']}"
     return line
 
 
 @register(
     name="cli",
-    label="Команда как в терминале (SSH)",
-    description="Выполнить команду в консольном синтаксисе RouterOS, как в Winbox",
+    label="Command as in the terminal (SSH)",
+    description="Run a command in RouterOS console syntax, exactly as in Winbox",
     icon="terminal",
     dangerous=True,
     params=[
         ActionParam(
             "script",
-            "Команды",
+            "Commands",
             "textarea",
             required=True,
             placeholder="/ip service\nset api address=192.168.0.0/16,10.0.0.0/8",
-            help="Пишите как в терминале. Переносы длинных строк обратным слэшем "
-                 "склеиваются сами, путь меню запоминается для следующих строк.",
+            help="Write it as in the terminal. Long lines wrapped with a backslash are joined back automatically, and the menu path is remembered for the lines that follow.",
         ),
         ActionParam(
             "stop_on_error",
-            "Останавливаться на первой ошибке",
+            "Stop at the first error",
             "checkbox",
             default="1",
-            help="Выключайте, только если команды независимы друг от друга.",
+            help="Turn this off only if the commands do not depend on each other.",
         ),
     ],
 )
 def act_cli(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Команда в консольном синтаксисе, через SSH.
+    Run a command using RouterOS console syntax over SSH.
 
-    Единственное действие, которое не пользуется открытой сессией API:
-    консольный синтаксис разбирает сам RouterOS, и другого способа
-    выполнить его нет. Соединение SSH разовое, на время задачи.
+    This is the only action that does not use the open API session. RouterOS
+    itself parses console syntax, so SSH is the only way to run these commands.
+    The SSH connection is opened for the duration of the job.
 
-    Требует у пользователя RouterOS политику `ssh`. Панели для всего
-    остального хватает `api`, и это стоит помнить: действие честно
-    скажет об этом в результате, а не притворится недоступным.
+    The RouterOS user needs the `ssh` policy. The panel otherwise needs only
+    `api`; report this requirement explicitly rather than implying the device
+    is unreachable.
     """
     from . import cli as console
     from .terminal import TerminalError, connect
 
     commands = console.parse(params.get("script", ""))
     if not commands:
-        raise DeviceError("Нечего выполнять: в поле только пустые строки")
+        raise DeviceError("Nothing to run: the field has only blank lines")
 
     try:
         client = connect(device)
@@ -783,68 +760,59 @@ def act_cli(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str
     finally:
         try:
             client.close()
-        except Exception:  # noqa: BLE001 — закрытие не должно ронять задачу
+        except Exception:  # noqa: BLE001 - closing SSH must not fail the job
             pass
 
     if failed:
-        # Ошибку поднимаем наверх вместе с выводом: без вывода человек
-        # не поймёт, какая из строк не прошла и почему
+        # Include command output so the operator can see which line failed and why.
         raise DeviceError(output)
     return output
 
 
 @register(
     name="safe_change",
-    label="Изменение со страховкой",
-    description="Применить команды и откатиться самому, если не подтвердить",
+    label="Change with a safety net",
+    description="Apply the commands and roll back by itself unless confirmed",
     icon="shield-check",
     dangerous=True,
     params=[
         ActionParam(
             "script",
-            "Команды",
+            "Commands",
             "textarea",
             required=True,
             placeholder="/ip firewall filter\nadd chain=input action=drop",
-            help="Тот же консольный синтаксис, что и в обычной команде по SSH. "
-                 "Страховка взводится на каждой выбранной точке отдельно, "
-                 "и подтверждать надо тоже каждую: на дашборде есть кнопка "
-                 "«Подтвердить все». Если просто смотрите, как это работает, "
-                 "берите одну точку, которую не жалко перезагрузить.",
+            help="The same console syntax as in the plain SSH command. The rollback is armed on every selected site separately, and every one of them needs confirming: there is a \"Confirm all\" button on the dashboard. If you are just trying it out, pick one site you do not mind rebooting.",
         ),
         ActionParam(
             "minutes",
-            "Через сколько откатиться",
+            "Roll back after",
             "select",
             default="10",
-            options=[("5", "5 минут"), ("10", "10 минут"), ("20", "20 минут"),
-                     ("40", "40 минут"), ("60", "час")],
-            help="Столько у вас есть, чтобы проверить точку и подтвердить.",
+            options=[("5", "5 minutes"), ("10", "10 minutes"), ("20", "20 minutes"),
+                     ("40", "40 minutes"), ("60", "an hour")],
+            help="That is how long you have to check the site and confirm.",
         ),
         ActionParam(
             "confirm",
-            "Кто подтверждает",
+            "Who confirms",
             "select",
             default="panel",
             options=[
-                ("panel", "Панель, если сможет подключиться заново"),
-                ("me", "Я сам, панель дождётся"),
+                ("panel", "The panel, if it can connect again"),
+                ("me", "I will, the panel waits"),
             ],
-            help="Панель проверяет только одно: не закрыли ли вы себе доступ. "
-                 "Сеть за роутером она не видит, поэтому для правил forward, "
-                 "NAT, DHCP и портов моста берите второй вариант и посмотрите "
-                 "сами. Но помните: если забыть, точка перезагрузится.",
+            help="The panel checks one thing only: whether you locked yourself out. It cannot see the network behind the router, so for forward rules, NAT, DHCP and bridge ports pick the second option and look yourself. Just remember: forget, and the site reboots.",
         ),
     ],
 )
 def act_safe_change(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Изменение, которое устройство отменит само, если его не подтвердить.
+    Apply a change that the device will roll back unless it is confirmed.
 
-    Порядок именно такой и другим быть не может: сначала снимок и
-    отложенный откат, только потом изменение. Наоборот означало бы, что
-    в промежутке между применением и взведением страховки её нет ровно
-    тогда, когда она нужна.
+    Preserve this order: create a snapshot and schedule the rollback before
+    applying the change. Reversing it would leave the device unprotected
+    between the change and arming the safeguard.
     """
     from . import cli as console
     from . import rollback
@@ -852,7 +820,7 @@ def act_safe_change(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
 
     commands = console.parse(params.get("script", ""))
     if not commands:
-        raise DeviceError("Нечего выполнять: в поле только пустые строки")
+        raise DeviceError("Nothing to run: the field has only blank lines")
 
     minutes = int(params.get("minutes") or rollback.DEFAULT_MINUTES)
     username = str(params.get("_username") or "")
@@ -863,11 +831,11 @@ def act_safe_change(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
     except rollback.RollbackError as exc:
         raise DeviceError(str(exc)) from exc
 
-    # Команды идут по SSH: консольный синтаксис разбирает сам RouterOS
+    # Run commands over SSH because RouterOS parses the console syntax.
     try:
         client = connect(device)
     except TerminalError as exc:
-        rollback.confirm(mt, int(device["id"]), username, "изменение не применялось")
+        rollback.confirm(mt, int(device["id"]), username, "the change was not applied")
         raise DeviceError(str(exc)) from exc
 
     try:
@@ -881,46 +849,44 @@ def act_safe_change(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
     deadline = _local_time(armed.get("expires_at"))
 
     if failed:
-        # Команда не прошла. Это не повод оставлять взведённый откат
-        # на устройстве, до которого мы достучались: ошибка в синтаксисе
-        # превратилась бы в перезагрузку точки через десять минут, а
-        # чинить синтаксис человек будет всё равно руками.
+        # A failed command is not a reason to leave a rollback armed when the
+        # device is still reachable. A syntax error would otherwise reboot the
+        # site later, and the operator would still need to fix the command.
         #
-        # Критерий тот же, что и при успехе, и это не совпадение: режим
-        # подтверждения отвечает на вопрос «кто судит», а не «что судим».
+        # Use the same confirmation policy as on success: it determines who
+        # confirms the change, not whether the command succeeded.
         if _panel_confirms(params) and _still_answers(device):
             rollback.confirm(mt, int(device["id"]), username,
-                             "команда не прошла, доступ остался")
+                             "the command failed, access survived")
             raise DeviceError(
-                "%s\n\nСтраховка снята: доступ к устройству остался, "
-                "перезагружать его из-за неудачной команды незачем." % output)
+                "%s\n\nSafety net disarmed: access to the device is still "
+                "available. A failed command does not justify rebooting it." % output)
         raise DeviceError(
-            "%s\n\nСтраховка оставлена взведённой, откат в %s."
+            "%s\n\nSafety net remains armed. The device will roll back at %s."
             % (output, deadline))
 
     if _panel_confirms(params):
         if _still_answers(device):
-            rollback.confirm(mt, int(device["id"]), username, "устройство ответило")
-            # Честно говорим, что именно проверено: панель смогла войти
-            # заново, и только это. Сеть за роутером она не видела
-            return (f"{output}\n\nПодключение заново удалось, страховка снята. "
-                    "Проверено только то, что доступ к роутеру остался.")
-        return (f"{output}\n\nПодключиться заново не удалось. "
-                f"Страховка оставлена, откат в {deadline}.")
+            rollback.confirm(mt, int(device["id"]), username, "the device answered")
+            # State exactly what was verified: the panel could reconnect.
+            # It did not test the network behind the router.
+            return (f"{output}\n\nReconnection succeeded, so the safety net is "
+                    "disarmed. This only confirms that router access remains available.")
+        return (f"{output}\n\nCould not reconnect. The safety net remains armed; "
+                f"rollback is scheduled for {deadline}.")
 
-    return (f"{output}\n\nСтраховка взведена: подтвердите изменение до {deadline}, "
-            "иначе устройство откатится само и перезагрузится.")
+    return (f"{output}\n\nSafety net armed: confirm the change by {deadline}, "
+            "or the device will roll back and reboot.")
 
 
 def _local_time(value: Any) -> str:
     """
-    Время из базы (UTC) в местное, для текста, который прочитает человек.
+    Convert a database timestamp from UTC to local time for display.
 
-    Результат действия сохраняется строкой и потом показывается как есть,
-    мимо шаблонных фильтров. Пока здесь стоял UTC, событие в 18:49 честно
-    сообщало «подтвердите до 11:54», то есть на семь часов раньше, чем
-    произошло. Срок страховки читают в спешке, и такой текст означает
-    ровно одно: человек решит, что уже поздно, и не подтвердит.
+    Action results are stored and displayed as-is, without template filters.
+    Showing UTC as local time can make a deadline appear hours earlier than it
+    really is. Operators read rollback deadlines under pressure, so incorrect
+    times could cause them to skip a valid confirmation.
     """
     text = str(value or "").strip()
     if not text:
@@ -934,49 +900,46 @@ def _local_time(value: Any) -> str:
 
 def _panel_confirms(params: dict[str, Any]) -> bool:
     """
-    Подтверждает ли панель сама.
+    Return whether the panel confirms the change automatically.
 
-    По умолчанию да, и это важнее, чем кажется. Цена забывчивости в двух
-    режимах разная: если ждать человека, забытая страховка перезагружает
-    точку, то есть делает хуже, чем если бы страховкой не пользовались
-    вовсе. Если подтверждает панель, забывчивость кончается тем же, чем
-    обычная команда по SSH: изменение осталось, никто не перезагрузился.
-    Умолчанием должен быть тот режим, у которого промах дешевле.
+    This is the default. The cost of forgetting differs between modes: waiting
+    for a person can reboot the site, while automatic confirmation leaves the
+    change in place, like a normal SSH command. Default to the mode with the
+    lower cost of a missed confirmation.
 
-    Старое имя параметра понимаем тоже: задачи, созданные до этой правки,
-    могут повторяться из истории.
+    Continue to accept the old parameter name because historical jobs may be
+    rerun.
     """
     if "confirm" in params:
         return str(params.get("confirm") or "panel") != "me"
     if "auto_confirm" in params:
-        return str(params.get("auto_confirm") or "") in ("1", "true", "yes", "on", "да")
-    # Параметра нет вовсе: вызов из кода или задача, созданная до правки.
-    # Умолчание то же самое, что в форме, иначе оно перестанет быть
-    # умолчанием ровно там, где никто не смотрит
+        # Retain the Russian affirmative token for previously saved job parameters.
+        return str(params.get("auto_confirm") or "").strip().lower() in (
+            "1", "true", "yes", "on", "да",
+        )
+    # No parameter means this is a code call or an older saved job. Preserve
+    # the form's default in either case.
     return True
 
 
-#: Пауза перед проверкой связи после изменения. Отдельной константой,
-#: чтобы тесты не ждали её по-настоящему: проверяется логика, а не sleep.
+#: Delay before checking connectivity after a change. Kept as a constant so
+#: tests can exercise the logic without waiting for the real sleep.
 CONFIRM_PAUSE = 5.0
 
 
 def _still_answers(device: dict[str, Any], attempts: int = 2,
                    pause: float | None = None) -> bool:
     """
-    Сможем ли мы подключиться к устройству заново после изменения.
+    Check whether a new connection to the device succeeds after a change.
 
-    Именно заново, новым соединением, а не проверкой уже открытого. Это
-    принципиально: RouterOS применяет и правила input, и ограничения
-    `/ip service` по адресам к **новым** подключениям, а установленное
-    живёт дальше. Проверка старой сессией отвечала бы «всё хорошо» ровно
-    в том случае, ради которого страховка и заводилась: человек закрыл
-    себе доступ, соединение ещё держится, панель радостно снимает откат.
+    Open a fresh connection rather than checking the existing one. RouterOS
+    applies input rules and `/ip service` address restrictions to new
+    connections, while established sessions continue to work. Reusing the old
+    session could report success precisely when the safeguard is needed.
 
-    Пауза перед проверкой нужна потому, что часть изменений применяется
-    не мгновенно: интерфейс успевает моргнуть, туннель пересобраться.
-    Две попытки по пять секунд, дальше ждать смысла нет, страховка всё
-    равно сработает сама.
+    Some changes take effect asynchronously, so wait briefly for interfaces or
+    tunnels to settle. Two attempts are enough; after that the safeguard will
+    trigger on its own.
     """
     from .crypto import decrypt
 
@@ -987,24 +950,24 @@ def _still_answers(device: dict[str, Any], attempts: int = 2,
             with MikroTik(device, decrypt(device["password_enc"]), timeout=8) as fresh:
                 if fresh.cmd("/system/identity/print"):
                     return True
-        except Exception:  # noqa: BLE001 — любая ошибка это «не отвечает»
+        except Exception:  # noqa: BLE001 - any connection error means no response
             continue
     return False
 
 
 @register(
     name="set_identity",
-    label="Задать identity",
-    description="Установить системное имя устройства (поддерживается шаблон {name})",
+    label="Set identity",
+    description="Set the device system name (the {name} placeholder is supported)",
     icon="tag",
     params=[
         ActionParam(
             "identity",
-            "Новое имя",
+            "New name",
             "text",
             required=True,
             default="{name}",
-            help="Подстановки: {name} это имя из Tikpilot, {host} адрес, {group} группа.",
+            help="Placeholders: {name} is the name from Tikpilot², {host} the address, {group} the group.",
         )
     ],
 )
@@ -1016,52 +979,48 @@ def act_set_identity(mt: MikroTik, device: dict[str, Any], params: dict[str, Any
         .replace("{group}", device.get("group_name") or "")
     ).strip()
     mt.cmd("/system/identity/set", **{"name": value})
-    return f"Identity установлен: {value}"
+    return f"Identity set: {value}"
 
 
 @register(
     name="logging_to_panel",
-    label="Слать журнал в панель",
-    description="Настроить на устройстве отправку syslog на адрес панели",
+    label="Send the log to the panel",
+    description="Set the device up to send syslog to the panel address",
     icon="scroll-text",
     params=[
         ActionParam(
-            "address", "Адрес панели", "text", required=True,
-            help="Адрес, по которому роутер видит панель. Обычно её адрес в туннеле.",
+            "address", "Panel address", "text", required=True,
+            help="The address at which the router sees the panel. Usually its address inside the tunnel.",
         ),
-        ActionParam("port", "Порт", "text", default="5514"),
+        ActionParam("port", "Port", "text", default="5514"),
         ActionParam(
-            "protocol", "Протокол", "select", default="udp",
+            "protocol", "Protocol", "select", default="udp",
             options=[("udp", "UDP"), ("tcp", "TCP")],
-            help="UDP ничего не ждёт и на плохом канале теряет часть строк, "
-                 "TCP не теряет, но держит соединение.",
+            help="UDP waits for nothing and loses some lines on a bad link, TCP loses nothing but holds a connection.",
         ),
         ActionParam(
-            "log_format", "Формат", "select", default="cef",
+            "log_format", "Format", "select", default="cef",
             options=[("cef", "CEF"), ("bsd-syslog", "BSD syslog")],
-            help="CEF проверен на живом парке и работает надёжнее. "
-                 "BSD оставлен на случай, если понадобится обычный вид строки.",
+            help="CEF is proven on a live fleet and works more reliably. BSD is kept in case the plain line format is needed.",
         ),
         ActionParam(
-            "topics", "Темы", "text", default="info,error,warning,critical",
-            help="Что отправлять. Через запятую, как в /system logging. "
-                 "«debug» лучше не включать: на плохом канале это поток впустую.",
+            "topics", "Topics", "text", default="info,error,warning,critical",
+            help="What to send. Comma separated, as in /system logging. Leave “debug” out: on a bad link it is a stream for nothing.",
         ),
     ],
 )
 def act_logging_to_panel(mt: MikroTik, device: dict[str, Any],
                          params: dict[str, Any]) -> str:
     """
-    Прописать отправку журнала в панель.
+    Configure the device to send its log to the panel.
 
-    Правило и получатель называются одинаково и узнаваемо, поэтому повторный
-    запуск не плодит дубли, а переписывает своё. Чужие настройки логирования
-    не трогаются вообще: на точке может стоять отправка ещё куда-то, и снести
-    её молча было бы свинством.
+    Give the rule and receiver the same recognizable name so repeated runs
+    update the existing configuration instead of creating duplicates. Leave
+    unrelated logging settings untouched; the device may send logs elsewhere.
     """
     address = str(params.get("address") or "").strip()
     if not address:
-        raise DeviceError("Не указан адрес панели")
+        raise DeviceError("The panel address is not set")
 
     port = str(params.get("port") or "5514").strip()
     protocol = "tcp" if str(params.get("protocol")).lower() == "tcp" else "udp"
@@ -1070,7 +1029,7 @@ def act_logging_to_panel(mt: MikroTik, device: dict[str, Any],
         topics = ["info"]
 
     name = "tikpilot"
-    # Обязательные поля: их понимают и шестая версия, и седьмая
+    # These required fields are supported by both RouterOS 6 and 7.
     fields = {
         "name": name,
         "target": "remote",
@@ -1079,35 +1038,28 @@ def act_logging_to_panel(mt: MikroTik, device: dict[str, Any],
         "remote-protocol": protocol,
     }
 
-    # Фильтруем в Python, а не запросом: набор поддерживаемых фильтров
-    # у RouterOS 6 и 7 различается, а список получателей журнала короткий
+    # Filter in Python because supported filters differ between RouterOS 6 and
+    # 7. The list of logging destinations is short.
     actions = mt.cmd("/system/logging/action/print")
     existing = [a for a in actions if str(a.get("name") or "") == name]
     if existing:
         action_id = str(existing[0].get(".id") or "")
         mt.cmd("/system/logging/action/set", **{".id": action_id},
                **{k: v for k, v in fields.items() if k != "name"})
-        what = "обновлён"
+        what = "updated"
     else:
         mt.cmd("/system/logging/action/add", **fields)
         created = [a for a in mt.cmd("/system/logging/action/print")
                    if str(a.get("name") or "") == name]
         action_id = str(created[0].get(".id") or "") if created else ""
-        what = "создан"
+        what = "created"
 
-    # Формат сообщений задаётся по-разному в разных версиях: в седьмой это
-    # remote-log-format, в шестой отдельный флаг bsd-syslog. Спрашивать
-    # версию не нужно: пробуем и молча пропускаем то, чего эта версия
-    # не знает. Нужен BSD-формат, а не CEF: панель разбирает именно его,
-    # и человеку в нём видно то же, что и в журнале самого роутера.
-    # Адрес отправителя закрепляем за тем, по которому панель знает точку.
-    # Иначе роутер возьмёт адрес того интерфейса, через который лежит
-    # маршрут до панели (в туннеле это его туннельный адрес), панель
-    # не узнает отправителя и молча отбросит строки.
-    # Формат сообщений. По умолчанию CEF: именно он проверен на живом парке,
-    # а с форматом по умолчанию строки до панели не доходили. Почему так,
-    # до конца не выяснено, поэтому здесь стоит то, что работает, а не то,
-    # что должно работать по документации.
+    # Message format settings differ by version: RouterOS 7 uses
+    # remote-log-format, while RouterOS 6 has a separate bsd-syslog flag. Try
+    # both and skip unsupported settings. Pin the source address to the one the
+    # panel uses for this device; otherwise a tunnel address may be unknown to
+    # the panel and its log lines will be discarded. CEF is the tested default
+    # because the documented default did not deliver lines on the live fleet.
     log_format = str(params.get("log_format") or "cef").strip().lower()
     if log_format not in ("cef", "bsd-syslog"):
         log_format = "cef"
@@ -1115,7 +1067,7 @@ def act_logging_to_panel(mt: MikroTik, device: dict[str, Any],
     extras = [("src-address", str(device.get("host") or "").strip()),
               ("remote-log-format", log_format)]
     if log_format == "bsd-syslog":
-        # В шестой версии того же добивались отдельным флагом
+        # RouterOS 6 uses a separate flag for the same setting.
         extras.append(("bsd-syslog", "yes"))
     extras.append(("syslog-facility", "daemon"))
 
@@ -1126,16 +1078,16 @@ def act_logging_to_panel(mt: MikroTik, device: dict[str, Any],
             if not value:
                 continue
             if key == "bsd-syslog" and "remote-log-format" in applied:
-                continue        # седьмая версия, второй флаг здесь лишний
+                continue        # RouterOS 7 does not need the second flag.
             try:
                 mt.cmd("/system/logging/action/set", **{".id": action_id, key: value})
                 applied.append(key)
             except DeviceError:
-                # Этой версии такой параметр незнаком. Молчать об этом нельзя:
-                # именно так «настроено, а журнал пустой» и получается
+                # Do not hide unsupported settings; that could leave logging
+                # configured but produce no log lines.
                 skipped.append(key)
 
-    # Правила: по одному на тему, чтобы можно было выключить лишнее руками
+    # Create one rule per topic so operators can disable individual topics.
     rules = [r for r in mt.cmd("/system/logging/print")
              if str(r.get("action") or "") == name]
     have = {str(r.get("topics") or "") for r in rules}
@@ -1146,50 +1098,48 @@ def act_logging_to_panel(mt: MikroTik, device: dict[str, Any],
         mt.cmd("/system/logging/add", action=name, topics=topic)
         added += 1
 
-    result = (f"Получатель {what}: {address}:{port}/{protocol}, формат {log_format}, "
-              f"правил добавлено: {added}, всего тем: {len(have) + added}")
+    result = (f"Syslog receiver {what}: {address}:{port}/{protocol}; "
+              f"format {log_format}; rules added: {added}; "
+              f"topics total: {len(have) + added}")
     if skipped:
-        result += ". Не приняты этой версией RouterOS: " + ", ".join(skipped)
+        result += ". Unsupported options on this RouterOS version: " + ", ".join(skipped)
     return result
 
 
-#: Встроенные получатели журнала RouterOS. Их удаление ломает журнал
-#: на самом устройстве, поэтому имя проверяется, даже если его ввёл человек.
+#: Built-in RouterOS logging destinations. Removing one breaks device logging,
+#: so validate the name even when it came from user input.
 BUILTIN_LOG_ACTIONS = {"memory", "disk", "echo", "remote"}
 
 
 @register(
     name="logging_off",
-    label="Перестать слать журнал",
-    description="Убрать с устройства получателя и правила, созданные панелью",
+    label="Stop sending the log",
+    description="Remove the receiver and the rules created by the panel from the device",
     icon="scroll",
     params=[
         ActionParam(
-            "name", "Имя получателя", "text", default="tikpilot",
-            help="Панель создаёт получателя с именем tikpilot. Другие "
-                 "настройки логирования не трогаются: на точке может стоять "
-                 "отправка ещё куда-то.",
+            "name", "Receiver name", "text", default="tikpilot",
+            help="The panel creates a receiver named tikpilot. Other logging settings are left alone: the site may be sending its log somewhere else as well.",
         ),
     ],
 )
 def act_logging_off(mt: MikroTik, device: dict[str, Any],
                     params: dict[str, Any]) -> str:
     """
-    Отменить отправку журнала в панель.
+    Stop sending the device log to the panel.
 
-    Убирается только своё, по имени получателя. Чужие правила остаются
-    как были: у человека может быть свой сборщик, и снести его заодно
-    было бы предательством доверия.
+    Remove only the panel's receiver and rules. Leave other destinations
+    untouched because the operator may have configured another log collector.
     """
     name = str(params.get("name") or "tikpilot").strip()
     if not name:
-        raise DeviceError("Не указано имя получателя")
+        raise DeviceError("The receiver name is not set")
     if name in BUILTIN_LOG_ACTIONS:
         raise DeviceError(
-            f"«{name}» это встроенный получатель RouterOS, удалять его нельзя")
+            f"“{name}” is a built-in RouterOS destination and cannot be removed")
 
-    # Сначала правила, потом получатель: пока на него ссылаются,
-    # RouterOS удалить его не даст
+    # Remove rules first because RouterOS will not delete a destination that
+    # still has rules referencing it.
     rules = [r for r in mt.cmd("/system/logging/print")
              if str(r.get("action") or "") == name]
     for rule in rules:
@@ -1201,49 +1151,49 @@ def act_logging_off(mt: MikroTik, device: dict[str, Any],
         mt.cmd("/system/logging/action/remove", **{".id": action[".id"]})
 
     if not rules and not actions:
-        return f"Отправки с именем «{name}» на устройстве не было"
-    return f"Убрано: правил {len(rules)}, получателей {len(actions)}"
+        return f"No logging destination named “{name}” existed on the device"
+    return f"Logging rules removed: {len(rules)}; receivers: {len(actions)}"
 
 
 @register(
     name="backup",
-    label="Снять бэкап",
-    description="Создать binary-бэкап и текстовый export, скачать их на сервер по FTP",
+    label="Take backup",
+    description="Create a binary backup and a text export, then download both to the server over FTP",
     icon="hard-drive-download",
     params=[
-        ActionParam("do_binary", "Бинарный бэкап (.backup)", "checkbox", default="1"),
-        ActionParam("do_export", "Текстовый экспорт (.rsc)", "checkbox", default="1"),
+        ActionParam("do_binary", "Binary backup (.backup)", "checkbox", default="1"),
+        ActionParam("do_export", "Text export (.rsc)", "checkbox", default="1"),
         ActionParam(
             "show_sensitive",
-            "Включать пароли в export (show-sensitive)",
+            "Include passwords in the export (show-sensitive)",
             "checkbox",
         ),
         ActionParam(
             "backup_password",
-            "Пароль бэкапа",
+            "Backup password",
             "password",
-            placeholder="пусто: без шифрования (dont-encrypt)",
+            placeholder="empty: no encryption (dont-encrypt)",
         ),
-        ActionParam("cleanup", "Удалить файлы с устройства после скачивания", "checkbox", default="1"),
+        ActionParam("cleanup", "Delete the files from the device after downloading", "checkbox", default="1"),
     ],
 )
 def act_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
-    """Снятие бэкапа как отдельное массовое действие."""
+    """Create and download a backup as a separate bulk action."""
     return _run_backup(mt, device, params)
 
 
 def _fetch_file(mt: MikroTik, device: dict[str, Any], remote: str, local: Path,
                 chosen: dict[str, str]) -> int:
     """
-    Забрать файл с устройства. Возвращает его размер.
+    Download a file from the device and return its size.
 
-    Путей два: SFTP внутри SSH и встроенный FTP-сервер RouterOS. Порядок
-    задаёт `BACKUP_TRANSPORT`, по умолчанию сначала SFTP: SSH на точке обычно
-    включён и так, а FTP это лишняя служба с паролем в открытом виде.
+    Use either SFTP over SSH or RouterOS's built-in FTP server.
+    BACKUP_TRANSPORT selects the order; by default try SFTP first because SSH
+    is commonly enabled already, while FTP is an extra service that sends
+    passwords in clear text.
 
-    `chosen` помнит удавшийся способ на время одного вызова. Без этого
-    на точке без SSH мы платили бы неудачной попыткой за каждый файл,
-    а их два, и точек полсотни.
+    `chosen` remembers the successful transport for this call. Without it, a
+    device without SSH would incur a failed attempt for each of its two files.
     """
     from .terminal import TerminalError, download_file
 
@@ -1265,29 +1215,29 @@ def _fetch_file(mt: MikroTik, device: dict[str, Any], remote: str, local: Path,
             problems.append(str(exc))
             continue
         if not chosen.get("transport"):
-            # Один раз на точку за прогон: по этой строке человек видит,
-            # можно ли выключать FTP на площадке, не гадая
-            log.info("Файлы с %s забираем по %s", device.get("host"), transport.upper())
+            # Log the chosen transport once per device so operators know
+            # whether FTP can be disabled at the site.
+            log.info("Downloading files from %s over %s",
+                     device.get("host"), transport.upper())
         chosen["transport"] = transport
         return size
 
-    # Наверх уходит последняя причина, а не склейка всех: склеенная строка
-    # не переводится (перевод ищет сообщение целиком) и в окне задачи
-    # не читается. Полная картина остаётся в журнале панели.
+    # Return the last error rather than concatenating all failures. A combined
+    # message cannot be translated as a whole and is harder to read; the full
+    # details remain in the panel log.
     if len(problems) > 1:
-        log.warning("Не удалось забрать %s с %s: %s", remote, device.get("host"),
+        log.warning("Could not retrieve %s from %s: %s", remote, device.get("host"),
                     "; ".join(problems))
-    raise DeviceError(problems[-1] if problems else f"Не удалось скачать {remote}")
+    raise DeviceError(problems[-1] if problems else f"Could not download {remote}")
 
 
 def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Полный цикл резервного копирования:
-    создать файлы на устройстве → дождаться их появления → скачать
-    (SFTP или FTP, см. `_fetch_file`) → убрать за собой.
+    Run the full backup cycle: create files on the device, wait for them to
+    appear, download them over SFTP or FTP, then clean up.
 
-    Вынесено в отдельную функцию, потому что используется ещё и обновлением
-    RouterOS (бэкап перед установкой).
+    This helper is also used by RouterOS upgrades to take a backup before
+    installation.
     """
     do_binary = _as_bool(params.get("do_binary", True))
     do_export = _as_bool(params.get("do_export", True))
@@ -1296,7 +1246,7 @@ def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
     bpassword = (params.get("backup_password") or "").strip()
 
     if not do_binary and not do_export:
-        raise DeviceError("Не выбран ни один тип бэкапа")
+        raise DeviceError("No backup type was selected")
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     base = f"tikpilot-{stamp}"
@@ -1305,7 +1255,7 @@ def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
     results: list[str] = []
     chosen: dict[str, str] = {}
 
-    # --- бинарный бэкап ----------------------------------------------------
+    # --- binary backup ----------------------------------------------------
     if do_binary:
         args: dict[str, Any] = {"name": base}
         if bpassword:
@@ -1322,7 +1272,7 @@ def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
         if cleanup:
             mt.remove_file(remote)
 
-    # --- текстовый экспорт --------------------------------------------------
+    # --- text export --------------------------------------------------------
     if do_export:
         args = {"file": base}
         if sensitive:
@@ -1330,7 +1280,7 @@ def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
         try:
             mt.cmd("/export", **args)
         except DeviceError:
-            # На части версий RouterOS флаг show-sensitive недоступен — повтор без него
+            # Some RouterOS versions do not support show-sensitive; retry without it.
             mt.cmd("/export", **{"file": base})
         remote = f"{base}.rsc"
         _wait_for_file(mt, remote)
@@ -1341,38 +1291,38 @@ def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
         if cleanup:
             mt.remove_file(remote)
 
-    return "Сохранено: " + ", ".join(results)
+    return "Saved: " + ", ".join(results)
 
 
-# ---------------------------------------------------------- обновление ROS ---
+# ---------------------------------------------------------- RouterOS updates ---
 CHANNELS = [
-    ("", "не менять (как настроено на устройстве)"),
-    ("long-term", "long-term: только исправления, максимальная стабильность"),
-    ("stable", "stable: обычная ветка"),
-    ("testing", "testing: свежее, для лабораторных стендов"),
+    ("", "do not change (keep the device setting)"),
+    ("long-term", "long-term: fixes only, maximum stability"),
+    ("stable", "stable: the regular branch"),
+    ("testing", "testing: the newest, for lab benches"),
 ]
 
 
 @register(
     name="check_updates",
-    label="Проверить обновления RouterOS",
-    description="Узнать текущую и доступную версию, ничего не устанавливая",
+    label="Check for RouterOS updates",
+    description="Find out the installed and available version without installing anything",
     icon="search",
     params=[
         ActionParam(
-            "channel", "Канал обновлений", "select",
+            "channel", "Update channel", "select",
             options=CHANNELS,
-            help="Если выбрать канал, он будет записан на устройство перед проверкой.",
+            help="If a channel is selected, it is written to the device before the check.",
         ),
     ],
 )
 def act_check_updates(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Безопасная разведка перед массовым обновлением.
+    Safely check update availability before a bulk upgrade.
 
-    Устройство само ходит на серверы MikroTik, поэтому нужен доступ в интернет.
-    Результат складывается в карточку устройства — в списке появится метка
-    «доступно обновление».
+    The device contacts MikroTik servers itself, so it needs internet access.
+    Store the result on the device record so the device list can show an
+    update-available indicator.
     """
     channel = (params.get("channel") or "").strip()
     info = mt.update_info(set_channel=channel)
@@ -1381,7 +1331,7 @@ def act_check_updates(mt: MikroTik, device: dict[str, Any], params: dict[str, An
     latest = info.get("latest-version", "")
     status = info.get("status", "")
 
-    # Кладём результат в device — воркер перенесёт его в базу
+    # The worker copies this result into the database.
     device["_update"] = {
         "latest_version": latest,
         "update_status": status,
@@ -1389,94 +1339,92 @@ def act_check_updates(mt: MikroTik, device: dict[str, Any], params: dict[str, An
     }
 
     if not latest:
-        raise DeviceError(f"Не удалось проверить обновления: {status or 'нет ответа'}")
+        raise DeviceError(f"Could not check for updates: {status or 'no answer'}")
 
     channel_name = info.get("channel", "?")
     if _same_version(installed, latest):
-        return f"Актуальная версия {installed} (канал {channel_name})"
+        return f"Already up to date: {installed} (channel {channel_name})"
     if is_newer(latest, installed):
-        return f"Доступно обновление: {installed} → {latest} (канал {channel_name})"
-    # Установлена версия новее, чем есть в выбранном канале.
-    # Обычная ситуация при переключении stable → long-term.
+        return f"Update available: {installed} → {latest} (channel {channel_name})"
+    # The installed version is ahead of the selected channel, which can happen
+    # when switching from stable to long-term.
     return (
-        f"Установлена {installed}, она новее, чем {latest} в канале {channel_name}. "
-        "Обновлять нечего; переход на эту версию был бы откатом назад."
+        f"Installed version {installed} is newer than {latest} on channel "
+        f"{channel_name}. Nothing to upgrade; moving to that version would be a downgrade."
     )
 
 
 @register(
     name="upgrade_ros",
-    label="Обновить RouterOS",
-    description="Скачать и установить обновление с перезагрузкой и проверкой результата",
+    label="Upgrade RouterOS",
+    description="Download and install the update, reboot, and verify the result",
     icon="arrow-up-circle",
     dangerous=True,
     disrupts_connection=True,
     params=[
         ActionParam(
-            "channel", "Канал обновлений", "select",
+            "channel", "Update channel", "select",
             options=CHANNELS,
             default="long-term",
-            help="long-term рекомендуется для рабочих точек.",
+            help="long-term is recommended for production sites.",
         ),
         ActionParam(
-            "make_backup", "Снять бэкап перед обновлением", "checkbox", default="1",
-            help="Бинарный бэкап и export скачиваются на сервер до установки.",
+            "make_backup", "Take a backup before upgrading", "checkbox", default="1",
+            help="The binary backup and the export are downloaded to the server before the install.",
         ),
         ActionParam(
-            "download_timeout", "Ждать загрузки пакетов, секунд", "text", default="1800",
-            help="Загрузка идёт без перезагрузки, устройство всё это время работает. "
-                 "На тонком канале ставьте с запасом: 1800 с это 30 минут.",
+            "download_timeout", "Package download wait, seconds", "text", default="1800",
+            help="The download happens without a reboot, so the device keeps working throughout. Be generous on a thin link: 1800 s is 30 minutes.",
         ),
         ActionParam(
-            "wait_back", "Ждать возврата устройства, секунд", "text", default="420",
-            help="0: не ждать. Обычная перезагрузка занимает 60–180 секунд.",
+            "wait_back", "Device return wait, seconds", "text", default="420",
+            help="0: do not wait. A normal reboot takes 60–180 seconds.",
         ),
         ActionParam(
-            "upgrade_routerboard", "Обновить также загрузчик RouterBOOT", "checkbox",
-            help="Требует ещё одной перезагрузки. Делайте, когда есть доступ к точке.",
+            "upgrade_routerboard", "Also upgrade the RouterBOOT bootloader", "checkbox",
+            help="Requires one more reboot. Do it when you have access to the site.",
         ),
         ActionParam(
-            "batch_size", "Обновлять пачками по, устройств", "text", default="5",
-            help="0: все сразу. Пачками безопаснее: успеете остановиться, если что-то пойдёт не так.",
+            "batch_size", "Upgrade in batches of, devices", "text", default="5",
+            help="0: all at once. Batches are safer: you have time to stop if something goes wrong.",
         ),
         ActionParam(
-            "batch_pause", "Пауза между пачками, секунд", "text", default="120",
+            "batch_pause", "Pause between batches, seconds", "text", default="120",
         ),
     ],
 )
 def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) -> str:
     """
-    Обновление RouterOS через интернет.
+    Upgrade RouterOS over the internet.
 
-    Порядок действий:
+    Order of operations:
 
-    1. проверка обновлений и защита от отката;
-    2. бэкап;
-    3. **загрузка пакетов без перезагрузки** — самый долгий шаг, устройство
-       всё это время работает как обычно;
-    4. перезагрузка и ожидание, пока связь действительно пропадёт;
-    5. ожидание возврата и сверка фактической версии;
-    6. по желанию — RouterBOOT и ещё одна перезагрузка. Если RouterOS уже
-       актуальна, RouterBOOT всё равно проверяется и обновляется отдельно.
+    1. Check for updates and prevent downgrades.
+    2. Take a backup.
+    3. Download packages without rebooting; this is the longest step and the
+       device stays online throughout.
+    4. Reboot and wait until the connection actually drops.
+    5. Wait for the device to return and verify the installed version.
+    6. Optionally upgrade RouterBOOT and reboot once more. RouterBOOT is
+       checked separately even when RouterOS is already current.
 
-    Свободное место заранее не проверяется: сколько именно нужно, знает только
-    RouterOS, и он сообщает это в ошибке загрузки. Любой наш порог был бы
-    догадкой — например, на 16-мегабайтных устройствах свободно меньше двух
-    мегабайт, и разумный на вид лимит отверг бы их все.
+    Do not pre-check free space. RouterOS knows the actual requirement and
+    reports it if the download fails. Any local threshold would be a guess and
+    could reject 16 MiB devices that still have enough room to update.
 
-    Загрузка отделена от установки намеренно. Команда install делает и то и
-    другое разом, из-за чего на медленном канале момент перезагрузки
-    непредсказуем: устройство минутами качает пакеты и всё это время отвечает.
+    Keep download separate from installation. The install command combines
+    both, making the reboot time unpredictable on slow links while the device
+    spends minutes downloading packages and remains responsive.
 
-    Если обновления RouterOS нет, устройство не скачивает пакеты и не
-    перезагружается, если только отдельно не запрошено обновление RouterBOOT.
+    If no RouterOS update is available, do not download packages or reboot
+    unless a RouterBOOT upgrade was requested separately.
     """
     channel = (params.get("channel") or "").strip()
     wait_back = _as_int(params.get("wait_back"), 420)
     download_timeout = _as_int(params.get("download_timeout"), 1800)
     log: list[str] = []
 
-    # --- 1. Есть ли что ставить -------------------------------------------
+    # --- 1. Check for an available update ---------------------------------
     info = mt.update_info(set_channel=channel)
     installed = info.get("installed-version", "")
     latest = info.get("latest-version", "")
@@ -1489,7 +1437,7 @@ def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
     }
 
     if not latest:
-        message = f"Не удалось проверить обновления: {status or 'нет ответа'}"
+        message = f"Could not check for updates: {status or 'no answer'}"
         if _as_bool(params.get("upgrade_routerboard", False)):
             return message + "; " + _upgrade_routerboard(
                 mt, wait_back, device.setdefault("_info", {}))
@@ -1497,22 +1445,22 @@ def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
 
     channel_name = info.get("channel", "?")
     if _same_version(installed, latest):
-        result = f"Пропущено: уже актуальная версия {installed} (канал {channel_name})"
+        result = f"Skipped: already up to date, {installed} (channel {channel_name})"
         if _as_bool(params.get("upgrade_routerboard", False)):
             return result + "; " + _upgrade_routerboard(
                 mt, wait_back, device.setdefault("_info", {}))
         return result
 
-    # Защита от отката. Если в выбранном канале версия старше установленной,
-    # /system/package/update/install ничего не сделает: он умеет только вперёд.
-    # Без этой проверки задача просто ждала бы перезагрузки, которой не будет.
+    # Prevent downgrades. RouterOS only upgrades through
+    # /system/package/update/install; without this check the job would wait for
+    # a reboot that never happens.
     if not is_newer(latest, installed):
         result = (
-            f"Пропущено: установлена {installed}, а в канале {channel_name} только {latest}. "
-            "Это откат назад, через обновление он не выполняется. "
-            "Откат делается вручную, файлами .npk, и может испортить конфигурацию: "
-            "настройки новых версий старая RouterOS не понимает, а бинарный бэкап "
-            "с новой версии на старую не восстанавливается."
+            f"Skipped: {installed} is installed, but channel {channel_name} only "
+            f"offers {latest}. This is a downgrade and cannot be performed through "
+            "the update command. Downgrading manually with .npk files can damage "
+            "the configuration because older RouterOS versions may not understand "
+            "newer settings, and binary backups cannot be restored to an older version."
         )
         if _as_bool(params.get("upgrade_routerboard", False)):
             return result + "; " + _upgrade_routerboard(
@@ -1521,88 +1469,89 @@ def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
 
     log.append(f"{installed} → {latest}")
 
-    # --- 2. Бэкап ----------------------------------------------------------
+    # --- 2. Backup ---------------------------------------------------------
     if _as_bool(params.get("make_backup", True)):
         try:
-            log.append("бэкап: " + _run_backup(mt, device, {
+            log.append("backup: " + _run_backup(mt, device, {
                 "do_binary": True, "do_export": True, "cleanup": True,
                 "_job_id": params.get("_job_id"),
-            }).replace("Сохранено: ", ""))
+            }).replace("Saved: ", ""))
         except DeviceError as exc:
-            # Обновляться без резервной копии не станем — это осознанный отказ
-            raise DeviceError(f"Обновление отменено: не удалось снять бэкап ({exc})") from exc
+            # Do not upgrade without a backup; this is an intentional safety stop.
+            raise DeviceError(f"Upgrade aborted: the backup failed ({exc})") from exc
 
-    # --- 3. Загрузка пакетов (без перезагрузки) ----------------------------
-    # Самый долгий шаг на тонком канале. Устройство остаётся на связи,
-    # и если загрузка не удастся — оно просто продолжит работать на старой версии.
+    # --- 3. Download packages without rebooting ----------------------------
+    # This is the longest step on a slow link. The device stays online and
+    # continues running its current version if the download fails.
     started_download = time.monotonic()
     mt.download_update(timeout=download_timeout)
-    log.append(f"пакеты загружены за {int(time.monotonic() - started_download)} с")
+    log.append(f"packages downloaded in {int(time.monotonic() - started_download)} s")
 
-    # --- 4. Установка: перезагрузка -----------------------------------------
+    # --- 4. Install by rebooting -------------------------------------------
     mt.cmd_fire_and_forget("/system/reboot")
 
     if wait_back <= 0:
-        return "; ".join(log) + "; перезагрузка отправлена (возврат не проверялся)"
+        return "; ".join(log) + "; reboot command sent (return not checked)"
 
-    # Сначала убеждаемся, что связь действительно пропала. Иначе можно принять
-    # ещё не перезагрузившееся устройство за вернувшееся и зря объявить ошибку.
+    # Confirm that the connection drops before waiting for the device to return.
+    # Otherwise the still-running device could be mistaken for a successful reboot.
     down_after = mt.wait_until_down(timeout=min(wait_back, 240))
-    log.append(f"ушло в перезагрузку через {down_after} с")
+    log.append(f"reboot started after {down_after} s")
 
-    # --- 5. Ждём возврата и сверяем версию ---------------------------------
+    # --- 5. Wait for the device and verify its version ---------------------
     seconds = mt.wait_until_back(timeout=wait_back)
     new_info = mt.system_info()
     new_version = new_info.get("ros_version", "")
     device["_info"] = new_info
-    log.append(f"вернулось за {seconds} с, версия {new_version or '?'}")
+    log.append(f"back online after {seconds} s, version {new_version or '?'}")
 
     if not _same_version(new_version, latest):
         raise DeviceError(
-            "; ".join(log) + f", а ОЖИДАЛАСЬ {latest}. Устройство на связи, но версия "
-            "не та: возможно, установка не завершилась. Проверьте вручную."
+            "; ".join(log) + f", but expected {latest}. The device is online, "
+            "but has a different version. The installation may not have completed; "
+            "verify it manually."
         )
 
-    # --- 5. Загрузчик RouterBOOT -------------------------------------------
+    # --- 6. RouterBOOT bootloader ------------------------------------------
     if _as_bool(params.get("upgrade_routerboard", False)):
         log.append(_upgrade_routerboard(
             mt, wait_back, device.setdefault("_info", {})))
 
-    return "Обновлено: " + "; ".join(log)
+    return "Upgrade complete: " + "; ".join(log)
 
 
 def _upgrade_routerboard(mt: MikroTik, wait_back: int,
                          info: dict[str, Any] | None = None) -> str:
-    """Обновить RouterBOOT, если доступная версия отличается от текущей."""
+    """Upgrade RouterBOOT when a newer firmware version is available."""
     try:
         rb = mt.routerboard_info()
     except DeviceError as exc:
         if _unsupported_routerboard_command(exc):
-            return "RouterBOOT: устройство не является RouterBOARD, пропущено"
+            return "RouterBOOT: the device is not a RouterBOARD, skipped"
         raise
 
     current = rb.get("current-firmware", "")
     available = rb.get("upgrade-firmware", "")
     if not available or current == available:
-        return f"RouterBOOT: уже актуальный ({current or '?'})"
+        return f"RouterBOOT: already current ({current or '?'})"
 
     mt.cmd("/system/routerboard/upgrade")
     mt.cmd_fire_and_forget("/system/reboot")
     if wait_back <= 0:
-        return f"RouterBOOT: {current} → {available}, перезагрузка отправлена (возврат не проверялся)"
+        return f"RouterBOOT: {current} → {available}, reboot command sent (return not checked)"
     seconds = mt.wait_until_back(timeout=wait_back)
     refreshed = mt.routerboard_info()
     if info is not None:
         info["current_firmware"] = refreshed.get("current-firmware", "")
         info["upgrade_firmware"] = refreshed.get("upgrade-firmware", "")
-    return f"RouterBOOT: {current} → {available}, вернулось за {seconds} с"
+    return f"RouterBOOT: {current} → {available}, back online after {seconds} s"
 
 
 def _same_version(left: str, right: str) -> bool:
     """
-    Сравнить версии RouterOS без учёта пометки канала.
+    Compare RouterOS versions without considering the channel label.
 
-    «7.14.3 (stable)» и «7.14.3» считаются одной и той же версией.
+    "7.14.3 (stable)" and "7.14.3" are treated as the same version.
     """
     def clean(value: str) -> str:
         return re.sub(r"\s*\(.*?\)\s*", "", str(value or "")).strip()
@@ -1610,16 +1559,16 @@ def _same_version(left: str, right: str) -> bool:
     return bool(clean(left)) and clean(left) == clean(right)
 
 
-# ================================================================ помощники ===
+# ================================================================ helpers ===
 def _parse_kv(text: str) -> dict[str, str]:
-    """Разобрать многострочный текст «ключ=значение» в словарь аргументов."""
+    """Parse multiline ``key=value`` text into an argument dictionary."""
     result: dict[str, str] = {}
     for line in (text or "").splitlines():
         line = line.strip()
         if not line or line.startswith("#"):
             continue
         if "=" not in line:
-            raise DeviceError(f"Некорректный аргумент: «{line}» (ожидается ключ=значение)")
+            raise DeviceError(f"Invalid argument: “{line}” (expected key=value)")
         key, value = line.split("=", 1)
         result[key.strip()] = value.strip()
     return result
@@ -1627,11 +1576,11 @@ def _parse_kv(text: str) -> dict[str, str]:
 
 def _mbit(bps: Any) -> str:
     """
-    Биты в секунду в мегабиты, с запятой и одним знаком.
+    Convert bits per second to megabits with one decimal place.
 
-    Прочерк вместо нуля, когда измерения не было: RouterOS не сообщает
-    встречное направление, если его не мерили, и «0,0» в этом месте
-    означало бы «канал мёртв», а не «не спрашивали».
+    Use a dash rather than zero when no measurement exists. RouterOS omits the
+    reverse direction when it was not measured, and "0.0" would imply a failed
+    link rather than an unrequested measurement.
     """
     try:
         return f"{float(bps) / 1_000_000:.1f}".replace(".", ",")
@@ -1640,7 +1589,7 @@ def _mbit(bps: Any) -> str:
 
 
 def _device_name(value: Any) -> str:
-    """Имя точки по её номеру. Пусто, если точки уже нет."""
+    """Return a device name by ID, or an empty string if the device is gone."""
     from .database import query_one
 
     try:
@@ -1651,14 +1600,15 @@ def _device_name(value: Any) -> str:
 
 
 def _as_bool(value: Any) -> bool:
-    """Мягкое приведение значения формы к булеву."""
+    """Coerce a form value to boolean."""
     if isinstance(value, bool):
         return value
+    # Retain the Russian affirmative token for previously saved parameters.
     return str(value).strip().lower() in ("1", "true", "yes", "on", "да")
 
 
 def _as_int(value: Any, default: int) -> int:
-    """Мягкое приведение значения формы к целому числу."""
+    """Coerce a form value to integer, using a default for invalid input."""
     try:
         return int(str(value).strip())
     except (TypeError, ValueError):
@@ -1666,14 +1616,14 @@ def _as_int(value: Any, default: int) -> int:
 
 
 def _device_backup_dir(device: dict[str, Any]) -> Path:
-    """Каталог бэкапов конкретного устройства."""
+    """Return the backup directory for a device, creating it if needed."""
     folder = settings.backup_dir / f"{device['id']}-{safe_filename(device['name'])}"
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
 
 def _wait_for_file(mt: MikroTik, filename: str, attempts: int = 15, delay: float = 1.0) -> None:
-    """Дождаться появления файла на устройстве (backup save работает асинхронно)."""
+    """Wait for a file to appear; RouterOS backup save is asynchronous."""
     import time
 
     for _ in range(attempts):
@@ -1681,11 +1631,11 @@ def _wait_for_file(mt: MikroTik, filename: str, attempts: int = 15, delay: float
             if row.get("name") == filename:
                 return
         time.sleep(delay)
-    raise DeviceError(f"Файл {filename} не появился на устройстве за отведённое время")
+    raise DeviceError(f"File {filename} did not appear on the device before the timeout")
 
 
 def _record_backup(device: dict[str, Any], kind: str, path: Path, size: int, job_id: Any) -> None:
-    """Занести скачанный файл в таблицу backups."""
+    """Insert the downloaded file into the backups table."""
     execute(
         "INSERT INTO backups (device_id, device_name, job_id, kind, filename, size, created_at) "
         "VALUES (?,?,?,?,?,?,?)",
@@ -1694,12 +1644,12 @@ def _record_backup(device: dict[str, Any], kind: str, path: Path, size: int, job
 
 
 def _kb(size: int) -> str:
-    """Размер файла в КиБ для вывода в результате."""
-    return f"{size / 1024:.1f} КиБ"
+    """Format a file size in KiB for display in the result."""
+    return f"{size / 1024:.1f} KiB"
 
 
 def action_to_dict(action: Action) -> dict[str, Any]:
-    """Сериализация действия для шаблонов/JSON."""
+    """Serialize an action for templates and JSON responses."""
     return {
         "name": action.name,
         "label": action.label,
@@ -1725,5 +1675,5 @@ def action_to_dict(action: Action) -> dict[str, Any]:
 
 
 def actions_json() -> str:
-    """JSON со всеми действиями — отдаётся во фронтенд для отрисовки форм."""
+    """Serialize all actions for browser-side form rendering."""
     return json.dumps([action_to_dict(a) for a in list_actions()], ensure_ascii=False)

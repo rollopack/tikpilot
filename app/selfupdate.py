@@ -38,8 +38,8 @@ from .config import settings
 log = logging.getLogger("tikpilot.selfupdate")
 
 #: Откуда узнаём про выпуски. Публичный адрес, ключей и токенов не нужно.
-RELEASES_API = "https://api.github.com/repos/maximdr86/tikpilot/releases/latest"
-RELEASES_PAGE = "https://github.com/maximdr86/tikpilot/releases"
+RELEASES_API = "https://api.github.com/repos/rollopack/tikpilot2/releases/latest"
+RELEASES_PAGE = "https://github.com/rollopack/tikpilot2/releases"
 
 #: Как часто спрашивать. Чаще незачем: выпуски выходят не ежечасно,
 #: а канал у сервера может быть узким и платным.
@@ -85,12 +85,12 @@ def _ask() -> tuple[str, str]:
             headers={"Accept": "application/vnd.github+json",
                      # Одинаковый у всех: по нему нельзя отличить одну
                      # установку от другой, и это намеренно
-                     "User-Agent": "tikpilot"},
+                     "User-Agent": "tikpilot2"},
         )
         with urllib.request.urlopen(request, timeout=TIMEOUT) as answer:  # noqa: S310
             data = json.loads(answer.read().decode("utf-8", "replace"))
     except Exception as exc:  # noqa: BLE001 — сеть, разбор, что угодно
-        log.debug("Проверка обновлений не удалась: %s", exc)
+        log.debug("Update check failed: %s", exc)
         return "", str(exc)[:120]
     return str(data.get("tag_name") or ""), ""
 

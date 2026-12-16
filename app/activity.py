@@ -54,12 +54,12 @@ _counter = 0
 #: Понятные названия источников. Имя логгера человеку ничего не говорит,
 #: а «мониторинг» и «задачи» говорят.
 SOURCES = {
-    "tikpilot.audit": "действия",
-    "tikpilot.monitor": "мониторинг",
-    "tikpilot.worker": "задачи",
-    "tikpilot.sessions": "сессии",
-    "tikpilot.mikrotik": "устройства",
-    "tikpilot": "панель",
+    "tikpilot.audit": "actions",
+    "tikpilot.monitor": "monitoring",
+    "tikpilot.worker": "jobs",
+    "tikpilot.sessions": "sessions",
+    "tikpilot.mikrotik": "devices",
+    "tikpilot": "panel",
 }
 
 
@@ -70,7 +70,7 @@ def hide_secrets(text: str) -> str:
 
 def source_name(logger: str) -> str:
     """Человеческое имя источника записи."""
-    return SOURCES.get(logger, logger.replace("tikpilot.", "") or "панель")
+    return SOURCES.get(logger, logger.replace("tikpilot.", "") or "panel")
 
 
 def add(level: str, message: str, logger: str = "tikpilot") -> dict[str, Any]:

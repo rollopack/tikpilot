@@ -1,24 +1,20 @@
-"""
-Пул постоянных API-сессий для мониторинга.
+"""Persistent RouterOS API sessions for monitoring.
 
-Зачем это нужно
----------------
-Первая версия монитора проверяла доступность так: открыть TCP-соединение
-с портом API и сразу закрыть. Выяснилось, что на слабых устройствах
-(hAP ac lite и подобных) очередь приёма мала, и поток таких оборванных
-подключений заставляет RouterOS ругаться:
+The initial monitor checked availability by opening and immediately closing a
+TCP connection to the API port. On low-end devices such as the hAP ac lite,
+the accept queue is small, and a stream of short-lived connections can trigger:
 
     possible SYN flooding on tcp port 8728
 
-Кроме того, авторизация на устройстве пишется в его журнал. Если логиниться
-раз в минуту на полусотне точек, внутренний лог MikroTik вымывается за минуты.
+Device logins are also recorded by the router. Logging in every minute across
+dozens of sites can quickly fill its internal log.
 
-Решение: держать соединение открытым. Вход в систему происходит **один раз**,
-дальше проверка — это дешёвая команда в уже установленной сессии. Команды
-RouterOS в журнал не пишет, новых TCP-подключений не возникает.
+Keep the connection open instead. Authenticate once, then run inexpensive
+checks through the existing session. RouterOS does not log those commands and
+no new TCP connection is needed.
 
-Повторный вход случается только когда соединение действительно оборвалось:
-после перезагрузки устройства или обрыва канала.
+Log in again only after the connection actually drops, for example when the
+device reboots or the link fails.
 """
 
 from __future__ import annotations
@@ -36,16 +32,16 @@ from .mikrotik import DeviceError, MikroTik
 
 log = logging.getLogger("tikpilot.sessions")
 
-# Команда для проверки живости: возвращает одну строку и ничего не меняет.
+# Read-only liveness check; returns one row and changes no device state.
 PING_COMMAND = "/system/identity/print"
 
 
 class SessionPool:
     """
-    Набор открытых API-сессий, по одной на устройство.
+    A set of open API sessions, one per device.
 
-    Потокобезопасен: на каждое устройство свой замок, поэтому две проверки
-    одного и того же устройства не столкнутся в одном сокете.
+    Thread-safe: each device has its own lock, so concurrent checks never use
+    the same socket at the same time.
     """
 
     def __init__(self) -> None:
@@ -53,24 +49,24 @@ class SessionPool:
         self._locks: dict[int, threading.Lock] = {}
         self._auth_backoff: dict[int, float] = {}
         self._guard = threading.Lock()
-        self.logins = 0            # сколько раз пришлось авторизоваться (для диагностики)
+        self.logins = 0            # Number of authentications, for diagnostics.
 
-    # ------------------------------------------------------------- служебное
+    # ------------------------------------------------------------- utilities
     def _lock_for(self, device_id: int) -> threading.Lock:
         with self._guard:
             return self._locks.setdefault(device_id, threading.Lock())
 
     def size(self) -> int:
-        """Сколько сессий сейчас открыто."""
+        """Return the number of currently open sessions."""
         with self._guard:
             return len(self._sessions)
 
     def drop(self, device_id: int) -> None:
         """
-        Закрыть сессию устройства.
+        Close a device session.
 
-        Вызывается, когда устройство изменили или отдали массовой задаче:
-        соединение всё равно станет невалидным.
+        Called when a device is edited or handed to a bulk operation, since the
+        existing connection will no longer be valid.
         """
         with self._guard:
             session = self._sessions.pop(device_id, None)
@@ -79,7 +75,7 @@ class SessionPool:
             session.close()
 
     def close_all(self) -> None:
-        """Закрыть все сессии (при остановке приложения)."""
+        """Close every session when the application stops."""
         with self._guard:
             sessions = list(self._sessions.values())
             self._sessions.clear()
@@ -87,21 +83,22 @@ class SessionPool:
         for session in sessions:
             session.close()
         if sessions:
-            log.info("Закрыто сессий: %s", len(sessions))
+            log.info("Closed sessions: %s", len(sessions))
 
-    # -------------------------------------------------------------- проверки
+    # -------------------------------------------------------------- checks
     def check(self, device: dict[str, Any]) -> tuple[bool | None, str]:
         """
-        Быстрая проверка живости через уже открытую сессию.
+        Quickly check whether a device responds through its open session.
 
-        Новое подключение создаётся, только если сессии нет или она умерла.
+        Open a new connection only if there is no session or the current one
+        has failed.
 
-        Возвращает None вместо True/False, если сессия сейчас занята массовой
-        задачей: тогда статус устройства не трогаем — промах был бы ложным.
+        Return None instead of True or False if a bulk operation currently owns
+        the session. Do not update the device status based on a skipped check.
         """
         lock = self._lock_for(device["id"])
         if not lock.acquire(timeout=settings.monitor_session_timeout):
-            return None, "Сессия занята задачей"
+            return None, "The session is busy with a job"
         try:
             session = self._sessions.get(device["id"])
             if session is not None:
@@ -109,7 +106,7 @@ class SessionPool:
                     session.cmd(PING_COMMAND)
                     return True, ""
                 except DeviceError:
-                    # Соединение оборвалось — уберём и попробуем открыть заново
+                    # The connection dropped; discard it and reconnect.
                     self._forget(device["id"])
 
             try:
@@ -122,13 +119,13 @@ class SessionPool:
 
     def poll(self, device: dict[str, Any]) -> tuple[bool | None, str, dict[str, Any]]:
         """
-        Полный опрос: версия, uptime, загрузка, архитектура.
+        Collect a full status snapshot: version, uptime, load, and architecture.
 
-        Использует ту же постоянную сессию, что и быстрая проверка.
+        Reuse the persistent session from the quick liveness check.
         """
         lock = self._lock_for(device["id"])
         if not lock.acquire(timeout=settings.monitor_session_timeout):
-            return None, "Сессия занята задачей", {}
+            return None, "The session is busy with a job", {}
         try:
             session = self._sessions.get(device["id"])
             if session is not None:
@@ -145,22 +142,20 @@ class SessionPool:
         finally:
             lock.release()
 
-    # --------------------------------------------------------- аренда сессии
+    # --------------------------------------------------------- session lease
     @contextmanager
     def borrow(self, device: dict[str, Any]):
         """
-        Отдать сессию массовой задаче во временное пользование.
+        Temporarily lend a session to a bulk operation.
 
-        Благодаря этому выполнение действия на устройстве не требует нового
-        входа в систему: задача работает в том же соединении, что и монитор.
-        Именно это убирает всплеск записей «user ... logged in» при каждом
-        массовом действии.
+        The operation uses the monitor's existing connection, avoiding another
+        login and a burst of "user ... logged in" entries for every bulk action.
 
-        На время работы устройство заблокировано для монитора — он в это время
-        его всё равно пропускает.
+        The device is locked to the monitor during the operation; the monitor
+        skips it while the lock is held.
 
-        После выхода соединение остаётся в пуле, если оно исправно. Порванное
-        (например, устройство ушло в перезагрузку) убирается автоматически.
+        Keep a healthy connection in the pool after the operation. Remove a
+        broken connection, for example when the device reboots.
         """
         device_id = device["id"]
         lock = self._lock_for(device_id)
@@ -173,9 +168,8 @@ class SessionPool:
                     self._forget(device_id)
                 session = self._connect(device)
 
-            # Мониторингу хватает короткого таймаута, а задачам — нет:
-            # /export и /system/backup/save на большой конфигурации отвечают
-            # заметно дольше. На время работы задачи таймаут поднимаем.
+            # Monitoring uses a short timeout, but commands such as /export and
+            # /system/backup/save can take longer on large configurations.
             session.set_timeout(settings.api_timeout)
             yield session
         finally:
@@ -183,25 +177,25 @@ class SessionPool:
                 if session.alive:
                     session.set_timeout(settings.monitor_session_timeout)
                 else:
-                    # Соединение не пережило выполненную команду
+                    # The connection did not survive the operation.
                     self._forget(device_id)
             lock.release()
 
-    # ------------------------------------------------------------ соединение
+    # ------------------------------------------------------------ connection
     def _connect(self, device: dict[str, Any]) -> MikroTik:
         """
-        Открыть новую сессию. Именно здесь происходит единственный вход в систему.
+        Open a new session. This is the only place that authenticates.
 
-        При неверных учётных данных включается отступ: незачем раз в минуту
-        плодить в журнале устройства неудачные попытки входа.
+        Back off after invalid credentials to avoid logging failed attempts on
+        the device every minute.
         """
         device_id = device["id"]
 
         until = self._auth_backoff.get(device_id, 0.0)
         if until > time.monotonic():
             raise DeviceError(
-                "Неверный логин или пароль, повторная попытка отложена. "
-                "Исправьте учётные данные в карточке устройства."
+                "Invalid username or password, retries are backed off. "
+                "Fix the credentials on the device page."
             )
 
         session = MikroTik(device, decrypt(device["password_enc"]),
@@ -209,9 +203,9 @@ class SessionPool:
         try:
             session.open()
         except DeviceError as exc:
-            text = str(exc)
-            if "логин или пароль" in text or "не-ASCII" in text:
-                # Пробуем не чаще, чем раз в полный цикл опроса
+            message = str(exc).casefold()
+            if "invalid username or password" in message or "non-ascii" in message:
+                # Retry no more often than once per full polling cycle.
                 self._auth_backoff[device_id] = time.monotonic() + settings.monitor_full_interval
             raise
 
@@ -221,14 +215,13 @@ class SessionPool:
             self._sessions[device_id] = session
             self._auth_backoff.pop(device_id, None)
         self.logins += 1
-        # На уровне info, а не debug: вход в систему на устройстве событие
-        # редкое и важное. Если эта строка появляется каждую минуту, значит
-        # сессия рвётся, и это видно сразу, а не через журнал роутера.
-        log.info("Вход в систему: %s (%s)", device.get("name"), device.get("host"))
+        # A device login is rare and important. If this appears every minute,
+        # the session is being dropped; make that visible in the panel log.
+        log.info("Session opened for %s (%s)", device.get("name"), device.get("host"))
         return session
 
     def _forget(self, device_id: int) -> None:
-        """Убрать нерабочую сессию из пула (замок устройства уже взят)."""
+        """Remove a failed session from the pool; the device lock is already held."""
         with self._guard:
             session = self._sessions.pop(device_id, None)
         if session is not None:
@@ -237,16 +230,16 @@ class SessionPool:
 
 def _enable_keepalive(session: MikroTik) -> None:
     """
-    Включить TCP keepalive на сокете сессии.
+    Enable TCP keepalive on the session socket.
 
-    Без этого «тихий» обрыв канала (например, упавший туннель) заметен только
-    при следующей команде и по таймауту. С keepalive система обнаружит разрыв
-    сама и следующая проверка честно сообщит о недоступности.
+    Without keepalive, a silent link failure such as a dropped tunnel is
+    detected only when the next command times out. Keepalive lets the system
+    detect the failure sooner and report the device as unreachable.
     """
     try:
         sock = session.api.protocol.transport.sock  # type: ignore[union-attr]
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-        # Опции ниже есть не во всех системах — включаем по возможности
+        # These options are not available on every platform; enable when present.
         for option, value in (
             ("TCP_KEEPIDLE", 30),
             ("TCP_KEEPINTVL", 10),
@@ -258,5 +251,5 @@ def _enable_keepalive(session: MikroTik) -> None:
         pass
 
 
-# Единый пул на всё приложение
+# One shared pool for the application.
 pool = SessionPool()

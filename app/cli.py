@@ -288,9 +288,9 @@ def run(client: Any, commands: list[str], timeout: int = DEFAULT_TIMEOUT,
             # оставалась голая команда без единого слова о том, что
             # случилось. Объяснение важнее точной формулировки библиотеки
             reason = str(exc).strip() or (
-                f"устройство не ответило за {timeout} с и не закрыло канал")
+                f"The device did not respond within {timeout} s and did not close the channel")
             parts.append(f"$ {command}\n{reason}")
-            parts.append("Остановлено: команда не выполнилась.")
+            parts.append("Stopped: the command failed.")
             failed = True
             break
 
@@ -300,10 +300,12 @@ def run(client: Any, commands: list[str], timeout: int = DEFAULT_TIMEOUT,
         if bad:
             failed = True
             if stop_on_error:
-                parts.append("Остановлено: команда не выполнилась.")
+                parts.append("Stopped: the command failed.")
                 break
 
-    text = "\n".join(parts).strip() or "Команды выполнены, устройство ответило молча."
+    text = "\n".join(parts).strip() or (
+        "Commands done, the device answered with silence."
+    )
     if len(text) > MAX_OUTPUT:
-        text = text[:MAX_OUTPUT] + "\n... вывод обрезан"
+        text = text[:MAX_OUTPUT] + "\n... output truncated"
     return text, failed

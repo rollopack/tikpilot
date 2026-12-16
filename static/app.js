@@ -9,7 +9,7 @@ function T(text) {
 }
 
 /* ===========================================================================
-   Tikpilot — клиентская логика.
+   Tikpilot² — клиентская логика.
    Обычный JavaScript без фреймворков: страницы рендерит сервер (Jinja2),
    а здесь живут модальные окна, выделение строк, запуск массовых задач
    и опрос прогресса.
@@ -58,13 +58,13 @@ async function api(url, options = {}) {
     const response = await fetch(url, opts);
     if (response.status === 401) {
         window.location.href = '/login';
-        throw new Error(T('Требуется вход'));
+        throw new Error(T('Sign-in required'));
     }
     let data = null;
     const text = await response.text();
     try { data = text ? JSON.parse(text) : null; } catch (e) { data = { raw: text }; }
     if (!response.ok) {
-        throw new Error((data && data.error) || T('Ошибка %s').replace('%s', response.status));
+        throw new Error((data && data.error) || T('Error %s').replace('%s', response.status));
     }
     return data;
 }
@@ -118,7 +118,7 @@ async function openActionModal(target, targetLabel, preselect, values) {
     const select = $('#action-select');
     select.innerHTML = actions
         .map((a) => `<option value="${esc(a.name)}">${esc(a.label)}` +
-                    `${a.untested ? ' ' + T('(не проверено)') : ''}` +
+                    `${a.untested ? ' ' + T('(not verified)') : ''}` +
                     `${a.dangerous ? ' ⚠' : ''}</option>`)
         .join('');
     if (preselect) { select.value = preselect; }
@@ -156,17 +156,17 @@ function renderActionParams() {
         // доверять», потом «это опасно». В обратном порядке вторая
         // строка теряется
         html += '<div class="alert warn">' +
-            T('Не проверено на живом оборудовании. Написано и покрыто тестами на заглушке, но на настоящем роутере ещё не запускалось. Начните с одной точки, до которой можете доехать.') +
+            T('Not verified on live hardware. Written and covered by tests against the stub, but never run on a real router. Start with one site you can drive to.') +
             '</div>';
     }
     if (action.dangerous) {
-        html += '<div class="alert error">' + T('Потенциально опасная операция. Проверьте список устройств.') + '</div>';
+        html += '<div class="alert error">' + T('Potentially destructive operation. Check the device list.') + '</div>';
     }
     // Последовательные действия идут по одной точке. На весь парк это
     // не минуты, а десятки минут, и знать об этом надо до нажатия
     if (action.serial) {
         html += '<div class="alert">' +
-            T('Точки обрабатываются по одной, иначе они мешают друг другу и результат врёт. На весь парк это долго.') +
+            T('Sites are processed one at a time; running them together causes interference and unreliable results. Processing the whole fleet takes a while.') +
             '</div>';
     }
     // Цена бездействия у страховки выше, чем у самой команды: не подтвердил,
@@ -174,7 +174,7 @@ function renderActionParams() {
     // а не в журнале постфактум
     if (name === 'safe_change') {
         html += '<div class="alert error">' +
-            T('С подтверждением «я сам» каждая выбранная точка перезагрузится, если не подтвердить в срок. Подтверждать надо все, кнопка есть на дашборде.') +
+            T('With "I will confirm" every selected site reboots unless confirmed in time. All of them need confirming; there is a button on the dashboard.') +
             '</div>';
     }
 
@@ -195,7 +195,7 @@ function renderActionParams() {
             // и подстановка после ответа сервера
             html += `<div class="field"><label for="${id}">${esc(p.label)}${p.required ? ' *' : ''}</label>
                 <select id="${id}" data-param="${esc(p.name)}" data-device-list="1">
-                    <option value="">${T('Загружаю список...')}</option>
+                    <option value="">${T('Loading the list...')}</option>
                 </select>
                 ${p.help ? `<div class="hint">${esc(p.help)}</div>` : ''}</div>`;
         } else if (p.type === 'select') {
@@ -232,13 +232,13 @@ async function fillDeviceParams() {
             const data = await api('/api/devices/brief');
             DEVICE_LIST_CACHE = data.devices || [];
         }
-        const options = ['<option value="">' + T('выберите точку') + '</option>']
+        const options = ['<option value="">' + T('pick a site') + '</option>']
             .concat(DEVICE_LIST_CACHE.map(
                 (d) => `<option value="${d.id}">${esc(d.name)} (${esc(d.host)})</option>`));
         fields.forEach((field) => { field.innerHTML = options.join(''); });
     } catch (err) {
         fields.forEach((field) => {
-            field.innerHTML = `<option value="">${T('Не удалось получить список точек')}</option>`;
+            field.innerHTML = `<option value="">${T('Could not load the list of sites')}</option>`;
         });
     }
 }
@@ -281,14 +281,14 @@ async function submitAction() {
     const target = window.__actionTarget || {};
 
     if (action && action.dangerous) {
-        const label = window.__actionTargetLabel || T('выбранные устройства');
-        if (!confirm(T('Выполнить «%1» для %2?').replace('%1', action.label).replace('%2', label)
-            + '\n\n' + T('Операция необратима.'))) { return; }
+        const label = window.__actionTargetLabel || T('the selected devices');
+        if (!confirm(T('Run “%1” on %2?').replace('%1', action.label).replace('%2', label)
+            + '\n\n' + T('This operation cannot be undone.'))) { return; }
     }
 
     const schedule = ($('#action-schedule') || {}).value || '';
     if (schedule && action && action.dangerous) {
-        toast(T('Задача поставлена на ') + schedule.replace('T', ' '), 'ok');
+        toast(T('The job is scheduled for ') + schedule.replace('T', ' '), 'ok');
     }
 
     const button = $('#action-submit');
@@ -300,7 +300,7 @@ async function submitAction() {
         );
         const data = await api('/api/jobs', { json: payload });
         closeModal('action-modal');
-        toast(T('Задача поставлена в очередь'), 'ok');
+        toast(T('The job has been queued'), 'ok');
         window.location.href = '/jobs/' + data.job_id;
     } catch (err) {
         toast(err.message, 'error');
@@ -449,8 +449,8 @@ function newDevice() {
     const form = $('#device-form');
     form.reset();
     form.dataset.deviceId = '';
-    $('#device-modal-title').textContent = T('Новое устройство');
-    $('#device-password').placeholder = T('пароль API-пользователя');
+    $('#device-modal-title').textContent = T('New device');
+    $('#device-password').placeholder = T('Password for the API user');
     $('#device-form [name=api_port]').value = 8729;
     $('#device-form [name=use_ssl]').checked = true;
     $('#device-form [name=ftp_port]').value = 21;
@@ -481,7 +481,7 @@ async function editDevice(id) {
         const form = $('#device-form');
         form.reset();
         form.dataset.deviceId = id;
-        $('#device-modal-title').textContent = T('Редактирование: ') + data.name;
+        $('#device-modal-title').textContent = T('Editing: ') + data.name;
         ['name', 'host', 'api_port', 'ftp_port', 'ssh_port', 'username', 'comment',
          'latency_targets', 'operator'].forEach((key) => {
             const el = form.querySelector(`[name=${key}]`);
@@ -490,13 +490,13 @@ async function editDevice(id) {
         form.querySelector('[name=group_id]').value = data.group_id || '';
         form.querySelector('[name=use_ssl]').checked = !!data.use_ssl;
         form.querySelector('[name=enabled]').checked = !!data.enabled;
-        $('#device-password').placeholder = T('оставьте пустым, чтобы не менять');
+        $('#device-password').placeholder = T('leave empty to keep it unchanged');
         // Сам ключ панель наружу не отдаёт, приезжает только признак,
         // что он заведён. Пустое поле означает «оставить прежний»
         form.querySelector('[name=ssh_auth]').value = data.ssh_auth || 'password';
         const hint = $('#d-ssh-key-hint');
         if (hint && data.has_ssh_key) {
-            hint.textContent = T('Ключ уже сохранён. Оставьте поле пустым, чтобы не менять его.');
+            hint.textContent = T('A key is already stored. Leave the field empty to keep it.');
         }
         toggleSshKey();
         openModal('device-modal');
@@ -514,7 +514,7 @@ async function saveDevice(event) {
     try {
         await api(url, { method: 'POST', body: new FormData(form) });
         closeModal('device-modal');
-        toast(id ? T('Устройство обновлено') : T('Устройство добавлено'), 'ok');
+        toast(id ? T('Device updated') : T('Device added'), 'ok');
         if ($('#device-rows')) { reloadDeviceRows(); } else { window.location.reload(); }
     } catch (err) {
         toast(err.message, 'error');
@@ -523,11 +523,11 @@ async function saveDevice(event) {
 
 /** Удалить одно устройство. */
 async function deleteDevice(id, name) {
-    if (!confirm(T('Удалить устройство «%s» из Tikpilot?').replace('%s', name)
-        + '\n' + T('На само устройство это не влияет.'))) { return; }
+    if (!confirm(T('Remove device “%s” from Tikpilot²?').replace('%s', name)
+        + '\n' + T('The device itself is not affected.'))) { return; }
     try {
         await api(`/api/devices/${id}/delete`, { method: 'POST' });
-        toast(T('Устройство удалено'), 'ok');
+        toast(T('Device deleted'), 'ok');
         if ($('#device-rows')) { reloadDeviceRows(); } else { window.location.href = '/devices'; }
     } catch (err) {
         toast(err.message, 'error');
@@ -538,10 +538,10 @@ async function deleteDevice(id, name) {
 async function bulkDelete() {
     const ids = selectedDeviceIds();
     if (!ids.length) { return; }
-    if (!confirm(T('Удалить %s устройств(а) из Tikpilot?').replace('%s', ids.length))) { return; }
+    if (!confirm(T('Remove %s device(s) from Tikpilot²?').replace('%s', ids.length))) { return; }
     try {
         await api('/api/devices/bulk-delete', { json: { device_ids: ids } });
-        toast(T('Устройства удалены'), 'ok');
+        toast(T('Devices deleted'), 'ok');
         reloadDeviceRows();
     } catch (err) {
         toast(err.message, 'error');
@@ -555,7 +555,7 @@ async function bulkSetGroup() {
     if (!ids.length) { return; }
     try {
         await api('/api/devices/bulk-group', { json: { device_ids: ids, group_id: groupId || null } });
-        toast(T('Группа изменена'), 'ok');
+        toast(T('Group changed'), 'ok');
         reloadDeviceRows();
     } catch (err) {
         toast(err.message, 'error');
@@ -569,8 +569,8 @@ async function importCsv(event) {
     try {
         const data = await api('/api/devices/import', { method: 'POST', body: new FormData(form) });
         closeModal('import-modal');
-        toast(T('Импортировано устройств: %s').replace('%s', data.created), 'ok');
-        if (data.errors && data.errors.length) { toast(T('Пропущено строк: ') + data.errors.length, 'error'); }
+        toast(T('Devices imported: %s').replace('%s', data.created), 'ok');
+        if (data.errors && data.errors.length) { toast(T('Rows skipped: ') + data.errors.length, 'error'); }
         reloadDeviceRows();
     } catch (err) {
         toast(err.message, 'error');
@@ -583,7 +583,7 @@ function newGroup() {
     const form = $('#group-form');
     form.reset();
     form.dataset.groupId = '';
-    $('#group-modal-title').textContent = T('Новая группа');
+    $('#group-modal-title').textContent = T('New group');
     openModal('group-modal');
 }
 
@@ -594,7 +594,7 @@ function editGroup(id, name, comment, color) {
     form.querySelector('[name=name]').value = name;
     form.querySelector('[name=comment]').value = comment || '';
     form.querySelector('[name=color]').value = color || 'slate';
-    $('#group-modal-title').textContent = T('Редактирование группы');
+    $('#group-modal-title').textContent = T('Editing group');
     openModal('group-modal');
 }
 
@@ -612,8 +612,8 @@ async function saveGroup(event) {
 }
 
 async function deleteGroup(id, name) {
-    if (!confirm(T('Удалить группу «%s»?').replace('%s', name)
-        + '\n' + T('Устройства останутся, но потеряют принадлежность к группе.'))) { return; }
+    if (!confirm(T('Delete group “%s”?').replace('%s', name)
+        + '\n' + T('The devices remain, but lose their group membership.'))) { return; }
     try {
         await api(`/api/groups/${id}/delete`, { method: 'POST' });
         window.location.reload();
@@ -634,13 +634,13 @@ function pollJob(jobId) {
             const percent = job.total ? Math.round((job.done / job.total) * 100) : 0;
 
             $('#job-bar').style.width = percent + '%';
-            $('#job-progress-text').textContent = T('%1 из %2 (%3%)').replace('%1', job.done).replace('%2', job.total).replace('%3', percent);
+            $('#job-progress-text').textContent = T('%1 of %2 (%3%)').replace('%1', job.done).replace('%2', job.total).replace('%3', percent);
             $('#job-ok').textContent = job.ok_count;
             $('#job-fail').textContent = job.fail_count;
 
             const badge = $('#job-status');
             badge.className = 'badge ' + job.status;
-            badge.textContent = { pending: T('В очереди'), running: T('Выполняется'), done: T('Завершена'), cancelled: T('Отменена') }[job.status] || job.status;
+            badge.textContent = { pending: T('Queued'), running: T('Running'), done: T('Finished'), cancelled: T('Cancelled') }[job.status] || job.status;
 
             // Таблицу результатов перезагружаем реже, чем счётчики
             if (ticks % 2 === 0 || job.status === 'done' || job.status === 'cancelled') {
@@ -665,17 +665,17 @@ function pollJob(jobId) {
 
 /** Запросить отмену задачи. */
 async function cancelJob(jobId) {
-    if (!confirm(T('Отменить задачу? Уже начатые устройства доработают до конца.'))) { return; }
+    if (!confirm(T('Cancel the job? Devices already started will finish.'))) { return; }
     try {
         const data = await api(`/api/jobs/${jobId}/cancel`, { method: 'POST' });
         if (data.status === 'cancelled') {
             // Задача не начиналась и закрыта сразу. Список сам не обновляется,
             // поэтому перечитываем страницу: иначе отменённая задача осталась
             // бы на экране как ожидающая
-            toast(T('Задача отменена'), 'ok');
+            toast(T('The job was cancelled'), 'ok');
             window.location.reload();
         } else {
-            toast(T('Отмена запрошена'), 'ok');
+            toast(T('Cancellation requested'), 'ok');
         }
     } catch (err) {
         toast(err.message, 'error');
@@ -804,7 +804,7 @@ async function makePublicLink(groupId) {
         const data = await api(`/api/groups/${groupId}/public-link`, { json: { enabled: true } });
         // Показываем адрес и кладём в буфер: почти всегда его тут же отправляют
         await copyText(data.url);
-        toast(T('Ссылка скопирована: ') + data.url, 'ok');
+        toast(T('Link copied: ') + data.url, 'ok');
         setTimeout(() => window.location.reload(), 1200);
     } catch (err) {
         toast(err.message, 'error');
@@ -813,11 +813,11 @@ async function makePublicLink(groupId) {
 
 /** Отозвать ссылку. Старый адрес перестаёт работать сразу. */
 async function revokePublicLink(groupId, name) {
-    if (!confirm(T('Отозвать публичную ссылку на группу «%s»?').replace('%s', name)
-        + '\n' + T('Старый адрес сразу перестанет работать.'))) { return; }
+    if (!confirm(T('Revoke the public link for group “%s”?').replace('%s', name)
+        + '\n' + T('The old address stops working immediately.'))) { return; }
     try {
         await api(`/api/groups/${groupId}/public-link`, { json: { enabled: false } });
-        toast(T('Ссылка отозвана'), 'ok');
+        toast(T('Link revoked'), 'ok');
         window.location.reload();
     } catch (err) {
         toast(err.message, 'error');
@@ -835,8 +835,8 @@ async function togglePublicOperator(groupId, box) {
     box.disabled = true;
     try {
         const r = await api(`/api/groups/${groupId}/public-operator`, { method: 'POST' });
-        toast(r.enabled ? T('Оператор виден на публичной ссылке')
-                        : T('Оператор скрыт с публичной ссылки'), 'ok');
+        toast(r.enabled ? T('The operator is visible on the public link')
+                        : T('The operator is hidden from the public link'), 'ok');
     } catch (err) {
         box.checked = !wanted;
         toast(err.message, 'error');
@@ -849,7 +849,7 @@ async function togglePublicOperator(groupId, box) {
 async function copyPublicLink(token) {
     const url = window.location.origin + '/status/' + token;
     await copyText(url);
-    toast(T('Ссылка скопирована: ') + url, 'ok');
+    toast(T('Link copied: ') + url, 'ok');
 }
 
 /**
@@ -922,19 +922,19 @@ async function wgSaveHub(deviceId, quiet) {
     if (quiet) { return send(); }
     try {
         await send();
-        toast(T('Настройки хаба сохранены'), 'ok');
+        toast(T('Hub settings saved'), 'ok');
         window.location.reload();
     } catch (err) { toast(err.message, 'error'); }
 }
 
 async function wgSetTunnel(deviceId) {
     const iface = $('#wg-iface').value;
-    if (!iface) { toast(T('Сначала выберите интерфейс'), 'error'); return; }
+    if (!iface) { toast(T('Choose an interface first'), 'error'); return; }
     try {
         await api('/api/wg/tunnel-address', { json: {
             device_id: deviceId, interface: iface, address: $('#wg-tunnel').value,
         }});
-        toast(T('Туннельный адрес записан'), 'ok');
+        toast(T('Tunnel address written'), 'ok');
         window.location.reload();
     } catch (err) { toast(err.message, 'error'); }
 }
@@ -946,15 +946,15 @@ async function wgFirewall(deviceId) {
             interface: $('#wg-iface').value,
             listen_port: $('#wg-port').value,
         }});
-        toast(data.added ? T('Добавлено правил: %s').replace('%s', data.added)
-                         : T('Правила уже на месте'), 'ok');
+        toast(data.added ? T('Rules added: %s').replace('%s', data.added)
+                         : T('The rules are already in place'), 'ok');
         window.location.reload();
     } catch (err) { toast(err.message, 'error'); }
 }
 
 async function wgCreate(deviceId) {
     const name = $('#wg-name').value.trim();
-    if (!name) { toast(T('Укажите название площадки'), 'error'); return; }
+    if (!name) { toast(T('Enter a site name'), 'error'); return; }
     try {
         await wgSaveHub(deviceId, true);
         const data = await api('/api/wg/links', { json: {
@@ -965,7 +965,7 @@ async function wgCreate(deviceId) {
             psk: $('#wg-psk').checked,
         }});
         wgOpenConfig(data);
-        toast(T('Линк создан'), 'ok');
+        toast(T('Link created'), 'ok');
     } catch (err) { toast(err.message, 'error'); }
 }
 
@@ -979,20 +979,20 @@ async function wgScript(name) {
 }
 
 async function wgRemove(name) {
-    if (!confirm(T('Удалить линк «%s»?').replace('%s', name) + '\n'
-        + T('Будут удалены пир и маршруты с меткой этого линка.'))) { return; }
+    if (!confirm(T('Delete link “%s”?').replace('%s', name) + '\n'
+        + T('Its peer and the routes tagged with this link will be removed.'))) { return; }
     try {
         await api('/api/wg/links/delete', { json: { device_id: wgHubId(), name: name } });
-        toast(T('Линк удалён'), 'ok');
+        toast(T('Link deleted'), 'ok');
         window.location.reload();
     } catch (err) { toast(err.message, 'error'); }
 }
 
 async function wgAddRoute(deviceId) {
     const subnet = $('#wg-route').value.trim();
-    if (!subnet) { toast(T('Укажите подсеть'), 'error'); return; }
+    if (!subnet) { toast(T('Enter a subnet'), 'error'); return; }
     const gateway = $('#wg-route-gw').value;
-    if (!gateway) { toast(T('Выберите шлюз'), 'error'); return; }
+    if (!gateway) { toast(T('Pick a gateway'), 'error'); return; }
     try {
         await api('/api/wg/routes', { json: {
             device_id: deviceId, subnet: subnet, gateway: gateway,
@@ -1004,13 +1004,13 @@ async function wgAddRoute(deviceId) {
 async function wgFixGateways(deviceId) {
     try {
         const data = await api('/api/wg/routes/fix-gateways', { json: { device_id: deviceId } });
-        toast(T('Исправлено маршрутов: %s').replace('%s', data.fixed), 'ok');
+        toast(T('Routes fixed: %s').replace('%s', data.fixed), 'ok');
         window.location.reload();
     } catch (err) { toast(err.message, 'error'); }
 }
 
 async function wgRemoveRoute(routeId) {
-    if (!confirm(T('Удалить маршрут?'))) { return; }
+    if (!confirm(T('Delete the route?'))) { return; }
     try {
         await api('/api/wg/routes/delete', { json: { device_id: wgHubId(), id: routeId } });
         window.location.reload();
@@ -1044,7 +1044,7 @@ function wgShowTab(kind) {
 
 async function wgCopyConfig() {
     await copyText($('#wg-config-text').value);
-    toast(T('Скопировано'), 'ok');
+    toast(T('Copied'), 'ok');
 }
 
 /**
@@ -1068,14 +1068,14 @@ function wgDownloadConfig() {
     // Ссылку на объект надо отпустить, иначе содержимое висит в памяти
     // вкладки до её закрытия, а там приватный ключ
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(T('Файл сохранён: %s').replace('%s', link.download), 'ok');
+    toast(T('Saved as %s').replace('%s', link.download), 'ok');
 }
 
 async function wgApplySpoke() {
     const spoke = $('#wg-spoke').value;
-    if (!spoke) { toast(T('Выберите устройство'), 'error'); return; }
-    if (!confirm(T('Выполнить этот скрипт на выбранном роутере?') + '\n'
-        + T('Ошибка в подсетях может отрезать удалённую точку.'))) { return; }
+    if (!spoke) { toast(T('Choose a device'), 'error'); return; }
+    if (!confirm(T('Run this script on the chosen router?') + '\n'
+        + T('A mistake in the subnets can cut off the remote site.'))) { return; }
     try {
         const data = await api('/api/wg/links/apply', {
             json: { spoke_id: parseInt(spoke, 10), script: $('#wg-config-text').value },

@@ -81,7 +81,7 @@ def save(name: str, body: str, note: str = "", marker: str = "",
     name = str(name or "").strip()[:120]
     body = str(body or "").strip()
     if not name or not body:
-        raise ValueError("Нужны название и текст команд")
+        raise ValueError("A name and the command text are required")
 
     marker = ",".join(markers(marker))[:240] or guess_marker(body)
     now = utcnow()

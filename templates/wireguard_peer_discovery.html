@@ -1,19 +1,19 @@
 {% extends "base.html" %}
-{% block title %}MikroTik rilevati · WireGuard · Tikpilot{% endblock %}
+{% block title %}Detected MikroTik · WireGuard · Tikpilot²{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/wireguard_peers.css">{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>{{ "Обнаруженные соседи MikroTik" | t }}</h1>
-        <div class="sub">{{ "MikroTik из сохранённого Neighbor Discovery роутеров всех peer-клиентов выбранного интерфейса." | t }}</div>
+        <h1>{{ "Discovered MikroTik neighbors" | t }}</h1>
+        <div class="sub">{{ "MikroTik devices from the saved Neighbor Discovery of client routers on the selected interface." | t }}</div>
     </div>
     <div class="wg-peer-page-actions">
         <form class="btn-row" id="wg-peer-discovery-select-form" method="get"
               action="/wireguard/peers/discovery">
-            <label class="sr-only" for="wg-peer-discovery-device">{{ "Роутер" | t }}</label>
+            <label class="sr-only" for="wg-peer-discovery-device">{{ "Router" | t }}</label>
             <select id="wg-peer-discovery-device" name="device_id">
-                <option value="0">{{ "Выберите роутер" | t }}</option>
+                <option value="0">{{ "Select a router" | t }}</option>
                 {% for device in devices %}
                 <option value="{{ device.id }}" {% if device.id == device_id %}selected{% endif %}>
                     {{ device.name }} ({{ device.host }})
@@ -21,11 +21,11 @@
                 {% endfor %}
             </select>
             {% if interfaces %}
-            <label class="sr-only" for="wg-peer-discovery-interface">{{ "Интерфейс WireGuard" | t }}</label>
+            <label class="sr-only" for="wg-peer-discovery-interface">{{ "WireGuard interface" | t }}</label>
             <select id="wg-peer-discovery-interface" name="interface">
                 {% for item in interfaces %}
                 <option value="{{ item.name }}" {% if item.name == interface %}selected{% endif %}>
-                    {{ item.name }}{% if item['listen-port'] %} · {{ "порт" | t }} {{ item['listen-port'] }}{% endif %}
+                    {{ item.name }}{% if item['listen-port'] %} · {{ "port" | t }} {{ item['listen-port'] }}{% endif %}
                 </option>
                 {% endfor %}
             </select>
@@ -33,17 +33,17 @@
             <label class="check" for="wg-peer-discovery-hide-known">
                 <input type="checkbox" id="wg-peer-discovery-hide-known" name="hide_known"
                        value="1" {% if hide_known %}checked{% endif %}>
-                <span>{{ "Скрыть устройства, уже добавленные в инвентарь" | t }}</span>
+                <span>{{ "Hide devices already in inventory" | t }}</span>
             </label>
             <label class="check" for="wg-peer-discovery-hide-duplicates">
                 <input type="checkbox" id="wg-peer-discovery-hide-duplicates" name="hide_duplicates"
                        value="1" {% if hide_duplicates %}checked{% endif %}>
-                <span>{{ "Скрыть дубликаты" | t }}</span>
+                <span>{{ "Hide duplicates" | t }}</span>
             </label>
         </form>
         {% if selected_device and interface %}
         <a class="btn" href="/wireguard/peers?device_id={{ device_id }}&amp;interface={{ interface | urlencode }}">
-            {{ "Клиентские peer" | t }}
+            {{ "Client peers" | t }}
         </a>
         {% endif %}
     </div>
@@ -51,11 +51,11 @@
 
 {% if not devices %}
 <div class="panel"><div class="panel-body">
-    <div class="empty">{{ "В инвентаре не найдено активных интерфейсов WireGuard. Выполните проверку и повторите попытку." | t }}</div>
+    <div class="empty">{{ "No active WireGuard interfaces were found in the inventory. Run a check and try again." | t }}</div>
 </div></div>
 {% elif not device_id %}
 <div class="panel"><div class="panel-body">
-    <div class="hint">{{ "Выберите роутер и интерфейс WireGuard, чтобы просмотреть клиентские пиры." | t }}</div>
+    <div class="hint">{{ "Select a router and WireGuard interface to view client peers." | t }}</div>
 </div></div>
 {% elif error %}
 <div class="panel"><div class="panel-body">
@@ -66,13 +66,13 @@
     <h2>
         {{ selected_device.name }}
         <span class="h2-extra muted">
-            {{ interface }} · {{ neighbor_count }} {{ "соседей" | t }}
-            · {{ known_neighbor_count }} {{ "уже в инвентаре" | t }}
+            {{ interface }} · {{ neighbor_count }} {{ "neighbors" | t }}
+            · {{ known_neighbor_count }} {{ "already in inventory" | t }}
         </span>
     </h2>
     <div class="panel-body">
         <p class="small muted">
-            {{ "Показаны MikroTik из сохранённого Neighbor Discovery peer-роутеров. Локальный IP указан только для справки и не используется как endpoint." | t }}
+            {{ "MikroTik devices shown here come from saved Neighbor Discovery on peer routers. Their local IP is informational only and is not used as an endpoint." | t }}
         </p>
         {% if discovered_neighbors %}
         {% for group in discovered_neighbors %}
@@ -91,11 +91,11 @@
                 <table>
                     <thead>
                     <tr>
-                        <th>{{ "Устройство" | t }}</th>
-                        <th>{{ "Обнаружено" | t }}</th>
-                        <th>{{ "Плата / RouterOS" | t }}</th>
-                        <th>{{ "Устройство в инвентаре" | t }}</th>
-                        <th>{{ "Peer WireGuard" | t }}</th>
+                        <th>{{ "Device" | t }}</th>
+                        <th>{{ "Discovered" | t }}</th>
+                        <th>{{ "Board / RouterOS" | t }}</th>
+                        <th>{{ "Inventory device" | t }}</th>
+                        <th>{{ "WireGuard peer" | t }}</th>
                         <th class="no-sort"></th>
                     </tr>
                     </thead>
@@ -109,7 +109,7 @@
                             {% endif %}
                         </td>
                         <td>
-                            <div class="mono">{{ neighbor.address or _("IP отсутствует") }}</div>
+                            <div class="mono">{{ neighbor.address or _("IP missing") }}</div>
                             <div class="small muted">{{ neighbor.interface }}</div>
                         </td>
                         <td class="small">
@@ -118,20 +118,20 @@
                         </td>
                         <td>
                             {% if neighbor.already_known %}
-                            <span class="badge online">{{ "Уже в инвентаре" | t }}</span>
+                            <span class="badge online">{{ "Already in inventory" | t }}</span>
                             <ul class="wg-peer-discovery-known-devices">
                                 {% for known_device in neighbor.known_devices %}
                                 <li><a href="/devices/{{ known_device.id }}">{{ known_device.name }}</a></li>
                                 {% endfor %}
                             </ul>
                             {% else %}
-                            <span class="badge unknown">{{ "Новый" | t }}</span>
+                            <span class="badge unknown">{{ "New" | t }}</span>
                             {% endif %}
                         </td>
                         <td class="small">
                             <span class="mono">{{ neighbor.peer_name }}</span>
                             {% if neighbor.peer_exists %}
-                            <div class="badge unknown">{{ "Конфигурация уже создана" | t }}</div>
+                            <div class="badge unknown">{{ "Configuration already generated" | t }}</div>
                             {% endif %}
                         </td>
                         <td class="nowrap">
@@ -139,15 +139,15 @@
                                 <span class="muted">—</span>
                             {% elif neighbor.peer_exists %}
                                 <a class="btn" href="/wireguard/peers?device_id={{ device_id }}&amp;interface={{ interface | urlencode }}">
-                                    {{ "Открыть peer" | t }}
+                                    {{ "Open peer" | t }}
                                 </a>
                             {% elif can_create_peer %}
                                 <a class="btn primary"
                                    href="/wireguard/peers?device_id={{ device_id }}&amp;interface={{ interface | urlencode }}&amp;create_name={{ neighbor.peer_name | urlencode }}">
-                                    {{ "Создать peer и конфигурацию" | t }}
+                                    {{ "Create peer and configuration" | t }}
                                 </a>
                             {% else %}
-                                <span class="muted">{{ "Сначала настройте endpoint, ключ и адрес WireGuard родителя" | t }}</span>
+                                <span class="muted">{{ "Set the parent WireGuard endpoint, key, and address first." | t }}</span>
                             {% endif %}
                         </td>
                     </tr>
@@ -158,9 +158,9 @@
         </details>
         {% endfor %}
         {% elif hide_known or hide_duplicates %}
-        <div class="empty">{{ "Нет соседей MikroTik для отображения с активным фильтром." | t }}</div>
+        <div class="empty">{{ "No MikroTik neighbors to show with the active filter." | t }}</div>
         {% else %}
-        <div class="empty">{{ "В сохранённом Neighbor Discovery выбранных peer нет соседей MikroTik." | t }}</div>
+        <div class="empty">{{ "No MikroTik neighbors were found in saved Neighbor Discovery for the selected peers." | t }}</div>
         {% endif %}
     </div>
 </div>

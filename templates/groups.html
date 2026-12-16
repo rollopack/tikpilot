@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Группы · Tikpilot{% endblock %}
+{% block title %}Groups · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Группы</h1>
-        <div class="sub">Логическое объединение устройств для массовых операций</div>
+        <h1>Groups</h1>
+        <div class="sub">A logical grouping of devices for bulk operations</div>
     </div>
-    <button class="btn primary" onclick="newGroup()">+ Новая группа</button>
+    <button class="btn primary" onclick="newGroup()">+ New group</button>
 </div>
 
 <div class="panel">
@@ -15,13 +15,13 @@
     <table class="sortable">
         <thead>
         <tr>
-            <th>Название</th>
-            <th>Комментарий</th>
-            <th class="nowrap">Устройств</th>
-            <th class="nowrap">Онлайн</th>
-            <th class="nowrap">Оффлайн</th>
-            <th class="no-sort">Массовые действия</th>
-            {% if can("groups.manage") %}<th class="no-sort">Публичная ссылка</th>{% endif %}
+            <th>Name</th>
+            <th>Comment</th>
+            <th class="nowrap">Devices</th>
+            <th class="nowrap">Online</th>
+            <th class="nowrap">Offline</th>
+            <th class="no-sort">Bulk actions</th>
+            {% if can("groups.manage") %}<th class="no-sort">Public link</th>{% endif %}
             <th class="no-sort"></th>
         </tr>
         </thead>
@@ -35,65 +35,65 @@
                 <td style="color:var(--err)">{{ g.offline or 0 }}</td>
                 <td class="nowrap">
                     <button class="btn sm primary"
-                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("группа «%(p0)s» (%(p1)s шт.)", p0=(g.name), p1=(g.total)) }}')">
-                        Действие
+                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("group “%(p0)s” (%(p1)s)", p0=(g.name), p1=(g.total)) }}')">
+                        Action
                     </button>
                     <button class="btn sm"
-                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("группа «%(p0)s»", p0=(g.name)) }}', 'check')">Проверить</button>
+                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("group “%(p0)s”", p0=(g.name)) }}', 'check')">Check</button>
                     <button class="btn sm"
-                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("группа «%(p0)s»", p0=(g.name)) }}', 'backup')">Бэкап</button>
+                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("group “%(p0)s”", p0=(g.name)) }}', 'backup')">Backup</button>
                     <button class="btn sm danger"
-                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("группа «%(p0)s» (%(p1)s шт.)", p0=(g.name), p1=(g.total)) }}', 'reboot')">Ребут</button>
+                            onclick="openActionModal({group_id: {{ g.id }} }, '{{ _("group “%(p0)s” (%(p1)s)", p0=(g.name), p1=(g.total)) }}', 'reboot')">Reboot</button>
                 </td>
                 {% if can("groups.manage") %}
                 <td class="nowrap">
                     {% if g.public_token %}
-                        <button class="btn sm" data-copy-link="{{ g.public_token }}">Скопировать</button>
-                        <button class="btn sm" data-new-link="{{ g.id }}">Обновить</button>
+                        <button class="btn sm" data-copy-link="{{ g.public_token }}">Copy</button>
+                        <button class="btn sm" data-new-link="{{ g.id }}">Update</button>
                         <button class="btn sm danger" data-revoke-link="{{ g.id }}"
-                                data-name="{{ g.name }}">Отозвать</button>
+                                data-name="{{ g.name }}">Revoke</button>
                         {# Оператор на публичной странице по галочке и по одной
                            группе: подрядчику магазинов знать, чей канал, полезно,
                            а на удалённых точках это лишние сведения о сети #}
                         <label class="small" style="display:block;margin-top:4px">
                             <input type="checkbox" {% if g.public_show_operator %}checked{% endif %}
                                    onchange="togglePublicOperator({{ g.id }}, this)">
-                            показывать оператора
+                             show the operator
                         </label>
                         {% set v = visits.get(g.id) %}
                         <div class="small muted" style="margin-top:3px">
                             {% if g.public_last_seen %}
-                                открывали {{ g.public_last_seen | dt_short }} ·
-                                за сутки {{ (v.day if v else 0) or 0 }},
-                                за неделю {{ (v.week if v else 0) or 0 }}
+                                opened {{ g.public_last_seen | dt_short }} ·
+                                last 24 hours {{ (v.day if v else 0) or 0 }},
+                                last week {{ (v.week if v else 0) or 0 }}
                             {% else %}
-                                ни разу не открывали
+                                never opened
                             {% endif %}
                             {% if can("visits.view") %}
                                 {% set now_watching = watching.get(g.id) or 0 %}
                                 <br>
                                 {% if now_watching %}
                                     <span class="dot-live"></span>
-                                    <a href="/logs/visits?group_id={{ g.id }}">смотрят сейчас: {{ now_watching }}</a>
+                                    <a href="/logs/visits?group_id={{ g.id }}">watching now: {{ now_watching }}</a>
                                 {% else %}
-                                    <a href="/logs/visits?group_id={{ g.id }}">кто заходил</a>
+                                    <a href="/logs/visits?group_id={{ g.id }}">who visited</a>
                                 {% endif %}
                             {% endif %}
                         </div>
                     {% else %}
-                        <button class="btn sm" data-new-link="{{ g.id }}">Создать</button>
+                        <button class="btn sm" data-new-link="{{ g.id }}">Create</button>
                     {% endif %}
                 </td>
                 {% endif %}
                 <td class="nowrap">
                     {# Значения передаются через data-атрибуты — они экранируются как HTML #}
                     <button class="btn sm" data-edit-group="{{ g.id }}" data-name="{{ g.name }}"
-                            data-comment="{{ g.comment or '' }}" data-color="{{ g.color }}">Изменить</button>
+                            data-comment="{{ g.comment or '' }}" data-color="{{ g.color }}">Edit</button>
                     <button class="btn sm danger" data-delete-group="{{ g.id }}" data-name="{{ g.name }}">×</button>
                 </td>
             </tr>
         {% else %}
-            <tr><td colspan="8" class="empty">Групп пока нет. Создайте первую, например «Core» или «Регион-1»</td></tr>
+            <tr><td colspan="8" class="empty">No groups yet. Create the first one, for example “Core” or “Region-1”</td></tr>
         {% endfor %}
         </tbody>
     </table>
@@ -101,15 +101,14 @@
 {% if can("groups.manage") %}
 <div class="panel-body">
     <div class="hint">
-        Публичная ссылка открывает лист состояния группы без входа: имена точек,
-        в сети они или нет и с какого времени. Ни адресов, ни версий, ни
-        управления там нет. Годится, чтобы дать подрядчикам. Ссылка отзывается
-        одним нажатием, старый адрес сразу перестаёт работать.
+        A public link opens the group's status page without sign-in: site names,
+        whether they are online, and since when. It shows no addresses, versions,
+        or controls. Share it with contractors if useful. Revoke the link with
+        one click; the old address stops working immediately.
         <br>
-        Счётчик показывает открытия людьми, а не запросы: страница обновляется
-        сама раз в минуту, и забытая открытой вкладка считается одним
-        обращением. Резкий рост означает, что адрес разошёлся дальше, чем вы
-        рассчитывали.
+        The counter counts human visits, not requests: the page refreshes itself
+        once a minute, so a tab left open counts as one visit. A sudden increase
+        means the link has spread further than expected.
     </div>
 </div>
 {% endif %}
@@ -117,37 +116,37 @@
 
 {% if ungrouped %}
 <div class="panel"><div class="panel-body">
-    Без группы: <a href="/devices?group_id=none"><strong>{{ ungrouped }}</strong> {{ ungrouped | plural('устройство', 'устройства', 'устройств') }}</a>
+    Ungrouped: <a href="/devices?group_id=none"><strong>{{ ungrouped }}</strong> {{ ungrouped | plural('device', 'devices', 'devices') }}</a>
 </div></div>
 {% endif %}
 
-<!-- --------------------------------------------------------- окно группы -->
+<!-- --------------------------------------------------------- group modal -->
 <div class="modal-backdrop" id="group-modal">
     <div class="modal">
         <form id="group-form" onsubmit="saveGroup(event)">
             <header>
-                <h3 id="group-modal-title">Новая группа</h3>
+                <h3 id="group-modal-title">New group</h3>
                 <button type="button" class="close-x" onclick="closeModal('group-modal')">&times;</button>
             </header>
             <div class="body">
                 <div class="field">
-                    <label for="g-name">Название *</label>
+                    <label for="g-name">Name *</label>
                     <input type="text" id="g-name" name="name" required placeholder="Core">
                 </div>
                 <div class="field">
-                    <label for="g-comment">Комментарий</label>
-                    <input type="text" id="g-comment" name="comment" placeholder="магистральное оборудование">
+                    <label for="g-comment">Comment</label>
+                    <input type="text" id="g-comment" name="comment" placeholder="backbone equipment">
                 </div>
                 <div class="field">
-                    <label for="g-color">Цвет метки</label>
+                    <label for="g-color">Label colour</label>
                     <select id="g-color" name="color">
                         {% for c in colors %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
                     </select>
                 </div>
             </div>
             <footer>
-                <button type="button" class="btn" onclick="closeModal('group-modal')">Отмена</button>
-                <button type="submit" class="btn primary">Сохранить</button>
+                <button type="button" class="btn" onclick="closeModal('group-modal')">Cancel</button>
+                <button type="submit" class="btn primary">Save</button>
             </footer>
         </form>
     </div>

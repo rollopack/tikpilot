@@ -9,7 +9,7 @@ from typing import Any, Iterable
 def _text(field: bytes, value: str) -> bytes:
     encoded = value.encode("utf-8")
     if len(encoded) > 255:
-        raise ValueError("Winbox: значение поля превышает 255 байт UTF-8")
+        raise ValueError("Winbox: a field exceeds 255 UTF-8 bytes.")
     return field + bytes([len(encoded)]) + encoded
 
 

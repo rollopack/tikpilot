@@ -1,15 +1,14 @@
-"""
-Фоновый исполнитель массовых задач.
+"""Background executor for bulk jobs.
 
-Устройство очереди максимально простое и не требует Redis/Celery:
+The queue is intentionally simple and does not need Redis or Celery:
 
-  * задача и её элементы кладутся в SQLite (таблицы jobs и job_items);
-  * один поток-диспетчер раз в секунду забирает задачи со статусом pending;
-  * элементы задачи раскладываются по ThreadPoolExecutor (MAX_WORKERS потоков);
-  * прогресс пишется в БД, интерфейс опрашивает его через HTMX.
+  * jobs and their items are stored in SQLite (jobs and job_items tables);
+  * one dispatcher thread checks for pending jobs every second;
+  * job items are distributed across a ThreadPoolExecutor (MAX_WORKERS);
+  * progress is stored in the database and polled by the interface through HTMX.
 
-Плюс такого подхода: задачи переживают перезагрузку страницы, видны всем
-администраторам и не теряются при завершении HTTP-запроса.
+Jobs survive page reloads, are visible to all administrators, and do not depend
+on the lifetime of the HTTP request that created them.
 """
 
 from __future__ import annotations
@@ -17,7 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
-import time  # noqa: F401 — используется для пауз между пачками
+import time  # noqa: F401 - used for pauses between batches
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -40,20 +39,20 @@ from .mikrotik import DeviceError, MikroTik
 
 log = logging.getLogger("tikpilot.worker")
 
-# Событие «появилась новая задача» — чтобы не ждать следующего тика опроса
+# Wake the dispatcher as soon as a new job is queued.
 _wakeup = threading.Event()
 _stop = threading.Event()
 _threads: list[threading.Thread] = []
 
 
-# --------------------------------------------------------------- API воркера
+# --------------------------------------------------------------- worker API
 def notify() -> None:
-    """Разбудить диспетчер сразу после постановки задачи."""
+    """Wake the dispatcher as soon as a job is queued."""
     _wakeup.set()
 
 
 def start() -> None:
-    """Запустить фоновые потоки (вызывается на старте FastAPI)."""
+    """Start background threads during FastAPI startup."""
     if _threads:
         return
     _stop.clear()
@@ -72,11 +71,11 @@ def start() -> None:
     watcher = threading.Thread(target=_alerts_loop, name="alerts", daemon=True)
     watcher.start()
     _threads.append(watcher)
-    log.info("Фоновый воркер запущен (потоков: %s)", settings.max_workers)
+    log.info("Background worker started (threads: %s)", settings.max_workers)
 
 
 def stop() -> None:
-    """Остановить фоновые потоки (вызывается при завершении приложения)."""
+    """Stop background threads during application shutdown."""
     _stop.set()
     _wakeup.set()
     for thread in _threads:
@@ -84,7 +83,7 @@ def stop() -> None:
     _threads.clear()
 
 
-# ------------------------------------------------------------ создание задачи
+# ------------------------------------------------------------ job creation
 def create_job(
     action_name: str,
     device_ids: list[int],
@@ -94,13 +93,13 @@ def create_job(
     schedule_id: int | None = None,
 ) -> int:
     """
-    Поставить массовую задачу в очередь.
+    Queue a bulk job.
 
-    Возвращает id задачи; фактическое выполнение начнётся в фоне.
+    Return the job ID. Execution starts in the background.
     """
     action = get_action(action_name)
     if not device_ids:
-        raise ValueError("Не выбрано ни одного устройства")
+        raise ValueError("No device was selected")
 
     placeholders = ",".join("?" * len(device_ids))
     devices = query(
@@ -109,7 +108,7 @@ def create_job(
         device_ids,
     )
     if not devices:
-        raise ValueError("Выбранные устройства не найдены или отключены")
+        raise ValueError("The selected devices were not found or are disabled")
 
     job_id = execute(
         "INSERT INTO jobs (action, action_label, params_json, username, status, total, "
@@ -125,7 +124,7 @@ def create_job(
             utcnow(),
         ),
     )
-    # Одним пакетом — при задаче на сотни устройств это заметно быстрее
+    # Insert items in one batch; this is faster for jobs covering hundreds of devices.
     execute_many(
         "INSERT INTO job_items (job_id, device_id, device_name, device_host, status) "
         "VALUES (?,?,?,?, 'pending')",
@@ -137,20 +136,18 @@ def create_job(
 
 def cancel_job(job_id: int) -> None:
     """
-    Отменить задачу.
+    Cancel a job.
 
-    Идущая задача только помечается: устройства, которые уже в работе,
-    доводятся до конца, прерывать их на середине опаснее, чем дождаться.
-    Остальные пропускаются.
+    A running job is marked for cancellation. Devices already being processed
+    finish their current operation; interrupting them mid-operation is riskier.
+    Remaining devices are skipped.
 
-    Задача, которая ещё не начиналась, закрывается сразу. Раньше она тоже
-    только помечалась и оставалась в очереди до своего часа: человек жал
-    «отменить», видел «отмена запрошена», а задача, поставленная на 02:00,
-    так и висела в списке до двух ночи.
+    A job that has not started is closed immediately. Previously it was only
+    marked for cancellation and stayed queued until its scheduled time.
 
-    Условие `status='pending'` в самом запросе не случайно: между проверкой
-    и записью диспетчер успевает взять задачу в работу, и тогда закрывать
-    её как неначатую уже нельзя. База решает это за нас одним действием.
+    The `status='pending'` condition is part of the update to avoid a race:
+    the dispatcher may start the job between a separate check and update.
+    The database handles that atomically.
     """
     execute(
         "UPDATE jobs SET cancel_flag = 1 WHERE id = ? AND status IN ('pending','running')",
@@ -162,22 +159,22 @@ def cancel_job(job_id: int) -> None:
         (utcnow(), job_id),
     )
     if closed:
-        # Устройства этой задачи так и не начинали трогать
+        # No devices in this job have been processed.
         execute(
-            "UPDATE job_items SET status='skipped', result='Задача отменена', "
+            "UPDATE job_items SET status='skipped', result='Job cancelled', "
             "finished_at=? WHERE job_id=? AND status='pending'",
             (utcnow(), job_id),
         )
         execute("UPDATE jobs SET done = total WHERE id = ?", (job_id,))
 
 
-# ------------------------------------------------------------------- циклы
+# ------------------------------------------------------------------- loops
 def _dispatch_loop() -> None:
-    """Главный цикл: ищет задачи в очереди и выполняет их по одной."""
+    """Find queued jobs and run them one at a time."""
     while not _stop.is_set():
         try:
-            # Отложенные задачи ждут своего времени: обновлять парк удобнее
-            # ночью, когда точки не работают с посетителями.
+            # Scheduled jobs wait until their start time. Maintenance is often
+            # scheduled overnight, when sites have fewer active users.
             row = query_one(
                 "SELECT id FROM jobs WHERE status = 'pending' "
                 "AND (scheduled_at IS NULL OR scheduled_at <= datetime('now')) "
@@ -188,40 +185,39 @@ def _dispatch_loop() -> None:
                 _wakeup.clear()
                 continue
             _run_job(int(row["id"]))
-        except Exception:  # noqa: BLE001 — диспетчер не должен умирать
-            log.exception("Ошибка диспетчера задач")
+        except Exception:  # noqa: BLE001 - the dispatcher must keep running
+            log.exception("Job dispatcher error")
             time.sleep(2)
 
 
 def _housekeeping_loop() -> None:
-    """Раз в час подчищаем старую историю и смотрим на базу вендоров."""
+    """Prune old history and refresh the vendor database once an hour."""
     from . import vendors
 
     while not _stop.is_set():
         try:
             cleanup_old_jobs()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка очистки истории")
+            log.exception("History cleanup error")
         try:
-            # Реестры IEEE меняются медленно, поэтому проверка дешёвая:
-            # скачивание начинается, только если базе больше месяца
+            # IEEE registries change slowly, so this check is inexpensive.
+            # Download only when the local database is more than a month old.
             vendors.refresh_if_stale()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка обновления базы вендоров")
+            log.exception("Vendor database refresh error")
         _stop.wait(timeout=3600)
 
 
 def _alerts_loop() -> None:
     """
-    Раз в минуту пересчитываем пороги.
+    Recalculate alert thresholds once a minute.
 
-    Отдельным потоком, а не внутри обхода: обход бывает занят полсотни
-    точек подряд, а выдержка правила меряется минутами, и опаздывать
-    на пять минут из-за чужой очереди она не должна. Само вычисление
-    ходит только в базу, сети тут нет вовсе.
+    Run this separately from device polling: a poll can spend time on dozens of
+    devices, while alert duration is measured in minutes and should not drift
+    because of a long queue. This calculation uses the database only.
     """
-    # Импорт под другим именем: в этом модуле уже есть своя notify(),
-    # которая будит диспетчер, и путать их не стоит
+    # Import with an alias because this module has its own notify() function
+    # for waking the job dispatcher.
     from . import alerts
     from . import notify as notifier
 
@@ -229,37 +225,34 @@ def _alerts_loop() -> None:
         try:
             alerts.evaluate()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка проверки порогов")
+            log.exception("Alert threshold check failed")
         try:
-            # Своё место на диске проверяем здесь же: кончится оно -
-            # встанет вся панель, а узнать об этом постфактум поздно
+            # Check panel disk space here too. If the disk fills, the whole
+            # application can fail, so detect it early.
             alerts.check_panel_disk()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка проверки места на диске")
+            log.exception("Disk space check failed")
         try:
-            # Отправка живёт в том же потоке: считать пороги и рассылать
-            # накопившееся в разных потоках незачем, а порядок «сначала
-            # посчитали, потом отправили» тут единственно правильный
+            # Send notifications in this thread after calculating thresholds;
+            # keeping that order avoids unnecessary cross-thread coordination.
             notifier.dispatch()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка отправки уведомлений")
+            log.exception("Notification delivery failed")
         try:
-            # Сигнал живости не зависит от уведомлений: тот рассказывает
-            # о парке, а этот о самой панели
+            # The heartbeat describes the panel itself, not the router fleet.
             notifier.heartbeat()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка сигнала живости")
+            log.exception("Panel heartbeat failed")
         _stop.wait(timeout=60)
 
 
 def _rollback_loop() -> None:
     """
-    Раз в минуту закрываем просроченные страховки.
+    Close expired rollback safeguards once a minute.
 
-    Панель не может увидеть, что роутер откатился: связи с ним в этот
-    момент как раз нет. Но она знает срок, а значит может честно записать
-    «подтверждения не было» вместо того, чтобы вечно показывать страховку
-    взведённой.
+    The panel cannot see the router perform a rollback because the connection
+    is down at that moment. It does know the deadline, so it can record that no
+    confirmation arrived instead of showing the safeguard as armed forever.
     """
     from . import rollback
 
@@ -267,39 +260,38 @@ def _rollback_loop() -> None:
         try:
             rollback.sweep()
         except Exception:  # noqa: BLE001
-            log.exception("Ошибка обхода страховок")
+            log.exception("Rollback safeguard check failed")
         _stop.wait(timeout=60)
 
 
 def _schedule_loop() -> None:
     """
-    Раз в полминуты смотрим, не наступило ли время какого-нибудь правила.
+    Check every thirty seconds whether a scheduled rule is due.
 
-    Отдельный поток, а не проверка внутри диспетчера: диспетчер во время
-    массового обновления парка занят часами, и расписание, привязанное
-    к нему, в такие сутки просто не сработало бы.
+    Use a separate thread rather than the job dispatcher. A bulk fleet update
+    can keep the dispatcher busy for hours and cause scheduled jobs to be
+    missed.
     """
     while not _stop.is_set():
         try:
             run_due_schedules()
-        except Exception:  # noqa: BLE001 — расписание не должно ронять поток
-            log.exception("Ошибка расписания бэкапов")
+        except Exception:  # noqa: BLE001 - a schedule must not stop the thread
+            log.exception("Backup scheduler error")
         _stop.wait(timeout=30)
 
 
 def run_due_schedules(now: Any = None) -> list[int]:
     """
-    Запустить все правила, чьё время пришло. Возвращает их номера.
+    Run all due rules and return their IDs.
 
-    Время следующего запуска пересчитывается сразу, до самой работы:
-    если панель перезапустят посреди снятия бэкапов, правило не пойдёт
-    по второму кругу.
+    Calculate the next run time before starting work. If the panel restarts
+    during a backup, the rule will not run twice.
     """
     started = []
     for row in query("SELECT * FROM backup_schedules WHERE enabled = 1"):
         if row["next_run_at"] is None:
-            # Время ещё не рассчитано (правило только что создано вручную
-            # в базе или обновилась программа) — считаем и ждём следующего раза
+            # No next-run time exists yet, for example after manual creation or
+            # an application update. Calculate it and wait for the next run.
             execute(
                 "UPDATE backup_schedules SET next_run_at = ? WHERE id = ?",
                 (schedules.next_run(row["at_time"], schedules.parse_days(row["days"])), row["id"]),
@@ -323,20 +315,20 @@ def run_due_schedules(now: Any = None) -> list[int]:
 
 
 def _run_schedule(rule: dict[str, Any]) -> None:
-    """Отработать одно правило: архив панели или задача бэкапа устройств."""
+    """Run one rule: create a panel archive or queue a device backup job."""
     from . import panelbackup
 
-    name = rule.get("name") or f"правило {rule['id']}"
+    name = rule.get("name") or f"rule {rule['id']}"
 
     if rule["target"] == schedules.TARGET_PANEL:
         try:
             path = panelbackup.build()
             removed = panelbackup.prune(int(rule["keep"] or 0))
-            result = "архив %s, удалено старых: %d" % (path.name, removed)
-        except Exception as exc:  # noqa: BLE001 — причину показываем в интерфейсе
-            result = f"ошибка: {exc}"
+            result = "Panel archive %s; removed old copies: %d" % (path.name, removed)
+        except Exception as exc:  # noqa: BLE001 - show the cause in the interface
+            result = f"Error: {exc}"
         _schedule_result(rule["id"], result)
-        log_audit("расписание", "Архив панели по расписанию", name, result)
+        log_audit("scheduler", "Panel archive on schedule", name, result)
         return
 
     where, params = "", []
@@ -345,7 +337,7 @@ def _run_schedule(rule: dict[str, Any]) -> None:
 
     devices = query(f"SELECT id FROM devices WHERE enabled = 1{where}", tuple(params))
     if not devices:
-        _schedule_result(rule["id"], "устройств нет")
+        _schedule_result(rule["id"], "no devices")
         return
 
     try:
@@ -357,28 +349,28 @@ def _run_schedule(rule: dict[str, Any]) -> None:
                 "do_export": "1" if rule["do_export"] else "",
                 "show_sensitive": "1" if rule["do_export"] and rule["show_sensitive"] else "",
             },
-            "расписание",
+            "scheduler",
             schedule_id=int(rule["id"]),
         )
     except ValueError as exc:
-        _schedule_result(rule["id"], f"ошибка: {exc}")
+        _schedule_result(rule["id"], f"Error: {exc}")
         return
 
-    _schedule_result(rule["id"], "задача %d, устройств: %d" % (job_id, len(devices)))
-    log_audit("расписание", "Бэкап по расписанию", name, f"задача {job_id}")
+    _schedule_result(rule["id"], "Job %d, devices: %d" % (job_id, len(devices)))
+    log_audit("scheduler", "Backup on schedule", name, f"job {job_id}")
 
 
 def prune_backups(device_ids: list[int], keep: int) -> int:
     """
-    Оставить только `keep` последних бэкапов на устройство и вид.
+    Keep only the latest `keep` backups for each device and backup type.
 
-    Считаем по видам отдельно: у бинарного бэкапа и текстового export
-    разное назначение, и «последние 14 файлов» вперемешку означало бы
-    семь копий каждого вида в удачном случае и ни одного export в плохом.
+    Count each type separately. Binary backups and text exports serve different
+    purposes, so keeping the latest 14 files regardless of type could leave
+    only seven of each or no exports at all.
 
-    Файл удаляется вместе с записью. Запись без файла хуже, чем нет
-    записи вовсе: человек увидит копию в списке, понадеется на неё
-    и обнаружит пустоту, когда будет поздно.
+    Delete each file along with its database row. A row without a file is worse
+    than no row: someone may rely on the listed backup and discover it is
+    missing when it is too late.
     """
     if keep <= 0 or not device_ids:
         return 0
@@ -408,18 +400,18 @@ def prune_backups(device_ids: list[int], keep: int) -> int:
 
 
 def _schedule_result(schedule_id: int, text: str) -> None:
-    """Запомнить итог последнего запуска правила — он виден в интерфейсе."""
+    """Store the result of the rule's last run for display in the interface."""
     execute("UPDATE backup_schedules SET last_result = ? WHERE id = ?", (text, schedule_id))
 
 
 def _run_job(job_id: int) -> None:
-    """Выполнить одну задачу целиком: разложить устройства по пулу потоков."""
+    """Run a whole job by distributing its devices across the worker pool."""
     job = query_one("SELECT * FROM jobs WHERE id = ?", (job_id,))
     if job is None:
         return
 
     execute("UPDATE jobs SET status='running', started_at=? WHERE id=?", (utcnow(), job_id))
-    log.info("Задача %s «%s»: начата, устройств %s (запустил %s)",
+    log.info("Job %s “%s”: started, %s devices (started by %s)",
              job_id, job["action_label"], job["total"], job["username"])
 
     try:
@@ -437,22 +429,21 @@ def _run_job(job_id: int) -> None:
 
     params = json.loads(job["params_json"] or "{}")
     params["_job_id"] = job_id
-    # Кто запустил: нужно действиям, которые сами пишут в журнал от его имени
+    # Some actions write audit entries on behalf of the user who started the job.
     params["_username"] = job["username"] or ""
 
     items = query("SELECT * FROM job_items WHERE job_id = ? ORDER BY id", (job_id,))
 
-    # Пачки: любое действие может объявить параметры batch_size и batch_pause.
-    # Это удобно для опасных операций — обновления, перезагрузки: устройства
-    # обрабатываются группами с паузой, и есть время остановиться.
+    # Actions can declare batch_size and batch_pause for operations such as
+    # upgrades or reboots. Process devices in groups with a pause to allow
+    # the operator time to stop the job.
     batch_size = _as_int(params.get("batch_size"), 0)
     batch_pause = _as_int(params.get("batch_pause"), 0)
 
-    # Есть действия, которые нельзя выполнять одновременно на нескольких
-    # точках, даже когда все они доступны. Пример - тест скорости: двенадцать
-    # точек, меряющих полосу до одной и той же цели, делят её канал между
-    # собой, и панель получает двенадцать заниженных чисел, каждое из которых
-    # выглядит как измерение. Такие действия объявляют serial и идут по одной
+    # Some actions must not run on multiple devices at once, even when all are
+    # available. For example, simultaneous bandwidth tests to the same target
+    # compete for its link and produce misleadingly low measurements. Such
+    # actions declare serial and run one device at a time.
     if getattr(action, "serial", False):
         batch_size = 1
     batches = (
@@ -465,10 +456,10 @@ def _run_job(job_id: int) -> None:
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tikpilot") as pool:
             list(pool.map(lambda item: _run_item(job_id, action, dict(item), params), batch))
 
-        # Пауза перед следующей пачкой — прерывается, если задачу отменили
+        # Pause before the next batch, unless the job has been cancelled.
         is_last = index == len(batches) - 1
         if batch_pause > 0 and not is_last and not _is_cancelled(job_id):
-            log.info("Задача %s: пачка %s/%s готова, пауза %s с",
+            log.info("Job %s: batch %s/%s complete, pausing for %s s",
                      job_id, index + 1, len(batches), batch_pause)
             for _ in range(batch_pause):
                 if _stop.is_set() or _is_cancelled(job_id):
@@ -479,18 +470,17 @@ def _run_job(job_id: int) -> None:
     final_status = "cancelled" if cancelled and cancelled["cancel_flag"] else "done"
     totals = query_one(
         "SELECT ok_count, fail_count FROM jobs WHERE id = ?", (job_id,)) or {}
-    log.info("Задача %s «%s»: %s, успешно %s, с ошибкой %s",
+    log.info("Job %s “%s”: %s, %s succeeded, %s failed",
              job_id, job["action_label"],
-             "отменена" if final_status == "cancelled" else "завершена",
+             "cancelled" if final_status == "cancelled" else "completed",
              totals["ok_count"], totals["fail_count"])
     execute(
         "UPDATE jobs SET status=?, finished_at=? WHERE id=?",
         (final_status, utcnow(), job_id),
     )
 
-    # Чистим лишние копии сразу после снятия новых, а не по расписанию
-    # отдельно: так на диске никогда не оказывается больше файлов, чем
-    # человек разрешил хранить
+    # Prune old copies immediately after creating new ones, so the number of
+    # files on disk never exceeds the configured retention limit.
     if job["schedule_id"]:
         rule = query_one(
             "SELECT keep FROM backup_schedules WHERE id = ?", (job["schedule_id"],))
@@ -498,17 +488,17 @@ def _run_job(job_id: int) -> None:
             removed = prune_backups(
                 [int(i["device_id"]) for i in items if i["device_id"]], int(rule["keep"] or 0))
             if removed:
-                log.info("Расписание %s: удалено старых копий %d", job["schedule_id"], removed)
+                log.info("Schedule %s: pruned %d old copies", job["schedule_id"], removed)
 
 
 def _is_cancelled(job_id: int) -> bool:
-    """Запрошена ли отмена задачи."""
+    """Return whether cancellation has been requested for a job."""
     row = query_one("SELECT cancel_flag FROM jobs WHERE id = ?", (job_id,))
     return bool(row and row["cancel_flag"])
 
 
 def _as_int(value: Any, default: int) -> int:
-    """Мягкое приведение параметра задачи к целому числу."""
+    """Convert a job parameter to an integer, falling back on invalid input."""
     try:
         return int(str(value).strip())
     except (TypeError, ValueError):
@@ -516,13 +506,13 @@ def _as_int(value: Any, default: int) -> int:
 
 
 def _run_item(job_id: int, action, item: dict[str, Any], params: dict[str, Any]) -> None:
-    """Обработать одно устройство в рамках задачи."""
+    """Run one device item within a job."""
     item_id = item["id"]
 
-    # Проверяем флаг отмены перед началом работы
+    # Check for cancellation before starting work.
     if _is_cancelled(job_id):
         execute(
-            "UPDATE job_items SET status='skipped', result='Задача отменена', finished_at=? WHERE id=?",
+            "UPDATE job_items SET status='skipped', result='Job cancelled', finished_at=? WHERE id=?",
             (utcnow(), item_id),
         )
         _bump(job_id, ok=False, skipped=True)
@@ -530,7 +520,7 @@ def _run_item(job_id: int, action, item: dict[str, Any], params: dict[str, Any])
 
     device = query_one("SELECT * FROM devices WHERE id = ?", (item["device_id"],))
     if device is None:
-        _finish_item(job_id, item_id, "error", "Устройство удалено из базы")
+        _finish_item(job_id, item_id, "error", "The device was removed from the database")
         return
 
     device = dict(device)
@@ -542,44 +532,43 @@ def _run_item(job_id: int, action, item: dict[str, Any], params: dict[str, Any])
     status_text = "ok"
     connected = False
     try:
-        # Работаем в постоянной сессии из пула: если монитор уже держит
-        # соединение с этим устройством, повторный вход не потребуется.
+        # Reuse the pool's persistent session if the monitor already has one
+        # open for this device.
         with sessions.pool.borrow(device) as mt:
             connected = True
-            # Любое успешное подключение — повод освежить кэш состояния.
-            # Информацию кладём в device, чтобы действия не опрашивали её повторно.
+            # Refresh cached state after a successful connection and pass it
+            # through `device` so handlers do not need to poll again.
             device["_info"] = _refresh_device_cache(device["id"], mt)
             result = action.handler(mt, device, params)
     except DeviceError as exc:
         status_text = "error"
         result = str(exc)
-        # Оффлайн ставим только если не удалось подключиться;
-        # ошибка самого действия не означает недоступность устройства.
+        # Mark the device offline only if connecting failed. An operation
+        # failure does not mean the device itself is unreachable.
         if not connected:
             _mark_offline(device["id"], result)
     except AttributeError as exc:
-        # Такое бывает, только если модули программы не согласованы между собой:
-        # сервер запущен из старой папки либо не перезапущен после обновления.
-        log.error("Несогласованный код при работе с %s: %s", device["host"], exc)
+        # This usually means the server is running an old or mixed code version.
+        log.error("Inconsistent application code while working with %s: %s", device["host"], exc)
         status_text = "error"
         result = (
-            f"Программа запущена в несогласованном состоянии ({exc}). "
-            "Остановите сервер и запустите заново из актуальной папки: "
-            "путь показан в разделе «Настройки → О программе»."
+            f"The application is running with inconsistent module versions ({exc}). "
+            "Stop the server and restart it from the current installation. "
+            "The path is shown in Settings > About."
         )
-    except Exception as exc:  # noqa: BLE001 — непредвиденная ошибка не должна ронять задачу
-        log.exception("Необработанная ошибка на устройстве %s", device["host"])
+    except Exception as exc:  # noqa: BLE001 - one unexpected error must not stop the job
+        log.exception("Unhandled error on device %s", device["host"])
         status_text = "error"
-        result = f"Внутренняя ошибка: {exc}"
+        result = f"Internal error: {exc}"
         if not connected:
             _mark_offline(device["id"], result)
 
-    # Перезагрузившее устройство соединение переиспользовать нельзя
+    # Do not reuse a connection after an action that reboots the device.
     if getattr(action, "disrupts_connection", False):
         sessions.pool.drop(device["id"])
 
-    # Действие могло узнать что-то новое об устройстве (например, доступную
-    # версию RouterOS) — переносим это в базу.
+    # Save any new device information returned by the action, such as an
+    # available RouterOS version.
     if device.get("_update"):
         _save_update_info(device["id"], device["_update"])
     if connected and device.get("_info"):
@@ -589,15 +578,15 @@ def _run_item(job_id: int, action, item: dict[str, Any], params: dict[str, Any])
 
 
 def _finish_item(job_id: int, item_id: int, status_text: str, result: str) -> None:
-    """Записать результат по устройству и подвинуть счётчики задачи."""
-    # Одна строка на устройство: ради неё живая консоль и нужна. Ошибку
-    # показываем громче, чем успех, потому что искать будут именно её.
+    """Store the device result and advance the job counters."""
+    # The live console shows one line per device. Make errors more prominent
+    # than successes because they are the lines operators need to find.
     item = query_one("SELECT device_name FROM job_items WHERE id = ?", (item_id,))
     name = item["device_name"] if item else "?"
     if status_text == "ok":
-        log.info("%s: готово%s", name, f": {result}" if result else "")
+        log.info("%s: complete%s", name, f": {result}" if result else "")
     else:
-        log.warning("%s: ошибка, %s", name, result or "без описания")
+        log.warning("%s: error, %s", name, result or "no details")
 
     execute(
         "UPDATE job_items SET status=?, result=?, finished_at=? WHERE id=?",
@@ -607,7 +596,7 @@ def _finish_item(job_id: int, item_id: int, status_text: str, result: str) -> No
 
 
 def _bump(job_id: int, ok: bool, skipped: bool = False) -> None:
-    """Инкрементировать счётчики прогресса задачи."""
+    """Increment the job progress counters."""
     if skipped:
         execute("UPDATE jobs SET done = done + 1 WHERE id = ?", (job_id,))
     elif ok:
@@ -616,9 +605,9 @@ def _bump(job_id: int, ok: bool, skipped: bool = False) -> None:
         execute("UPDATE jobs SET done = done + 1, fail_count = fail_count + 1 WHERE id = ?", (job_id,))
 
 
-# --------------------------------------------------------- кэш состояния
+# --------------------------------------------------------- state cache
 def _refresh_device_cache(device_id: int, mt: MikroTik) -> dict[str, Any]:
-    """Обновить в БД версию/uptime/модель после успешного подключения."""
+    """Refresh the stored version, uptime, and model after a successful connection."""
     try:
         info = mt.system_info()
     except DeviceError:
@@ -628,28 +617,29 @@ def _refresh_device_cache(device_id: int, mt: MikroTik) -> dict[str, Any]:
 
 
 def _save_system_info(device_id: int, info: dict[str, Any]) -> None:
-    """Записать сведения с устройства и отметить его доступным."""
+    """Store device information and mark the device as reachable."""
     save_device_info(device_id, info)
     _set_status(device_id, alive=True)
 
 
 def _save_update_info(device_id: int, update: dict[str, str]) -> None:
-    """Записать результат проверки обновлений RouterOS."""
+    """Store the RouterOS update-check result."""
     save_device_update(device_id, update)
 
 
 def _mark_offline(device_id: int, error: str) -> None:
     """
-    Пометить устройство недоступным.
+    Mark a device as unreachable.
 
-    Задача выполняет полноценное подключение, поэтому её неудача — достоверный
-    признак недоступности: выдержку в несколько промахов здесь не применяем.
+    A job makes a full connection attempt, so a failure is sufficient evidence
+    to mark the device unreachable. Do not apply the usual consecutive-miss
+    threshold here.
     """
     _set_status(device_id, alive=False, error=error, threshold=1)
 
 
 def _set_status(device_id: int, alive: bool, error: str = "", threshold: int | None = None) -> None:
-    """Обновить статус через общую с монитором логику (и записать событие)."""
+    """Update status through the shared monitor logic and record the event."""
     row = query_one(
         "SELECT id, name, host, status, fail_streak, status_changed_at "
         "FROM devices WHERE id = ?",

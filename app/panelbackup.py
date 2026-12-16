@@ -1,41 +1,33 @@
-"""
-Архив всей панели: база, ключ шифрования, настройки, бэкапы устройств.
+"""Archive the complete panel: database, encryption key, and device backups.
 
-Зачем отдельно от бэкапов роутеров
-----------------------------------
+Why this is separate from router backups
+----------------------------------------
+Device backups live on the panel server. If that server fails, the device list,
+history, and backups are lost along with it. A panel archive makes it possible
+to restore the service on another machine.
 
-Бэкапы устройств лежат на сервере панели. Если сервер погибнет, вместе
-с ним погибнет и список устройств, и история, и все снятые копии, то есть
-ровно то, ради чего бэкапы и делались. Архив панели закрывает этот случай:
-разворачивается на новой машине и продолжает работать как был.
+What's inside and why the archive is sensitive
+----------------------------------------------
+The archive contains `data/fernet.key`, which can decrypt every router password
+when combined with the database. This is intentional: the archive is
+self-contained and can be restored without locating a separately stored key.
 
-Что внутри и почему это опасный файл
-------------------------------------
+That convenience has a direct cost: anyone with the file has the fleet
+credentials. The archive is created only on explicit request, requires a
+separate permission, is recorded in the audit log, and is stored with mode 600.
+Do not keep it on an unattended USB drive or send it by email.
 
-В архиве лежит `data/fernet.key`, а вместе с базой он даёт пароли всех
-роутеров в открытом виде. Это осознанный выбор: архив самодостаточен и
-разворачивается одной командой, не требуя искать ключ, сохранённый
-где-то отдельно полгода назад.
-
-Плата за удобство прямая: кто получил файл, получил парк. Поэтому архив
-создаётся только по явной кнопке, требует отдельного права, попадает
-в журнал действий и лежит на диске с правами 600. Хранить его на флешке
-в столе или отправлять почтой нельзя.
-
-Про согласованность базы
-------------------------
-
-SQLite нельзя просто скопировать на ходу: часть данных в этот момент
-может быть в журнале WAL, и копия получится битой ровно тогда, когда
-понадобится. Поэтому снимок делается штатным механизмом `backup()`,
-который для того и существует.
+Database consistency
+--------------------
+SQLite should not be copied directly while the application is running: some
+data may still be in the WAL file, leaving an unusable backup. Use SQLite's
+standard `backup()` mechanism to create a consistent snapshot.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import logging
 import os
 import sqlite3
 import tarfile
@@ -47,144 +39,126 @@ from typing import Any
 from . import __version__
 from .config import BASE_DIR, settings
 
-log = logging.getLogger("tikpilot.panelbackup")
-
-#: Куда складываются архивы панели.
+#: Directory where panel archives are stored.
 ARCHIVE_DIR_NAME = "panel"
 
-#: Пояснение внутри архива. Человек, нашедший файл через год, должен
-#: понять, что это, чем оно опасно и что с ним делать.
-README = """Архив панели Tikpilot {version}
-Создан: {created}
+#: Archive readme: explain what the file contains, why it is sensitive, and
+#: how to handle it, including for someone who finds the file years later.
+README = """Tikpilot² panel archive {version}
+Created: {created}
 
-ЧТО ВНУТРИ
+CONTENTS
 
-  restore.sh            разворачивание на чистой Ubuntu одной командой
-  install-ubuntu.sh     установщик, его вызывает restore.sh
-  manifest.json         версия, дата, сколько чего внутри
-  data/tikpilot.db      база: устройства, группы, пользователи, история
-  data/fernet.key       ключ шифрования паролей устройств
-  data/backups/         снятые копии роутеров, если они включались в архив
-  env                   файл настроек (.env)
-  app/ templates/ ...   код панели этой же версии
+  manifest.json         version, date, and item counts
+  data/tikpilot.db      devices, groups, users, and history
+  data/fernet.key       key used to encrypt device passwords
+  data/backups/         router backups, when included
+  Dockerfile            image definition
+  docker-compose.yml    Docker deployment
+  .dockerignore         protects data from the image build context
+  app/ templates/ ...   panel code from this version
 
-ЭТО ОПАСНЫЙ ФАЙЛ
+SENSITIVE ARCHIVE
 
-  База и ключ лежат рядом, поэтому из архива достаются пароли всех
-  роутеров в открытом виде. Считайте его равным связке ключей от всех
-  площадок: не оставляйте на флешке, не отправляйте почтой и не кладите
-  в облако без своего шифрования.
+  The database and encryption key are stored together, so this archive can
+  recover every router password. Treat it as a master key: do not leave it on
+  an unattended USB drive, email it, or store it in the cloud without your own
+  encryption.
 
-КАК РАЗВЕРНУТЬ НА ЧИСТОЙ UBUNTU
+RESTORE WITH DOCKER
 
-  tar xzf tikpilot-panel-*.tar.gz
-  cd tikpilot-panel-*
-  sudo bash restore.sh
+  Extract this archive, stop the existing container, and copy the data into it:
+    docker stop tikpilot
+    docker cp data/. tikpilot:/data/
+    docker start tikpilot
 
-  Скрипт разложит данные, поставит зависимости, заведёт службу systemd,
-  откроет порт и проверит, что база читается, а пароли расшифровываются.
-  Интернет нужен только для установки пакетов Python.
+  Example using an already-created container with a custom name (replace the
+  archive path and container name with your own):
+    docker start tikpilot2-archive-empty-v4
+    docker cp \
+      /home/rollopack/Scrivania/temp/tikpilot-panel-20261216-150333/data/. \
+      tikpilot2-archive-empty-v4:/data/
+    docker restart tikpilot2-archive-empty-v4
 
-  Если панель на этой машине уже стоит, прежние данные не удаляются,
-  а отодвигаются в /opt/tikpilot/data.bak-<дата>.
-
-  Вход тем же логином и паролем, что и раньше: они лежат в базе.
-
-ЕСЛИ НАДО РУКАМИ
-
-  1. Остановите службу:            sudo systemctl stop tikpilot
-  2. Скопируйте на место:
-       data/tikpilot.db  ->  /opt/tikpilot/data/tikpilot.db
-       data/fernet.key   ->  /opt/tikpilot/data/fernet.key
-       data/backups/     ->  /opt/tikpilot/data/backups/
-       env               ->  /opt/tikpilot/.env
-  3. Проверьте владельца:  sudo chown -R tikpilot:tikpilot /opt/tikpilot
-  4. Запустите:            sudo systemctl start tikpilot
+  The archive contains data/, including the database, encryption key, and
+  router backups. The target container's Docker configuration remains in use.
+  Replace `tikpilot` with the container name if it differs. Back up existing
+  data first; matching files are overwritten and other files remain.
 """
 
-#: То же пояснение для случая, когда скрипта разворачивания в установке
-#: не оказалось. Отдельный текст, а не оговорка мелким шрифтом: человек
-#: читает этот файл после гибели сервера, и обещание команды, которой
-#: в архиве нет, стоит ему часа поисков в худший для этого момент.
-README_NO_RESTORE = """Архив панели Tikpilot {version}
-Создан: {created}
+README_IT = """Archivio del pannello Tikpilot² {version}
+Creato: {created}
 
-ЧТО ВНУТРИ
+CONTENUTO
 
-  manifest.json         версия, дата, сколько чего внутри
-  data/tikpilot.db      база: устройства, группы, пользователи, история
-  data/fernet.key       ключ шифрования паролей устройств
-  data/backups/         снятые копии роутеров, если они включались в архив
-  env                   файл настроек (.env)
-  app/ templates/ ...   код панели этой же версии
+  manifest.json         versione, data e conteggi
+  data/tikpilot.db      dispositivi, gruppi, utenti e cronologia
+  data/fernet.key       chiave usata per cifrare le password dei dispositivi
+  data/backups/         copie dei router, se incluse
+  Dockerfile            definizione dell'immagine
+  docker-compose.yml    deploy Docker
+  .dockerignore         esclude i dati dal contesto di build
+  app/ templates/ ...   codice del pannello di questa versione
 
-  Скрипта restore.sh здесь НЕТ, и это нормально: панель ставят
-  копированием файлов, и в рабочем каталоге лежит только нужное для
-  работы, без установщика. Разворачивать придётся руками, порядок ниже.
+ARCHIVIO SENSIBILE
 
-ЭТО ОПАСНЫЙ ФАЙЛ
+  Database e chiave di cifratura sono conservati insieme: questo archivio
+  permette di recuperare tutte le password dei router. Trattalo come una
+  chiave generale: non lasciarlo su una chiavetta incustodita, non inviarlo
+  per email e non salvarlo nel cloud senza cifrarlo.
 
-  База и ключ лежат рядом, поэтому из архива достаются пароли всех
-  роутеров в открытом виде. Считайте его равным связке ключей от всех
-  площадок: не оставляйте на флешке, не отправляйте почтой и не кладите
-  в облако без своего шифрования.
+RIPRISTINO CON DOCKER
 
-КАК РАЗВЕРНУТЬ РУКАМИ
+  Estrai l'archivio, ferma il container esistente e copia i dati:
+    docker stop tikpilot
+    docker cp data/. tikpilot:/data/
+    docker start tikpilot
 
-  0. Возьмите панель версии {version} со страницы выпусков проекта
-     и поставьте обычным способом (install-ubuntu.sh оттуда же).
-     Код этой же версии лежит и здесь, в папках app/, templates/,
-     static/: если до сети не добраться, хватит и его.
-  1. Остановите службу:            sudo systemctl stop tikpilot
-  2. Скопируйте на место:
-       data/tikpilot.db  ->  /opt/tikpilot/data/tikpilot.db
-       data/fernet.key   ->  /opt/tikpilot/data/fernet.key
-       data/backups/     ->  /opt/tikpilot/data/backups/
-       env               ->  /opt/tikpilot/.env
-  3. Проверьте владельца:  sudo chown -R tikpilot:tikpilot /opt/tikpilot
-  4. Запустите:            sudo systemctl start tikpilot
+  Esempio con un container già creato e un nome personalizzato (sostituisci il
+  percorso dell'archivio e il nome del container con i tuoi):
+    docker start tikpilot2-archive-empty-v4
+    docker cp \
+      /home/rollopack/Scrivania/temp/tikpilot-panel-20261216-150333/data/. \
+      tikpilot2-archive-empty-v4:/data/
+    docker restart tikpilot2-archive-empty-v4
 
-  Вход тем же логином и паролем, что и раньше: они лежат в базе.
-  Без fernet.key база бесполезна: пароли устройств не расшифруются.
+  L'archivio contiene data/ con database, chiave di cifratura e backup dei
+  router. Il container mantiene la propria configurazione Docker. Prima di
+  sostituire dati esistenti, fanne una copia di sicurezza. Se il container ha
+  un nome diverso, sostituisci `tikpilot` nei comandi. I file omonimi vengono
+  sovrascritti, gli altri restano.
 """
 
-#: Что кладём из папки проекта. Список, а не «всё подряд»: в архив не должны
-#: попасть ни рабочие данные, ни виртуальное окружение, ни devices.csv
-#: с настоящими адресами и учётными записями.
+#: Explicit project files to include. Never archive runtime data, virtual
+#: environments, or a real devices.csv containing addresses or credentials.
 CODE_ITEMS = (
-    "app", "templates", "static", "tests", "tools", "docs",
+    "app", "templates", "static", "tests", "tools", "docs", ".dockerignore",
     "requirements.txt", "requirements-dev.txt", "pytest.ini",
-    "install-ubuntu.sh", "run.sh", "run.bat", "check.sh", "check-data.sh",
-    "restore-data.sh", "migrate-from-rosmanager.sh",
+    "run.sh", "run.bat", "check.sh",
     "Dockerfile", "docker-compose.yml",
-    "README.md", "README.ru.md", "CHANGELOG.md", "CONTRIBUTING.md",
-    "SECURITY.md", "LICENSE", ".env.example",
+    "README.md", "README.it.md", "CHANGELOG.md",
+    "SECURITY.md", "LICENSE", "LICENSE-MIT", ".env.example",
 )
 
-#: Список написан для установки из репозитория, а панель чаще ставят
-#: копированием: в рабочем каталоге лежит только то, что нужно для работы,
-#: без установщика, Dockerfile и документации. Поэтому отсутствие любого
-#: пункта здесь это норма, а не пробел, и молчаливый пропуск правилен.
-#: Неправильно было другое: обещать в пояснении то, чего не положили.
+#: The archive is a Docker-first recovery bundle. Include its Compose build
+#: definition and ignore rules, but leave host-specific installer scripts out.
 
-#: Мусор, который в архиве не нужен и только раздувает его.
+#: Generated files that do not belong in the archive and only increase its size.
 SKIP_PARTS = ("__pycache__", ".pytest_cache", ".venv", ".git")
 
 
 def archive_dir() -> Path:
-    """Каталог с архивами панели, создаётся при первом обращении."""
+    """Return the panel archive directory, creating it on first use."""
     path = settings.backup_dir / ARCHIVE_DIR_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def snapshot_database(target: Path) -> None:
-    """
-    Согласованная копия базы.
+    """Create a consistent database snapshot using SQLite's backup API.
 
-    Именно копия механизмом SQLite, а не `cp`: на ходу часть данных лежит
-    в журнале WAL, и простое копирование файла даёт базу, которая может
-    не открыться. Узнать об этом получилось бы в худший момент.
+    A direct file copy may omit data still in the WAL and produce a database
+    that cannot be opened when it is needed most.
     """
     source = sqlite3.connect(str(settings.db_path))
     try:
@@ -198,7 +172,7 @@ def snapshot_database(target: Path) -> None:
 
 
 def _counts(db_copy: Path, device_backups: int) -> dict[str, Any]:
-    """Сколько чего в архиве. Нужно, чтобы при разворачивании было что сверить."""
+    """Count archive contents so the restore can verify the result."""
     conn = sqlite3.connect(str(db_copy))
     try:
         def one(sql: str) -> int:
@@ -219,56 +193,43 @@ def _counts(db_copy: Path, device_backups: int) -> dict[str, Any]:
 
 
 def _skip(path: Path) -> bool:
-    """Служебные каталоги и скомпилированные файлы в архив не идут."""
+    """Return whether a path contains generated files to exclude from archives."""
     return any(part in SKIP_PARTS for part in path.parts) or path.suffix == ".pyc"
 
 
 def build(include_device_backups: bool = True, include_code: bool = True) -> Path:
+    """Build and return a Docker-first panel archive.
+
+    Include the matching application code and Docker files alongside the
+    data so recovery does not depend on finding the right release later.
+    Store everything under one directory to keep extraction tidy.
+
+    Set mode 600 immediately because the archive contains the encryption key;
+    a later permission-fixing step could be forgotten.
     """
-    Собрать архив и вернуть путь к нему.
-
-    Внутри лежит не только копия данных, но и код этой же версии вместе
-    со скриптом разворачивания. Причина простая: архив нужен ровно тогда,
-    когда сервер погиб, а в этот момент искать подходящую версию панели
-    на GitHub и вспоминать, какие файлы куда класть, будет некогда.
-    Распаковал, запустил один скрипт, работает.
-
-    Всё складывается в одну папку внутри архива, чтобы распаковка не
-    рассыпала полсотни файлов по текущему каталогу.
-
-    Права на файл сразу 600: архив с ключом не должен читаться всеми
-    пользователями сервера, и выставлять это потом, отдельным шагом,
-    значит однажды забыть.
-    """
-    created = datetime.now(timezone.utc)
+    created = datetime.now().astimezone()
     stamp = created.strftime("%Y%m%d-%H%M%S")
     name = "tikpilot-panel-%s.tar.gz" % stamp
     root = "tikpilot-panel-%s" % stamp
     path = archive_dir() / name
 
-    # Есть ли чем разворачивать. Проверяем до сборки, потому что от ответа
-    # зависит текст пояснения внутри архива: обещать `sudo bash restore.sh`
-    # там, где его нет, значит соврать человеку ровно в тот момент, когда
-    # у него погиб сервер и проверить обещание уже нечем.
-    restore_src = BASE_DIR / "restore-panel.sh"
-    with_restore = bool(include_code and restore_src.exists())
-    if include_code and not with_restore:
-        # Не ошибка: при установке копированием в рабочем каталоге
-        # установщика и нет. Строка в журнале нужна только чтобы
-        # человек, читающий пояснение внутри архива, не удивлялся
-        log.info("В архив не войдёт restore.sh: %s нет в установке. "
-                 "Пояснение внутри архива описывает разворачивание руками.",
-                 restore_src)
-
     with tempfile.TemporaryDirectory() as tmp:
         db_copy = Path(tmp) / "tikpilot.db"
         snapshot_database(db_copy)
 
-        notes = Path(tmp) / "ПРОЧТИ-МЕНЯ.txt"
+        notes = Path(tmp) / "README.txt"
         notes.write_text(
-            (README if with_restore else README_NO_RESTORE).format(
+            README.format(
                 version=__version__,
-                created=created.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                created=created.isoformat(timespec="seconds"),
+            ),
+            encoding="utf-8",
+        )
+        notes_it = Path(tmp) / "README.it.txt"
+        notes_it.write_text(
+            README_IT.format(
+                version=__version__,
+                created=created.isoformat(timespec="seconds"),
             ),
             encoding="utf-8",
         )
@@ -282,12 +243,8 @@ def build(include_device_backups: bool = True, include_code: bool = True) -> Pat
             json.dumps(
                 {
                     "version": __version__,
-                    "created": created.strftime("%Y-%m-%d %H:%M:%S UTC"),
+                    "created": created.isoformat(timespec="seconds"),
                     "with_code": include_code,
-                    # Отдельным полем, а не выводом из `with_code`: скрипта
-                    # может не быть и при включённом коде, если установку
-                    # обновляли копированием и корневые файлы не перенесли
-                    "with_restore": with_restore,
                     "with_device_backups": include_device_backups,
                     "db_sha256": hashlib.sha256(db_copy.read_bytes()).hexdigest(),
                     **_counts(db_copy, len(device_backups)),
@@ -300,19 +257,16 @@ def build(include_device_backups: bool = True, include_code: bool = True) -> Pat
 
         with tarfile.open(path, "w:gz") as archive:
             archive.add(db_copy, arcname=f"{root}/data/tikpilot.db")
-            archive.add(notes, arcname=f"{root}/ПРОЧТИ-МЕНЯ.txt")
+            archive.add(notes, arcname=f"{root}/README.txt")
+            archive.add(notes_it, arcname=f"{root}/README.it.txt")
             archive.add(manifest, arcname=f"{root}/manifest.json")
 
             key = settings.data_dir / "fernet.key"
             if key.exists():
                 archive.add(key, arcname=f"{root}/data/fernet.key")
 
-            env = BASE_DIR / ".env"
-            if env.exists():
-                archive.add(env, arcname=f"{root}/env")
-
-            # Прошлые архивы панели внутрь не кладём: иначе каждый следующий
-            # вдвое больше предыдущего
+            # Do not include earlier panel archives; that would make each new
+            # archive grow rapidly.
             for item in device_backups:
                 archive.add(item, arcname=f"{root}/data/backups/" + item.name)
 
@@ -326,18 +280,12 @@ def build(include_device_backups: bool = True, include_code: bool = True) -> Pat
                         arcname=f"{root}/{item_name}",
                         filter=lambda info: None if _skip(Path(info.name)) else info,
                     )
-                # Скрипт разворачивания кладём под коротким именем: в
-                # пояснении внутри архива написано «sudo bash restore.sh»,
-                # и это должно совпадать с тем, что человек видит рядом
-                if with_restore:
-                    archive.add(restore_src, arcname=f"{root}/restore.sh")
-
     os.chmod(path, 0o600)
     return path
 
 
 def listing() -> list[dict[str, Any]]:
-    """Существующие архивы, свежие сверху."""
+    """List existing archives, newest first."""
     result = []
     for item in archive_dir().glob("tikpilot-panel-*.tar.gz"):
         stat = item.stat()
@@ -352,11 +300,10 @@ def listing() -> list[dict[str, Any]]:
 
 
 def resolve(name: str) -> Path | None:
-    """
-    Путь к архиву по имени, с проверкой, что это действительно наш архив.
+    """Resolve an archive name while preventing path traversal.
 
-    Имя приходит из браузера, поэтому проверяется и шаблон, и итоговый
-    путь: «../../etc/passwd» не должен вести никуда.
+    Names come from the browser, so validate both the expected name pattern
+    and the resolved path.
     """
     if not name.startswith("tikpilot-panel-") or not name.endswith(".tar.gz"):
         return None
@@ -367,7 +314,7 @@ def resolve(name: str) -> Path | None:
 
 
 def prune(keep: int) -> int:
-    """Оставить только `keep` последних архивов. Возвращает число удалённых."""
+    """Keep only the newest `keep` archives and return the number removed."""
     if keep <= 0:
         return 0
     extra = listing()[keep:]

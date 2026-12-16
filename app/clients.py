@@ -102,7 +102,7 @@ def vendor_of(mac: str) -> str:
     except ValueError:
         return ""
     if first & 0b10:
-        return "случайный MAC"
+        return "random MAC"
 
     return vendors.lookup(normalized)
 

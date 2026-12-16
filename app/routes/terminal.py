@@ -72,11 +72,11 @@ async def forget_key(request: Request, device_id: int, payload: dict = Body(defa
     """
     device = _device_for(user, device_id)
     if not device:
-        return {"ok": False, "error": "Устройство не найдено"}
+        return {"ok": False, "error": "Device not found"}
 
     removed = terminal.forget_fingerprint(device_id)
     if removed:
-        log_audit(user["username"], "Забыт ключ SSH", str(device["name"]), "",
+        log_audit(user["username"], "SSH key forgotten", str(device["name"]), "",
                   client_ip(request))
     return {"ok": True, "removed": removed}
 
@@ -101,29 +101,29 @@ async def terminal_socket(socket: WebSocket, device_id: int):
         await socket.close()
 
     if not settings.terminal_enabled:
-        return await fail("Терминал выключен настройкой TERMINAL_ENABLED.")
+        return await fail("Terminal disabled (TERMINAL_ENABLED=0).")
 
     # 1. Тот же круг доверенных сетей, что и у страниц
     peer = socket.client.host if socket.client else ""
     forwarded = socket.headers.getlist("x-forwarded-for")
     if settings.admin_networks and not allowed(
             peer, forwarded, settings.admin_networks, settings.trusted_proxies):
-        log.warning("Терминал с недоверенного адреса: %s", peer)
-        return await fail("Панель доступна только из доверенной сети.")
+        log.warning("Untrusted terminal connection from %s", peer)
+        return await fail("The panel is only accessible from a trusted network.")
 
     # 2. Кто пришёл. Сессия лежит в той же куке, что и у страниц
     # read_session принимает объект с куками, вебсокет подходит: там же
     # лежит та же сессионная кука, что и у страниц
     user = read_session(socket)
     if not user:
-        return await fail("Нужен вход в систему.")
+        return await fail("Sign in is required.")
 
     if not permissions.has(user, "terminal.use"):
-        return await fail("Нет права на терминал.")
+        return await fail("You do not have permission to use the terminal.")
 
     device = _device_for(user, device_id)
     if not device:
-        return await fail("Устройство не найдено или недоступно вам.")
+        return await fail("Device not found or not available to you.")
 
     loop = asyncio.get_running_loop()
     session_obj = terminal.Session(device, user["username"])
@@ -139,8 +139,8 @@ async def terminal_socket(socket: WebSocket, device_id: int):
     except terminal.TerminalError as exc:
         return await fail(str(exc))
     except Exception as exc:  # noqa: BLE001 — показать человеку, а не молчать
-        log.exception("Терминал не открылся")
-        return await fail(f"Терминал не открылся: {exc}")
+        log.exception("Terminal failed to open")
+        return await fail(f"Terminal failed to open: {exc}")
 
     reader = threading.Thread(
         target=session_obj.pump, args=(on_data, stop),
@@ -171,18 +171,18 @@ async def terminal_socket(socket: WebSocket, device_id: int):
     except asyncio.TimeoutError:
         try:
             await socket.send_text(json.dumps(
-                {"type": "error", "text": "Сессия закрыта: не было нажатий."}))
+                {"type": "error", "text": "Session closed after inactivity."}))
         except Exception:  # noqa: BLE001
             pass
     except (WebSocketDisconnect, RuntimeError):
         pass
     except Exception:  # noqa: BLE001 — терминал не должен ронять сервер
-        log.exception("Ошибка в сессии терминала")
+        log.exception("Terminal session failed")
     finally:
         stop.set()
         pump.cancel()
         await asyncio.to_thread(session_obj.close)
-        log_audit(user["username"], "Закрыт терминал", str(device["name"]), "", peer)
+        log_audit(user["username"], "Terminal closed", str(device["name"]), "", peer)
         try:
             await socket.close()
         except Exception:  # noqa: BLE001

@@ -1,25 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Устройства · Tikpilot{% endblock %}
+{% block title %}Devices · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Устройства</h1>
-        <div class="sub">{{ _("Найдено устройств:") }} <span id="device-result-count">{{ devices | length }}</span></div>
+        <h1>Devices</h1>
+        <div class="sub">{{ _("Devices found:") }} <span id="device-result-count">{{ devices | length }}</span></div>
     </div>
     <div class="btn-row">
         {% if can("devices.edit") %}
-        <button class="btn primary" onclick="newDevice()">+ Добавить устройство</button>
-        <button class="btn" onclick="openModal('import-modal')">Импорт CSV</button>
+        <button class="btn primary" onclick="newDevice()">+ Add device</button>
+        <button class="btn" onclick="openModal('import-modal')">Import CSV</button>
         {% endif %}
-        <a class="btn" href="/api/devices/export/csv">Экспорт CSV</a>
-        <button class="btn" type="button" onclick="document.getElementById('winbox-export-modal').showModal()">Экспорт Winbox</button>
+        <a class="btn" href="/api/devices/export/csv">Export CSV</a>
+        <button class="btn" type="button" onclick="document.getElementById('winbox-export-modal').showModal()">Export Winbox</button>
         {% if can("action.check") %}
-        <button class="btn" onclick="openActionModal({all:true}, '{{ _("ВСЕ устройства") }}', 'check')">Проверить все</button>
+        <button class="btn" onclick="openActionModal({all:true}, '{{ _("ALL devices") }}', 'check')">Check all</button>
         {% endif %}
         {% if can("action.check_updates") %}
-        <button class="btn" onclick="openActionModal({all:true}, '{{ _("ВСЕ устройства") }}', 'check_updates')">
-            Проверить обновления
+        <button class="btn" onclick="openActionModal({all:true}, '{{ _("ALL devices") }}', 'check_updates')">
+            Check for updates
         </button>
         {% endif %}
     </div>
@@ -28,75 +28,75 @@
 <!-- --------------------------------------------------------------- фильтры -->
 <div class="filters">
     <div class="field grow">
-        <label for="f-q">Поиск</label>
-        <input type="search" id="f-q" value="{{ f_q }}" placeholder="имя, адрес, комментарий, identity, модель, оператор"
+        <label for="f-q">Search</label>
+        <input type="search" id="f-q" value="{{ f_q }}" placeholder="name, address, comment, identity, model, operator"
                oninput="scheduleReload()">
     </div>
     <div class="field">
-        <label for="f-group">Группа</label>
+        <label for="f-group">Group</label>
         <select id="f-group" onchange="reloadDeviceRows()">
-            <option value="">Все группы</option>
-            <option value="none" {% if f_group == 'none' %}selected{% endif %}>Без группы</option>
+            <option value="">All groups</option>
+            <option value="none" {% if f_group == 'none' %}selected{% endif %}>No group</option>
             {% for g in groups %}
                 <option value="{{ g.id }}" {% if f_group == g.id|string %}selected{% endif %}>{{ g.name | t }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="f-operator">Оператор</label>
+        <label for="f-operator">Operator</label>
         <select id="f-operator" onchange="reloadDeviceRows()">
-            <option value="">Все операторы</option>
+            <option value="">All operators</option>
             {% for operator in operators %}
                 <option value="{{ operator }}" {% if f_operator == operator %}selected{% endif %}>{{ operator | t }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="f-model">Модель</label>
+        <label for="f-model">Model</label>
         <select id="f-model" onchange="reloadDeviceRows()">
-            <option value="">Все модели</option>
+            <option value="">All models</option>
             {% for model in models %}
                 <option value="{{ model }}" {% if f_model == model %}selected{% endif %}>{{ model | model_alias }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="f-ros-version">Версия RouterOS</label>
+        <label for="f-ros-version">RouterOS version</label>
         <select id="f-ros-version" onchange="reloadDeviceRows()">
-            <option value="">Все версии</option>
+            <option value="">All versions</option>
             {% for version in ros_versions %}
                 <option value="{{ version }}" {% if f_ros_version == version %}selected{% endif %}>{{ version }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="f-status">Статус</label>
+        <label for="f-status">Status</label>
         <select id="f-status" onchange="reloadDeviceRows()">
-            <option value="">Любой</option>
-            <option value="online"  {% if f_status == 'online'  %}selected{% endif %}>Онлайн</option>
-            <option value="offline" {% if f_status == 'offline' %}selected{% endif %}>Оффлайн</option>
-            <option value="unknown" {% if f_status == 'unknown' %}selected{% endif %}>Не проверялось</option>
+            <option value="">Any</option>
+            <option value="online"  {% if f_status == 'online'  %}selected{% endif %}>Online</option>
+            <option value="offline" {% if f_status == 'offline' %}selected{% endif %}>Offline</option>
+            <option value="unknown" {% if f_status == 'unknown' %}selected{% endif %}>Never checked</option>
             <option value="update" {% if f_status == 'update' %}selected{% endif %}>
-                {{ _("Обновление RouterOS доступно") }}
+                {{ _("RouterOS update available") }}
             </option>
             <option value="routerboard_update" {% if f_status == 'routerboard_update' %}selected{% endif %}>
-                {{ _("Обновление RouterBOOT доступно") }}
+                {{ _("RouterBOOT update available") }}
             </option>
-            <option value="disabled" {% if f_status == 'disabled' %}selected{% endif %}>Не в работе</option>
+            <option value="disabled" {% if f_status == 'disabled' %}selected{% endif %}>Out of service</option>
         </select>
     </div>
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn" onclick="reloadDeviceRows()">Обновить</button>
+        <button class="btn" onclick="reloadDeviceRows()">Update</button>
     </div>
     <div class="field">
         <label>&nbsp;</label>
         <div class="small muted" style="padding:8px 0">
             {% if monitor_on %}
-                <span class="badge online"><span class="led"></span>мониторинг</span>
-                обновлено в <span id="refreshed-at">—</span>
+                <span class="badge online"><span class="led"></span>monitoring</span>
+                updated at <span id="refreshed-at">—</span>
             {% else %}
-                <span class="badge unknown">мониторинг выключен</span>
+                <span class="badge unknown">monitoring is off</span>
             {% endif %}
         </div>
     </div>
@@ -109,14 +109,14 @@
         <thead>
         <tr>
             <th class="no-sort" style="width:36px"><input type="checkbox" id="check-all" onchange="toggleAll(this.checked)"></th>
-            <th>Имя</th>
+            <th>Name</th>
             <th>IP / Hostname</th>
-            <th>Группа</th>
-            <th class="nowrap">Модель</th>
-            <th class="nowrap">Оператор</th>
+            <th>Group</th>
+            <th class="nowrap">Model</th>
+            <th class="nowrap">Operator</th>
             <th class="nowrap">RouterOS</th>
             <th class="nowrap">Uptime</th>
-            <th>Статус</th>
+            <th>Status</th>
             <th class="no-sort"></th>
         </tr>
         </thead>
@@ -129,39 +129,39 @@
 
 <!-- ------------------------------------------------- панель массовых действий -->
 <div class="bulkbar" id="bulkbar">
-    <div class="selected">Выбрано: <span id="bulk-count">0</span></div>
+    <div class="selected">Selected: <span id="bulk-count">0</span></div>
 
     <button class="btn primary"
-            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("выбранные устройства (") }}' + selectedDeviceIds().length + '{{ _(" шт.)") }}')">
-        Массовое действие
+            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("the selected devices (") }}' + selectedDeviceIds().length + '{{ _(")") }}')">
+        Bulk action
     </button>
 {% if can("action.check") %}
     <button class="btn"
-            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("выбранные устройства") }}', 'check')">Проверить</button>
+            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("the selected devices") }}', 'check')">Check</button>
     {% endif %}
 {% if can("action.backup") %}
     <button class="btn"
-            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("выбранные устройства") }}', 'backup')">Бэкап</button>
+            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("the selected devices") }}', 'backup')">Backup</button>
     {% endif %}
 {% if can("action.reboot") %}
     <button class="btn danger"
-            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("выбранные устройства") }}', 'reboot')">Перезагрузить</button>
+            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("the selected devices") }}', 'reboot')">Reboot</button>
     {% endif %}
 {% if can("action.upgrade_ros") %}
     <button class="btn danger"
-            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("выбранные устройства (") }}' + selectedDeviceIds().length + '{{ _(" шт.)") }}', 'upgrade_ros')">
-        Обновить RouterOS
+            onclick="openActionModal({device_ids: selectedDeviceIds()}, '{{ _("the selected devices (") }}' + selectedDeviceIds().length + '{{ _(")") }}', 'upgrade_ros')">
+        Upgrade RouterOS
     </button>
     {% endif %}
 
     {% if can("devices.edit") %}
     <span class="muted">|</span>
     <select id="bulk-group" style="width:auto">
-        <option value="">без группы</option>
+        <option value="">No group</option>
         {% for g in groups %}<option value="{{ g.id }}">{{ g.name | t }}</option>{% endfor %}
     </select>
-    <button class="btn" onclick="bulkSetGroup()">В группу</button>
-    <button class="btn danger" onclick="bulkDelete()">Удалить</button>
+    <button class="btn" onclick="bulkSetGroup()">To the group</button>
+    <button class="btn danger" onclick="bulkDelete()">Delete</button>
     {% endif %}
 </div>
 
@@ -174,22 +174,22 @@
         onclose="this.querySelector('form').reset()">
     <form method="post" action="/api/devices/export/winbox">
         <header>
-            <h3 id="winbox-export-title">Экспорт Winbox</h3>
-            <button type="button" class="close-x" aria-label="{{ _('Закрыть') }}" onclick="document.getElementById('winbox-export-modal').close()">&times;</button>
+            <h3 id="winbox-export-title">Export Winbox</h3>
+            <button type="button" class="close-x" aria-label="{{ _('Close') }}" onclick="document.getElementById('winbox-export-modal').close()">&times;</button>
         </header>
         <div class="body">
-            <p>В файл попадут все доступные вам устройства, независимо от фильтров.</p>
+            <p>The file will contain all devices available to you, regardless of filters.</p>
             {% if can("devices.export_secrets") %}
             <label class="check">
                 <input type="checkbox" name="include_password" value="1">
-                <span>Включить пароли устройств</span>
+                <span>Include device passwords</span>
             </label>
-            <div class="alert warn">Пароли сохраняются в файле в открытом виде. Храните его в безопасном месте.</div>
+            <div class="alert warn">Passwords are stored in the file in plain text. Keep it in a safe place.</div>
             {% endif %}
         </div>
         <footer>
-            <button type="button" class="btn" onclick="document.getElementById('winbox-export-modal').close()">Отмена</button>
-            <button type="submit" class="btn primary">Скачать</button>
+            <button type="button" class="btn" onclick="document.getElementById('winbox-export-modal').close()">Cancel</button>
+            <button type="submit" class="btn primary">Download</button>
         </footer>
     </form>
 </dialog>

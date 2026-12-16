@@ -16,7 +16,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Состояние сети · Tikpilot</title>
+    <title>Network status · Tikpilot²</title>
     {% include "partials/report_style.html" %}
     <style>
         /* Вердикт: первое и самое крупное на листе. Полоса слева цветом
@@ -81,35 +81,35 @@
 <body>
 
 <div class="toolbar no-print">
-    <button class="go" onclick="window.print()">Печать или PDF</button>
-    <a href="/monitoring/report?hours={{ hours }}&group_id={{ group_id }}&devices={{ devices_param }}&since={{ since_param }}&until={{ until_param }}">Технический отчёт</a>
-    <a href="/monitoring?hours={{ hours }}">Назад в панель</a>
+    <button class="go" onclick="window.print()">Print or PDF</button>
+    <a href="/monitoring/report?hours={{ hours }}&group_id={{ group_id }}&devices={{ devices_param }}&since={{ since_param }}&until={{ until_param }}">Technical report</a>
+    <a href="/monitoring?hours={{ hours }}">Back to the panel</a>
 </div>
 
 <form class="picker no-print" method="get" action="/monitoring/summary">
     <div class="line">
-        <label>Период
+        <label>Period
             <select name="hours">
-                {% for value, caption in [(24, 'сутки'), (168, 'неделя'), (720, 'месяц')] %}
+                {% for value, caption in [(24, '24 hours'), (168, 'week'), (720, 'month')] %}
                     <option value="{{ value }}" {% if hours == value %}selected{% endif %}>{{ caption | t }}</option>
                 {% endfor %}
             </select>
         </label>
-        <label>Группа
+        <label>Group
             <select name="group_id">
-                <option value="0">весь парк</option>
+                <option value="0">the whole fleet</option>
                 {% for g in all_groups %}
-                    <option value="{{ g.id }}" {% if group_id == g.id %}selected{% endif %}>{{ g.name | t }}</option>
+                    <option value="{{ g.id }}" {% if group_id == g.id %}selected{% endif %}>{{ g.name }}</option>
                 {% endfor %}
             </select>
         </label>
-        <button class="go" type="submit">Показать</button>
+        <button class="go" type="submit">Show</button>
     </div>
     <div class="line">
-        <label>Или интервал: с
+        <label>Or a range: from
             <input type="date" name="since" value="{{ since_param }}" max="{{ today }}">
         </label>
-        <label>по
+        <label>to
             <input type="date" name="until" value="{{ until_param }}" max="{{ today }}">
         </label>
     </div>
@@ -121,11 +121,11 @@
 
     <div class="head">
         {% if title %}<div class="org">{{ title }}</div>{% endif %}
-        <h1>Состояние сети</h1>
+        <h1>Network status</h1>
         <div class="period">
-            {{ subject | t }} · {{ since_text }} до {{ until_text }}
+            {{ subject }} · {{ since_text }} to {{ until_text }}
         </div>
-        <div class="made">Составлен {{ made_at }} · Tikpilot {{ app_version }}</div>
+        <div class="made">Compiled {{ made_at }} · Tikpilot² {{ app_version }}</div>
     </div>
 
     <!-- ------------------------------------------------------------ вердикт -->
@@ -134,35 +134,27 @@
        русским в английской версии #}
     <div class="verdict {{ verdict.state }}">
         {% if verdict.kind == 'offline_now' %}
-            <h2>Часть точек недоступна</h2>
-            <p>Не отвечают {{ offline_now }} из {{ total }}. За период связь была
-               доступна в среднем {{ average }} процентов времени.</p>
+            <h2>Some sites are unreachable</h2>
+            <p>{{ offline_now }} of {{ total }} are not responding. Over the period the link was up {{ average }} percent of the time on average.</p>
         {% elif verdict.kind == 'flawless' %}
-            <h2>Связь была устойчивой</h2>
-            <p>Все {{ total }} точек оставались доступны весь период.</p>
+            <h2>The link was steady</h2>
+            <p>All {{ total }} sites stayed reachable for the whole period.</p>
         {% elif verdict.kind == 'stable' %}
-            <h2>Связь была устойчивой</h2>
-            <p>Кратковременные перебои были на {{ troubled }} точках из {{ total }}
-               и на работе не сказались. Связь была доступна {{ average }}
-               процентов времени.</p>
+            <h2>The link was steady</h2>
+            <p>{{ troubled }} sites out of {{ total }} had brief outages, with no effect on operation. The link was up {{ average }} percent of the time.</p>
         {% elif verdict.kind == 'fair' %}
-            <h2>Были заметные перебои связи</h2>
-            <p>Перебои затронули {{ troubled }} точек из {{ total }}. Связь была
-               доступна {{ average }} процентов времени: это несколько часов
-               недоступности за период.</p>
+            <h2>There were noticeable link outages</h2>
+            <p>Outages affected {{ troubled }} sites out of {{ total }}. The link was up {{ average }} percent of the time: that is several hours unreachable over the period.</p>
         {% else %}
-            <h2>Связь была неустойчивой</h2>
-            <p>Перебои затронули {{ troubled }} точек из {{ total }}. Связь была
-               доступна {{ average }} процентов времени, и это уже мешает работе
-               площадок.</p>
+            <h2>The link was unreliable</h2>
+            <p>Outages affected {{ troubled }} sites out of {{ total }}. The link was up {{ average }} percent of the time, which is already getting in the way of the sites.</p>
         {% endif %}
 
         {# Главное событие периода прямо здесь, а не через страницу: без него
            первый блок отвечает «насколько плохо», но не отвечает «что было» #}
         {% if biggest %}
         <p class="event">
-            Крупнейший сбой за период: {{ biggest.when }}, одновременно
-            недоступны {{ biggest.devices }} точек, {{ biggest.seconds | duration }}.
+            Largest outage of the period: {{ biggest.when }}, {{ biggest.devices }} sites unreachable at once, {{ biggest.seconds | duration }}.
         </p>
         {% endif %}
     </div>
@@ -170,8 +162,8 @@
     <!-- ------------------------------------------- что требует внимания сейчас -->
     {% if offline_names %}
     <div class="now">
-        <h2>Требует внимания сейчас</h2>
-        <p>Не отвечают на момент составления отчёта, {{ offline_now }} из {{ total }}:</p>
+        <h2>Needs attention now</h2>
+        <p>Not responding as this report was compiled, {{ offline_now }} of {{ total }}:</p>
         {# Списком в строку, а не столбиком: тринадцать имён столбиком
            занимают полстраницы и отодвигают всё остальное за перегиб #}
         <p class="names">{{ offline_names | join(' · ') }}</p>
@@ -188,15 +180,15 @@
            «на момент составления»), а четыре числа читаются за секунду
            только пока их четыре, а не двенадцать строк #}
         <div class="tile">
-            <div class="cap">Всего точек</div>
+            <div class="cap">Sites in total</div>
             <div class="num">{{ total }}</div>
         </div>
         <div class="tile" {% if offline_now %}style="border-top-color:var(--err)"{% endif %}>
-            <div class="cap">Сейчас недоступны</div>
+            <div class="cap">Unreachable now</div>
             <div class="num" {% if offline_now %}style="color:var(--err)"{% endif %}>{{ offline_now }}</div>
         </div>
         <div class="tile" style="border-top-color:var(--ok)">
-            <div class="cap">Весь период на связи</div>
+            <div class="cap">Up all period</div>
             <div class="num" style="color:var(--ok)">{{ healthy }}</div>
         </div>
         {# Здесь именно продолжительность, а не «сколько точек теряли связь».
@@ -204,7 +196,7 @@
            моргание на две минуты и авария на шесть часов давали одинаковый
            вклад. Час это граница между «прошло само» и «кто-то поехал» #}
         <div class="tile" {% if long_down %}style="border-top-color:var(--warn)"{% endif %}>
-            <div class="cap">Лежали дольше часа</div>
+            <div class="cap">Down over an hour</div>
             <div class="num" {% if long_down %}style="color:var(--warn)"{% endif %}>{{ long_down }}</div>
         </div>
     </div>
@@ -212,13 +204,13 @@
     <!-- ------------------------------------------------------ массовые сбои -->
     {% if episodes %}
     <section class="long">
-        <h2>Массовые сбои{% if episodes | length > 1 %}<span class="extra">случаев за период: {{ episodes_total }}</span>{% endif %}</h2>
+        <h2>Widespread outages{% if episodes | length > 1 %}<span class="extra">{{ episodes_total }} over the period</span>{% endif %}</h2>
         <table class="plain">
             <thead>
             <tr>
-                <th>Когда</th>
-                <th class="num">Точек сразу</th>
-                <th class="num">Длительность</th>
+                <th>When</th>
+                <th class="num">Sites at once</th>
+                <th class="num">Duration</th>
             </tr>
             </thead>
             <tbody>
@@ -238,22 +230,21 @@
                упёрся в потолок. В обычном он полный, и обещать продолжение
                там, где его нет, значит отправить человека искать несуществующее #}
             {% if episodes_total > episodes | length %}
-            Показаны самые крупные {{ episodes | length }} из {{ episodes_total }}.
+            Showing the {{ episodes | length }} largest of {{ episodes_total }}.
             {% endif %}
-            Одновременная потеря связи у нескольких точек может указывать
-            на общую причину и требует проверки.
+            Several sites losing the link at once may point to a shared cause and is worth checking.
         </p>
     </section>
     {% endif %}
 
     <!-- ------------------------------------------------------------- динамика -->
     <section>
-        <h2>Как это выглядело по дням<span class="extra">{{ chart_step | t }}</span></h2>
+        <h2>How it looked day by day<span class="extra">{{ chart_step | t }}</span></h2>
         {{ chart | safe }}
         {# Одна фраза вместо двух. Вторая объясняла, что такое полный
            столбик, то есть пересказывала первую другими словами #}
         <p class="small muted">
-            Полный столбик значит, что в этот отрезок были доступны все точки.
+            A full bar means every site was reachable during that stretch.
         </p>
     </section>
 
@@ -262,14 +253,14 @@
     {# Раздел длинный и на печати рвётся между страницами, поэтому ему
        разрешено переноситься, а шапка таблицы повторяется на каждом листе #}
     <section class="long">
-        <h2>Простой по точкам<span class="extra">от большего к меньшему</span></h2>
+        <h2>Downtime by site<span class="extra">longest first</span></h2>
         <table class="plain">
             <thead>
             <tr>
-                <th>Точка</th>
-                <th>Оператор</th>
-                <th class="num">Была недоступна</th>
-                <th class="num">Раз теряла связь</th>
+                <th>Site</th>
+                <th>Operator</th>
+                <th class="num">Was unreachable</th>
+                <th class="num">Times it lost the link</th>
             </tr>
             </thead>
             <tbody>
@@ -279,9 +270,9 @@
                 <tr {% if not s.down_seconds %}class="calm"{% endif %}>
                     <td>
                         {{ s.name }}
-                        {% if s.group_name %}<span class="small muted">{{ s.group_name | t }}</span>{% endif %}
-                        {% if s.offline %}<span class="small" style="color:var(--err)">не отвечает сейчас</span>{% endif %}
-                        {% if not s.watched %}<span class="small muted">под наблюдением не весь период</span>{% endif %}
+                        {% if s.group_name %}<span class="small muted">{{ s.group_name }}</span>{% endif %}
+                        {% if s.offline %}<span class="small" style="color:var(--err)">not responding now</span>{% endif %}
+                        {% if not s.watched %}<span class="small muted">not watched for the whole period</span>{% endif %}
                     </td>
                     <td class="small">{{ s.operator or '' }}</td>
                     <td class="num">{% if s.down_seconds %}{{ s.down_seconds | duration }}{% else %}0{% endif %}</td>
@@ -296,14 +287,14 @@
     <!-- ------------------------------------------------------------ операторы -->
     {% if carriers %}
     <section>
-        <h2>Операторы связи<span class="extra">только те, у кого были перебои</span></h2>
+        <h2>Carriers<span class="extra">only those with outages</span></h2>
         <table class="plain">
             <thead>
             <tr>
-                <th>Оператор</th>
-                <th class="num">Точек</th>
-                <th class="num">Простой на точку</th>
-                <th class="num">Падений на точку</th>
+                <th>Operator</th>
+                <th class="num">Sites</th>
+                <th class="num">Downtime per site</th>
+                <th class="num">Outages per site</th>
             </tr>
             </thead>
             <tbody>
@@ -321,8 +312,7 @@
     {% endif %}
 
     <div class="foot">
-        <span>Отчёт составлен Tikpilot автоматически, по опросу устройств.</span>
-        <span>{{ made_at }}</span>
+        <span>Compiled automatically by Tikpilot² from device polling.</span> <span>{{ made_at }}</span>
     </div>
 
 </div>

@@ -214,7 +214,8 @@ def collect(device: dict[str, Any], mt: Any) -> int:
     try:
         rows = read_counters(mt)
     except Exception as exc:  # noqa: BLE001 - обход не должен падать из-за счётчиков
-        log.debug("Счётчики не прочитаны для %s: %s", device.get("host"), exc)
+        log.debug("Traffic counters could not be read for %s: %s",
+                  device.get("host"), exc)
         return 0
 
     # Именно dict, а не sqlite3.Row: у строки из базы нет .get, и в первой
@@ -424,22 +425,22 @@ def human_volume(size: int | float | None) -> str:
     не должна мерить одно и то же двумя разными способами.
     """
     value = float(size or 0)
-    for unit in ("Б", "КиБ", "МиБ", "ГиБ", "ТиБ"):
-        if value < 1024 or unit == "ТиБ":
-            if unit == "Б":
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            if unit == "B":
                 return f"{int(value)} {unit}"
-            return f"{value:.1f}".replace(".", ",") + f" {unit}"
+            return f"{value:.1f} {unit}"
         value /= 1024
-    return f"{value:.1f} ТиБ"
+    return f"{value:.1f} TiB"
 
 
 def human_rate(bps: int | float | None) -> str:
-    """Скорость в человеческий вид: 12,4 Мбит/с."""
+    """Format a bit rate using compact English unit labels."""
     value = float(bps or 0)
-    for unit in ("бит/с", "Кбит/с", "Мбит/с", "Гбит/с"):
-        if value < 1000 or unit == "Гбит/с":
-            if unit == "бит/с":
+    for unit in ("bit/s", "Kbit/s", "Mbit/s", "Gbit/s"):
+        if value < 1000 or unit == "Gbit/s":
+            if unit == "bit/s":
                 return f"{int(value)} {unit}"
-            return f"{value:.1f}".replace(".", ",") + f" {unit}"
+            return f"{value:.1f} {unit}"
         value /= 1000
-    return f"{value:.1f} Гбит/с"
+    return f"{value:.1f} Gbit/s"

@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Бэкапы · Tikpilot{% endblock %}
+{% block title %}Backups · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Бэкапы</h1>
+        <h1>Backups</h1>
         <div class="sub">
             {% if filtered %}
-                Найдено: {{ found_count }} · {{ found_size | size }}
-                <span class="muted">(всего {{ total_count }} · {{ total_size | size }})</span>
+                Found: {{ found_count }} · {{ found_size | size }}
+                <span class="muted">(of {{ total_count }} · {{ total_size | size }})</span>
             {% else %}
-                Файлов: {{ total_count }} · Занято: {{ total_size | size }}
+                Files: {{ total_count }} · Size: {{ total_size | size }}
             {% endif %}
         </div>
     </div>
     <div class="btn-row">
-        <a class="btn" href="/backups/search">Поиск по конфигурациям</a>
-        <button class="btn primary" onclick="openActionModal({all:true}, '{{ _("ВСЕ устройства") }}', 'backup')">
-            Снять бэкап со всех
+        <a class="btn" href="/backups/search">Search configurations</a>
+        <button class="btn primary" onclick="openActionModal({all:true}, '{{ _("ALL devices") }}', 'backup')">
+            Back up all devices
         </button>
     </div>
 </div>
@@ -25,40 +25,40 @@
 <!-- --------------------------------------------------------------- фильтры -->
 <form class="filters" method="get" action="/backups">
     <div class="field grow">
-        <label for="b-q">Поиск</label>
+        <label for="b-q">Search</label>
         <input type="search" id="b-q" name="q" value="{{ f_q }}"
-               placeholder="имя устройства или файла">
+               placeholder="device or file name">
     </div>
     <div class="field">
-        <label for="b-device">Устройство</label>
+        <label for="b-device">Device</label>
         <select id="b-device" name="device_id">
-            <option value="">Все устройства</option>
+            <option value="">All devices</option>
             {% for d in devices %}
                 <option value="{{ d.id }}" {% if f_device == d.id|string %}selected{% endif %}>{{ d.name }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="b-kind">Тип</label>
+        <label for="b-kind">Type</label>
         <select id="b-kind" name="kind">
-            <option value="">Любой</option>
-            <option value="binary" {% if f_kind == 'binary' %}selected{% endif %}>Бинарный</option>
+            <option value="">Any</option>
+            <option value="binary" {% if f_kind == 'binary' %}selected{% endif %}>Binary</option>
             <option value="export" {% if f_kind == 'export' %}selected{% endif %}>Export</option>
         </select>
     </div>
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn primary" type="submit">Найти</button>
+        <button class="btn primary" type="submit">Search</button>
     </div>
     {% if filtered %}
     <div class="field">
         <label>&nbsp;</label>
-        <a class="btn" href="/backups">Сбросить</a>
+        <a class="btn" href="/backups">Reset</a>
     </div>
     {% endif %}
     <div class="field">
         <label>&nbsp;</label>
-        <div class="hint" style="padding:7px 0">Заголовки таблицы кликабельны: сортировка</div>
+        <div class="hint" style="padding:7px 0">Table headers are clickable: sorting</div>
     </div>
 </form>
 
@@ -70,15 +70,15 @@
             {% if can('backups.delete') %}
             <th class="no-sort" style="width:36px">
                 <input type="checkbox" id="backup-select-all"
-                       aria-label="{{ _('Выбрать все бэкапы на странице') }}"
+                        aria-label="{{ _('Select all backups on this page') }}"
                        onchange="toggleAllBackups(this.checked)">
             </th>
             {% endif %}
-            <th>Устройство</th>
-            <th>Файл</th>
-            <th class="nowrap">Тип</th>
-            <th class="nowrap">Размер</th>
-            <th class="nowrap">Создан</th>
+            <th>Device</th>
+            <th>File</th>
+            <th class="nowrap">Type</th>
+            <th class="nowrap">Size</th>
+            <th class="nowrap">Created</th>
             <th class="no-sort"></th>
         </tr>
         </thead>
@@ -88,7 +88,7 @@
                 {% if can('backups.delete') %}
                 <td>
                     <input type="checkbox" class="backup-select" value="{{ b.id }}"
-                           aria-label="{{ _('Выбрать бэкап') }} {{ b.filename.split('/')[-1] }}"
+                            aria-label="{{ _('Select backup') }} {{ b.filename.split('/')[-1] }}"
                            onchange="updateBackupSelection()">
                 </td>
                 {% endif %}
@@ -97,16 +97,16 @@
                     {% else %}{{ b.device_name }}{% endif %}
                 </td>
                 <td class="mono small">{{ b.filename.split('/')[-1] }}</td>
-                <td class="nowrap"><span class="badge">{{ ('бинарный' if b.kind == 'binary' else 'export') | t }}</span></td>
+                <td class="nowrap"><span class="badge">{{ ('Binary' if b.kind == 'binary' else 'Export') | t }}</span></td>
                 {# data-sort с числом и меткой времени: иначе «1,2 МиБ» и «сегодня 14:31»
                    сортировались бы как текст, то есть бессмысленно #}
                 <td class="nowrap small" data-sort="{{ b.size }}">{{ b.size | size }}</td>
                 <td class="nowrap small muted" data-sort="{{ b.created_at }}">{{ b.created_at | dt_short }}</td>
                 <td class="nowrap">
                     {% if b.kind == 'export' %}
-                        <a class="btn sm" href="/backups/{{ b.id }}/diff">Изменения</a>
+                        <a class="btn sm" href="/backups/{{ b.id }}/diff">Changes</a>
                     {% endif %}
-                    <a class="btn sm" href="/backups/{{ b.id }}/download">Скачать</a>
+                    <a class="btn sm" href="/backups/{{ b.id }}/download">Download</a>
                     {% if can('backups.delete') %}
                     <button class="btn sm danger" onclick="deleteBackup({{ b.id }})">×</button>
                     {% endif %}
@@ -114,8 +114,8 @@
             </tr>
         {% else %}
             <tr><td colspan="{{ 7 if can('backups.delete') else 6 }}" class="empty">
-                {% if filtered %}По этому запросу ничего не найдено
-                {% else %}Бэкапов пока нет. Запустите действие «Снять бэкап»{% endif %}
+                {% if filtered %}Nothing matches this query
+                {% else %}No backups yet. Run the “Take backup” action{% endif %}
             </td></tr>
         {% endfor %}
         </tbody>
@@ -123,9 +123,9 @@
 </div>
 {% if can('backups.delete') %}
 <div class="bulkbar" id="backup-bulkbar">
-    <div class="selected">{{ _('Выбрано:') }} <span id="backup-selected-count">0</span></div>
+    <div class="selected">{{ _('Selected:') }} <span id="backup-selected-count">0</span></div>
     <button class="btn danger" id="backup-bulk-delete" onclick="deleteSelectedBackups()" disabled>
-        {{ _('Удалить выбранные') }}
+        {{ _('Delete selected') }}
     </button>
 </div>
 {% endif %}
@@ -136,19 +136,19 @@
 <!-- ------------------------------------------------------------ расписание -->
 {% if can('backups.schedule') %}
 <div class="panel">
-    <h2>Расписание
-        <span class="h2-extra muted">{{ rules | length }} правил</span>
+    <h2>Schedule
+        <span class="h2-extra muted">{{ rules | length }} rules</span>
     </h2>
     {% if rules %}
     <div class="table-wrap">
         <table>
             <thead>
             <tr>
-                <th>Что снимать</th>
-                <th class="nowrap">Когда</th>
-                <th class="nowrap">Хранить</th>
-                <th>Последний запуск</th>
-                <th class="nowrap">Следующий</th>
+                <th>What to back up</th>
+                <th class="nowrap">When</th>
+                <th class="nowrap">Keep</th>
+                <th>Last run</th>
+                <th class="nowrap">Next run</th>
                 <th class="no-sort"></th>
             </tr>
             </thead>
@@ -160,9 +160,9 @@
                         {% if r.name %}<div class="small muted">{{ r.name }}</div>{% endif %}
                         {% if r.target != 'panel' %}
                             <div class="small muted">
-                                {% if r.do_binary %}.backup{% endif %}
+                {% if r.do_binary %}.backup{% endif %}
                                 {% if r.do_binary and r.do_export %}·{% endif %}
-                                {% if r.do_export %}.rsc{% if r.show_sensitive %} · show-sensitive{% endif %}{% endif %}
+                        {% if r.do_export %}.rsc{% if r.show_sensitive %} · show-sensitive{% endif %}{% endif %}
                             </div>
                         {% endif %}
                     </td>
@@ -170,12 +170,12 @@
                     <td class="nowrap">{{ r.keep }}</td>
                     <td class="small muted">{{ r.last_result | t or '—' }}</td>
                     <td class="nowrap small muted">
-                        {% if r.enabled %}{{ r.next_run_at | dt_short }}{% else %}выключено{% endif %}
+                        {% if r.enabled %}{{ r.next_run_at | dt_short }}{% else %}disabled{% endif %}
                     </td>
                     <td class="nowrap">
-                        <button class="btn sm" onclick="runRule({{ r.id }})">Запустить</button>
+                        <button class="btn sm" onclick="runRule({{ r.id }})">Run</button>
                         <button class="btn sm" onclick="toggleRule({{ r.id }})">
-                            {% if r.enabled %}Выключить{% else %}Включить{% endif %}
+                            {% if r.enabled %}Disable{% else %}Enable{% endif %}
                         </button>
                         <button class="btn sm danger" onclick="deleteRule({{ r.id }})">×</button>
                     </td>
@@ -185,34 +185,34 @@
         </table>
     </div>
     {% else %}
-    <div class="empty">Правил пока нет, бэкапы снимаются только вручную</div>
+    <div class="empty">No rules yet, backups are taken by hand only</div>
     {% endif %}
 
     <div class="panel-body">
         <div class="grid cols-3">
             <div class="field">
-                <label for="r-target">Что снимать</label>
+                <label for="r-target">What to back up</label>
                 <select id="r-target" onchange="ruleTargetChanged()">
-                    <option value="all">Все устройства</option>
-                    <option value="group">Группу</option>
-                    {% if can('panel.backup') %}<option value="panel">Архив панели</option>{% endif %}
+                    <option value="all">All devices</option>
+                    <option value="group">A group</option>
+                    {% if can('panel.backup') %}<option value="panel">Panel archive</option>{% endif %}
                 </select>
             </div>
             <div class="field" id="r-group-field" style="display:none">
-                <label for="r-group">Группа</label>
+                <label for="r-group">Group</label>
                 <select id="r-group">
                     {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
                 </select>
             </div>
             <div class="field">
-                <label for="r-time">Время</label>
+                <label for="r-time">Time</label>
                 <input type="time" id="r-time" value="03:00">
-                <div class="hint">Местное время сервера.</div>
+                <div class="hint">The server's local time.</div>
             </div>
         </div>
 
         <div class="field">
-            <label>Дни недели</label>
+            <label>Days of the week</label>
             <div class="btn-row">
                 {% for number, short in weekdays %}
                     <label class="check">
@@ -221,34 +221,34 @@
                     </label>
                 {% endfor %}
             </div>
-            <div class="hint">Ничего не отмечено: ежедневно.</div>
+            <div class="hint">Nothing ticked means daily.</div>
         </div>
 
         <div class="grid cols-3">
             <div class="field">
-                <label for="r-keep">Хранить копий</label>
+                <label for="r-keep">Copies to keep</label>
                 <input type="number" id="r-keep" value="14" min="1" max="999">
-                <div class="hint">На устройство и на каждый вид файла. Лишние удаляются сразу после снятия новых.</div>
+                <div class="hint">Per device and per file kind. Extra ones are removed as soon as new copies are taken.</div>
             </div>
             <div class="field">
-                <label>Что снимать с устройств</label>
-                <label class="check"><input type="checkbox" id="r-binary" checked><span>Бинарный .backup</span></label>
-                <label class="check"><input type="checkbox" id="r-export" checked><span>Текстовый .rsc</span></label>
-                <label class="check"><input type="checkbox" id="r-sensitive"><span>Включать пароли в export (show-sensitive)</span></label>
+                <label>What to take from devices</label>
+                <label class="check"><input type="checkbox" id="r-binary" checked><span>Binary .backup</span></label>
+                <label class="check"><input type="checkbox" id="r-export" checked><span>Text .rsc</span></label>
+                <label class="check"><input type="checkbox" id="r-sensitive"><span>Include passwords in the export (show-sensitive)</span></label>
             </div>
             <div class="field">
-                <label for="r-name">Подпись</label>
-                <input type="text" id="r-name" placeholder="необязательно">
+                <label for="r-name">Label</label>
+                <input type="text" id="r-name" placeholder="optional">
             </div>
         </div>
 
         <div class="alert warn">
-            Внимание: при включении пароли и другие чувствительные значения попадут в текстовый .rsc-файл.
-            Он будет храниться на сервере согласно количеству копий в правиле. Включайте только при необходимости
-            и ограничьте доступ к файлам бэкапов.
+            Warning: when enabled, passwords and other sensitive values will be included in the text .rsc file.
+            It will be stored on the server according to the rule's retention count. Enable only when needed
+            and restrict access to backup files.
         </div>
         <div class="btn-row">
-            <button class="btn primary" onclick="createRule()">Добавить правило</button>
+            <button class="btn primary" onclick="createRule()">Add a rule</button>
         </div>
     </div>
 </div>
@@ -257,41 +257,39 @@
 <!-- ---------------------------------------------------------- архив панели -->
 {% if can('panel.backup') %}
 <div class="panel">
-    <h2>Архив панели
-        <span class="h2-extra muted">всё нужное, чтобы поднять панель заново</span>
+    <h2>Panel archive
+        <span class="h2-extra muted">everything needed to bring the panel back</span>
     </h2>
     <div class="panel-body">
         <div class="alert warn">
-            В архиве лежит ключ шифрования вместе с базой, поэтому из него достаются
-            пароли всех роутеров. Считайте файл связкой ключей от всех площадок:
-            не оставляйте на флешке и не отправляйте почтой без своего шифрования.
+            The archive holds the encryption key next to the database, so every router password
+            can be recovered from it. Treat the file as the keyring to every site: do not leave
+            it on a flash drive and do not send it by email without encrypting it yourself.
         </div>
         <div class="hint">
-            Нужен на случай гибели сервера: бэкапы роутеров лежат на нём же, и вместе
-            с ним пропадёт ровно то, ради чего они снимались.
-            <br>
-            Внутри копия данных и код этой же версии. Если панель ставили
-            установщиком, туда попадает и скрипт разворачивания: тогда на чистой
-            Ubuntu хватит <span class="mono">tar xzf tikpilot-panel-*.tar.gz</span>
-            и <span class="mono">sudo bash restore.sh</span>. При установке
-            копированием установщика в каталоге нет, и разворачивать надо руками:
-            порядок расписан в пояснении внутри архива.
-            {# Раньше здесь безусловно обещался restore.sh. При установке
-               копированием в рабочем каталоге лежит только нужное для работы,
-               установщика там нет по замыслу, и обещание не выполнялось #}
-            Что вошло на самом деле, видно в <span class="mono">manifest.json</span>
-            внутри архива.
+            The archive contains a database snapshot, the encryption key, router backups, and
+            the matching panel code. Its contents are listed in <span class="mono">manifest.json</span>.
+        </div>
+        <div class="hint">
+            To restore its data to an existing Docker container, stop the container first so
+            SQLite is not being written. From the extracted archive directory, run:
+            <pre class="mono">docker stop tikpilot
+            docker cp data/. tikpilot:/data/
+docker start tikpilot</pre>
+            Replace <span class="mono">tikpilot</span> with the container name if it differs.
+            Back up the destination data before replacing it. Sign in with the account stored
+            in the restored database.
         </div>
         <div class="btn-row" style="margin-top:9px">
-            <button class="btn primary" onclick="makePanelBackup(true)">Собрать архив</button>
-            <button class="btn" onclick="makePanelBackup(false)">Только база и настройки</button>
+            <button class="btn primary" onclick="makePanelBackup(true)">Build the archive</button>
+            <button class="btn" onclick="makePanelBackup(false)">Database and settings only</button>
         </div>
     </div>
 
     {% if archives %}
     <div class="table-wrap">
         <table>
-            <thead><tr><th>Файл</th><th class="nowrap">Размер</th><th class="nowrap">Создан</th><th class="no-sort"></th></tr></thead>
+            <thead><tr><th>File</th><th class="nowrap">Size</th><th class="nowrap">Created</th><th class="no-sort"></th></tr></thead>
             <tbody>
             {% for a in archives %}
                 <tr>
@@ -299,7 +297,7 @@
                     <td class="nowrap">{{ a.size | size }}</td>
                     <td class="nowrap small muted">{{ a.created_at | dt_short }}</td>
                     <td class="nowrap">
-                        <a class="btn sm" href="/panel-backup/{{ a.name }}">Скачать</a>
+                        <a class="btn sm" href="/panel-backup/{{ a.name }}">Download</a>
                         <button class="btn sm danger" onclick="deletePanelBackup('{{ a.name }}')">×</button>
                     </td>
                 </tr>
@@ -316,7 +314,7 @@
 <script>
     /** Удалить файл бэкапа с сервера. */
     async function deleteBackup(id) {
-        if (!confirm(T('Удалить файл бэкапа с сервера?'))) { return; }
+        if (!confirm(T('Delete the backup file from the server?'))) { return; }
         try {
             await api(`/api/backups/${id}/delete`, { method: 'POST' });
             window.location.reload();
@@ -356,8 +354,8 @@
     async function deleteSelectedBackups() {
         const backupIds = selectedBackupIds();
         if (!backupIds.length) { return; }
-        const question = T('Удалить выбранные файлы бэкапа с сервера?')
-            + '\n' + T('Выбрано:') + ' ' + backupIds.length;
+        const question = T('Delete the selected backup files from the server?')
+            + '\n' + T('Selected:') + ' ' + backupIds.length;
         if (!confirm(question)) { return; }
         try {
             await api('/api/backups/bulk-delete', { json: { backup_ids: backupIds } });
@@ -402,13 +400,13 @@
     async function runRule(id) {
         try {
             const data = await api(`/api/backup-schedules/${id}/run`, { method: 'POST' });
-            toast(data.result || T('Готово'), 'ok');
+            toast(data.result || T('Done'), 'ok');
             setTimeout(() => window.location.reload(), 1200);
         } catch (err) { toast(err.message, 'error'); }
     }
 
     async function deleteRule(id) {
-        if (!confirm(T('Удалить правило? Уже снятые копии останутся на месте.'))) { return; }
+        if (!confirm(T('Delete this backup schedule? Existing backups will remain.'))) { return; }
         try {
             await api(`/api/backup-schedules/${id}/delete`, { method: 'POST' });
             window.location.reload();
@@ -418,8 +416,8 @@
     /* ---------------------------------------------------------- архив панели */
 
     async function makePanelBackup(includeBackups) {
-        if (!confirm(T('Собрать архив? В нём будут пароли всех роутеров в восстановимом виде.'))) { return; }
-        toast(T('Собираю архив, это может занять время'), '');
+        if (!confirm(T('Build the archive? It will carry every router password in recoverable form.'))) { return; }
+        toast(T('Building the archive, this may take a while'), '');
         try {
             await api('/api/panel-backup', { json: { include_backups: includeBackups } });
             window.location.reload();
@@ -427,7 +425,7 @@
     }
 
     async function deletePanelBackup(name) {
-        if (!confirm(T('Удалить архив панели?'))) { return; }
+        if (!confirm(T('Delete the panel archive?'))) { return; }
         try {
             await api(`/api/panel-backup/${encodeURIComponent(name)}/delete`, { method: 'POST' });
             window.location.reload();

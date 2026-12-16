@@ -5,10 +5,10 @@ from __future__ import annotations
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse
 
-from .. import permissions, snippets
+from .. import i18n, permissions, snippets
 from ..auth import Forbidden, client_ip, current_user
 from ..database import log_audit, query
-from .deps import render
+from .deps import render, resolve_lang
 
 router = APIRouter()
 
@@ -69,9 +69,12 @@ async def snippet_save(request: Request, payload: dict = Body(default={}),
             snippet_id=int(payload.get("id") or 0) or None,
         )
     except ValueError as exc:
-        return JSONResponse({"error": str(exc)}, status_code=400)
+        return JSONResponse(
+            {"error": i18n.translate_text(str(exc), resolve_lang(request, user))},
+            status_code=400,
+        )
 
-    log_audit(user["username"], "Сохранена команда в библиотеке",
+    log_audit(user["username"], "Saved command to library",
               str(payload.get("name") or ""), "", client_ip(request))
     return {"ok": True, "id": snippet_id}
 
@@ -85,8 +88,8 @@ async def snippet_delete(request: Request, snippet_id: int,
 
     row = snippets.remove(snippet_id)
     if row is None:
-        return JSONResponse({"error": "Запись не найдена"}, status_code=404)
+        return JSONResponse({"error": "Entry not found"}, status_code=404)
 
-    log_audit(user["username"], "Удалена команда из библиотеки",
+    log_audit(user["username"], "Deleted command from library",
               str(row["name"]), "", client_ip(request))
     return {"ok": True}

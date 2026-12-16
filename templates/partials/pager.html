@@ -11,12 +11,12 @@
 {% if pager.pages > 1 %}
 <div class="pager">
     <div class="pager-info muted small">
-        с {{ pager.first }} по {{ pager.last }} из {{ pager.total }}
+        {{ _("from %(p0)s to %(p1)s of %(p2)s", p0=pager.first, p1=pager.last, p2=pager.total) }}
     </div>
     <div class="pager-pages">
         {% if pager.page > 1 %}
             <a class="btn sm" href="?{{ pager.base }}page={{ pager.page - 1 }}"
-               title="Предыдущая страница">←</a>
+               title="Previous page">←</a>
         {% else %}
             <span class="btn sm disabled">←</span>
         {% endif %}
@@ -33,7 +33,7 @@
 
         {% if pager.page < pager.pages %}
             <a class="btn sm" href="?{{ pager.base }}page={{ pager.page + 1 }}"
-               title="Следующая страница">→</a>
+               title="Next page">→</a>
         {% else %}
             <span class="btn sm disabled">→</span>
         {% endif %}

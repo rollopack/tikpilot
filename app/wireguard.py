@@ -28,7 +28,7 @@ import ipaddress
 import re
 import secrets
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
@@ -281,11 +281,11 @@ def build_spoke_script(hub: Hub, link: Link, interface: str = "wg-hub") -> str:
     """
     endpoint = hub.public_host.strip()
     allowed = ",".join(allowed_for_spoke(hub)) or "0.0.0.0/0"
-    private = link.private_key or "ВСТАВЬТЕ_ПРИВАТНЫЙ_КЛЮЧ_СПОУКА"
+    private = link.private_key or "INSERT_SPOKE_PRIVATE_KEY"
 
     lines = [
-        f"# WireGuard: связь с хабом, линк «{link.name}»",
-        "# Выполнить на РОУТЕРЕ-СПОУКЕ (RouterOS v7).",
+        f"# WireGuard connection to hub, link “{link.name}”",
+        "# Run on the SPOKE ROUTER (RouterOS v7).",
         "",
         "/interface/wireguard",
         f'add name={interface} private-key="{private}"',
@@ -330,8 +330,8 @@ def build_spoke_script(hub: Hub, link: Link, interface: str = "wg-hub") -> str:
     if not link.private_key:
         lines += [
             "",
-            "# ВНИМАНИЕ: приватный ключ споука на хабе не хранится намеренно.",
-            "# Это шаблон: подставьте настоящий ключ или пересоздайте линк.",
+            "# WARNING: the spoke private key is intentionally not stored on the hub.",
+            "# This is a template: insert the key or recreate the link.",
         ]
 
     return "\n".join(lines) + "\n"
@@ -399,7 +399,7 @@ def build_wg_quick_config(hub: Hub, link: Link, dns: str = "") -> str:
     allowed = ", ".join(allowed_for_spoke(hub)) or "0.0.0.0/0"
     lines = [
         "[Interface]",
-        f"PrivateKey = {link.private_key or 'ВСТАВЬТЕ_ПРИВАТНЫЙ_КЛЮЧ'}",
+        f"PrivateKey = {link.private_key or 'INSERT_PRIVATE_KEY'}",
         f"Address = {link.tunnel_ip}/{hub.tunnel_prefix}",
     ]
     if dns:
@@ -451,7 +451,8 @@ def config_filename(name: str, suffix: str = ".conf") -> str:
 
 # ---------------------------------------------------------------- проверки
 def validate_link(hub: Hub, link: Link, hub_networks: Iterable[str],
-                  existing_names: Iterable[str]) -> list[str]:
+                  existing_names: Iterable[str],
+                  translate: Callable[..., str] | None = None) -> list[str]:
     """
     Проверить будущий линк и вернуть список проблем понятным текстом.
 
@@ -460,47 +461,53 @@ def validate_link(hub: Hub, link: Link, hub_networks: Iterable[str],
     сеть в списке удалённых. Ловить их до записи на роутер дешевле, чем
     разбираться потом, почему сети не видят друг друга.
     """
+    def message(msgid: str, **params: Any) -> str:
+        if translate is not None:
+            return translate(msgid, **params)
+        return msgid % params if params else msgid
+
     problems = []
 
     if not link.name:
-        problems.append("Не указано имя линка")
+        problems.append(message("A link name is required"))
     if link.name in set(existing_names):
-        problems.append(f"Линк с именем «{link.name}» уже есть")
+        problems.append(message("Link name already exists: %(p0)s", p0=link.name))
 
     if not parse_cidr(f"{link.tunnel_ip}/32"):
-        problems.append("Туннельный адрес споука указан неверно")
+        problems.append(message("The spoke tunnel address is invalid"))
 
     if not hub.public_key:
-        problems.append("У интерфейса хаба нет публичного ключа")
+        problems.append(message("The hub interface has no public key"))
     if not hub.public_host.strip():
-        problems.append(
-            "Не задан публичный адрес хаба: споуку некуда подключаться"
-        )
+        problems.append(message(
+            "The hub public address is missing; spokes cannot connect"
+        ))
 
     parsed = parse_cidr(hub.tunnel_address)
     if not parsed:
-        problems.append("Не задан туннельный адрес хаба")
+        problems.append(message("The hub tunnel address is missing"))
     elif parsed[1] >= 31:
-        problems.append(
-            "Туннельный адрес хаба задан как /32: из одного адреса нельзя "
-            "выдать адрес споуку. Укажите подсеть, например 10.20.0.1/24"
-        )
+        problems.append(message(
+            "The hub tunnel address is /32, so no spoke address can be allocated. "
+            "Provide a subnet, e.g. 10.20.0.1/24"
+        ))
 
     for subnet in link.remote_subnets:
         if "/" not in subnet:
-            problems.append(f"Подсеть {subnet} без маски: укажите, например {subnet}/24")
+            problems.append(message("Subnet has no prefix: %(p0)s", p0=subnet))
             continue
         if network_of(subnet) is None:
-            problems.append(f"Подсеть {subnet} разобрать не удалось")
+            problems.append(message("Could not parse subnet: %(p0)s", p0=subnet))
             continue
         # Частая ошибка: сюда вписывают сети самого хаба. Тогда хаб начинает
         # маршрутизировать собственную сеть в туннель и теряет её.
         for own in hub_networks:
             if overlaps(own, subnet):
-                problems.append(
-                    f"Подсеть {subnet} это сеть самого хаба. Здесь указывают "
-                    f"сети ДАЛЬНЕЙ стороны"
-                )
+                problems.append(message(
+                    "Subnet overlaps the hub network: %(p0)s. "
+                    "List networks on the remote side.",
+                    p0=subnet,
+                ))
                 break
 
     return problems

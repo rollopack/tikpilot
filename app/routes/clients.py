@@ -138,14 +138,14 @@ async def set_label(request: Request, client_id: int,
     row = query_one(
         "SELECT c.id, c.mac, c.device_id FROM clients c WHERE c.id = ?", (client_id,))
     if row is None:
-        return JSONResponse({"error": "Клиент не найден"}, status_code=404)
+        return JSONResponse({"error": "Client not found"}, status_code=404)
     if not permissions.can_touch(user, [row["device_id"]]):
         raise Forbidden()
 
     label = str(payload.get("label") or "").strip()[:100]
     execute("UPDATE clients SET label = ? WHERE id = ?", (label, client_id))
     log_audit(user["username"],
-              "Подпись клиента" if label else "Снята подпись клиента",
+              "Client label" if label else "Client label removed",
               row["mac"], label, client_ip(request))
     return {"ok": True, "label": label}
 
@@ -162,12 +162,12 @@ async def forget_client(request: Request, client_id: int,
     """
     row = query_one("SELECT mac, device_id FROM clients WHERE id = ?", (client_id,))
     if row is None:
-        return JSONResponse({"error": "Клиент не найден"}, status_code=404)
+        return JSONResponse({"error": "Client not found"}, status_code=404)
     if not permissions.can_touch(user, [row["device_id"]]):
         raise Forbidden()
 
     execute("DELETE FROM clients WHERE id = ?", (client_id,))
-    log_audit(user["username"], "Забыт клиент", row["mac"], ip=client_ip(request))
+    log_audit(user["username"], "Client forgotten", row["mac"], ip=client_ip(request))
     return {"ok": True}
 
 
@@ -204,8 +204,10 @@ async def forget_all(request: Request, user=Depends(require("clients.view"))):
     for client_id in ids:
         execute("DELETE FROM clients WHERE id = ?", (client_id,))
 
-    log_audit(user["username"], "Забыты клиенты", f"записей: {len(ids)}",
-              "кроме подписанных" if keep_labeled else "включая подписанные",
+    count = len(ids)
+    records = f"{count} record" if count == 1 else f"{count} records"
+    log_audit(user["username"], "Clients forgotten", records,
+              "excluding labeled" if keep_labeled else "including labeled",
               client_ip(request))
     return {"ok": True, "removed": len(ids)}
 
@@ -268,6 +270,6 @@ def collect_now(request: Request, device_id: str = "",
                 else:
                     total += saved
 
-    log_audit(user["username"], "Собраны клиенты",
-              f"устройств: {len(devices)}", f"клиентов: {total}", client_ip(request))
+    log_audit(user["username"], "Clients collected",
+              f"devices: {len(devices)}", f"clients: {total}", client_ip(request))
     return {"ok": True, "devices": len(devices), "clients": total, "failed": failed}

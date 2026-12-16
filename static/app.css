@@ -1,5 +1,5 @@
 /* ===========================================================================
-   Tikpilot — оформление в духе панели Keenetic.
+   Tikpilot² — оформление в духе панели Keenetic.
 
    Крупный заголовок страницы, много воздуха вокруг блоков, плоские
    поверхности на тонкой рамке без теней, контурные кнопки, вкладки
@@ -536,6 +536,10 @@ td.mono, .mono { font-family: Consolas, "SF Mono", Menlo, monospace; font-size: 
     color: var(--accent); background: var(--accent-soft); border-color: rgba(15, 97, 86, .30);
 }
 .badge.unknown, .badge.skipped { color: var(--muted); }
+.device-status-notes {
+    display: flex; flex-direction: column; align-items: flex-start;
+    gap: 4px; margin-top: 4px;
+}
 
 .tag-slate  { color:#5b6b7c; background:#e9edf2; border-color:#cbd5e0; }
 .tag-blue   { color:#1f5c9e; background:#e6f0fa; border-color:#bcd6ef; }

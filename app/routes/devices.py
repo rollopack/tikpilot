@@ -356,7 +356,7 @@ def _device_clients(device_id: int, user) -> list[dict[str, Any]]:
         (device_id, DEVICE_CLIENTS_LIMIT))]
 
 
-def _device_charts(device_id: int, hours: int, lang: str = "ru") -> dict[str, str]:
+def _device_charts(device_id: int, hours: int, lang: str = "en") -> dict[str, str]:
     """
     Подготовить SVG-графики задержки, потерь и нагрузки для карточки.
 
@@ -366,7 +366,7 @@ def _device_charts(device_id: int, hours: int, lang: str = "ru") -> dict[str, st
     """
     from .. import charts, i18n, monitor
 
-    empty = i18n.translate_text("данных пока нет", lang)
+    empty = i18n.translate_text("No data yet", lang)
     latency = monitor.latency_history(device_id, hours)
     metrics = monitor.metrics_history(device_id, hours)
 
@@ -381,18 +381,18 @@ def _device_charts(device_id: int, hours: int, lang: str = "ru") -> dict[str, st
         loss_series.append(charts.Series(name, [(r["ts"], r["loss"]) for r in rows], color))
 
     cpu_series = [charts.Series(
-        "Загрузка CPU, %",
+        "CPU load, %",
         [(r["ts"], r["cpu_load"]) for r in metrics],
         charts.COLORS[0],
     )]
     memory_series = [charts.Series(
-        "Свободно памяти, МиБ",
+        "Free memory, MiB",
         [(r["ts"], (r["free_memory"] / 1048576) if r["free_memory"] else None) for r in metrics],
         charts.COLORS[1],
     )]
 
     return {
-        "rtt": charts.line_chart(rtt_series, unit=" мс", empty_text=empty, peak=True)
+        "rtt": charts.line_chart(rtt_series, unit=" ms", empty_text=empty, peak=True)
                 if rtt_series else charts.line_chart([], empty_text=empty),
         "rtt_legend": charts.legend(rtt_series) if rtt_series else "",
         "loss": charts.line_chart(loss_series, unit=" %", y_min=0, empty_text=empty)
@@ -402,7 +402,7 @@ def _device_charts(device_id: int, hours: int, lang: str = "ru") -> dict[str, st
         "cpu": charts.line_chart(cpu_series, unit=" %", y_min=0, y_max=100,
                                  width=charts.HALF_WIDTH, height=charts.HALF_HEIGHT,
                                  empty_text=empty),
-        "memory": charts.line_chart(memory_series, unit=" МиБ", y_min=0,
+        "memory": charts.line_chart(memory_series, unit=" MiB", y_min=0,
                                     width=charts.HALF_WIDTH, height=charts.HALF_HEIGHT,
                                     empty_text=empty),
         "has_latency": bool(latency),
@@ -414,10 +414,10 @@ def _device_charts(device_id: int, hours: int, lang: str = "ru") -> dict[str, st
 #: переводчику нужна целая фраза, иначе выходит «Объём за неделю» из
 #: трёх кусков, каждый из которых по-английски звучит иначе.
 PERIOD_TITLE = {
-    1: "Объём за час",
-    6: "Объём за 6 часов",
-    24: "Объём за сутки",
-    168: "Объём за неделю",
+    1: "Volume over the hour",
+    6: "Volume over 6 hours",
+    24: "Volume over the day",
+    168: "Volume over the week",
 }
 
 
@@ -432,7 +432,7 @@ def _traffic_panel(device: dict, hours: int, lang: str) -> dict:
     """
     from .. import charts, i18n, traffic
 
-    empty = i18n.translate_text("данных пока нет", lang)
+    empty = i18n.translate_text("No data yet", lang)
     device_id = int(device["id"])
     uplink = str(device.get("uplink_interface") or "").strip()
     watched = traffic.watched(device_id)
@@ -487,7 +487,7 @@ def _traffic_panel(device: dict, hours: int, lang: str) -> dict:
                    for name in sorted(latest)}
     peak = max((max((r["rx_bps"] or 0, r["tx_bps"] or 0)) for rows_ in series_data.values()
                 for r in rows_), default=0)
-    divisor, unit = (1_000_000, " Мбит/с") if peak >= 1_000_000 else (1_000, " Кбит/с")
+    divisor, unit = (1_000_000, " Mbit/s") if peak >= 1_000_000 else (1_000, " Kbit/s")
 
     rx_series, tx_series = [], []
     for index, (name, history) in enumerate(series_data.items()):
@@ -624,17 +624,17 @@ async def toggle_traffic_watch(request: Request, device_id: int, user=Depends(cu
 
     device = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
     if device is None:
-        return JSONResponse({"error": "Устройство не найдено"}, status_code=404)
+        return JSONResponse({"error": "Device not found"}, status_code=404)
 
     data = await request.json()
     name = str(data.get("interface") or "").strip()
     on = bool(data.get("on"))
     if not name:
-        return JSONResponse({"error": "Не указан интерфейс"}, status_code=400)
+        return JSONResponse({"error": "No interface specified"}, status_code=400)
 
     traffic.set_watch(device_id, name, on)
     log_audit(user["username"],
-              "Включены счётчики интерфейса" if on else "Выключены счётчики интерфейса",
+              "Interface counters enabled" if on else "Interface counters disabled",
               str(device["name"]), name, client_ip(request))
     return {"ok": True, "on": on}
 
@@ -655,10 +655,10 @@ async def forget_inventory(request: Request, device_id: int, user=Depends(curren
 
     device = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
     if device is None:
-        return JSONResponse({"error": "Устройство не найдено"}, status_code=404)
+        return JSONResponse({"error": "Device not found"}, status_code=404)
 
     inventory.forget(device_id)
-    log_audit(user["username"], "Забыт паспорт устройства", str(device["name"]), "",
+    log_audit(user["username"], "Device inventory forgotten", str(device["name"]), "",
               client_ip(request))
     return {"ok": True}
 
@@ -680,7 +680,7 @@ def collect_inventory(request: Request, device_id: int, user=Depends(current_use
 
     device = query_one("SELECT * FROM devices WHERE id = ? AND enabled = 1", (device_id,))
     if device is None:
-        return JSONResponse({"error": "Устройство не найдено"}, status_code=404)
+        return JSONResponse({"error": "Device not found"}, status_code=404)
 
     try:
         with pool.borrow(dict(device)) as mt:
@@ -693,14 +693,14 @@ def collect_inventory(request: Request, device_id: int, user=Depends(current_use
     # прежний снимок нельзя, вчерашние данные полезнее пустоты
     if not data.get("ports") and not data.get("services"):
         return JSONResponse(
-            {"error": "Устройство ответило неполно, паспорт не сохранён. "
-                      "Попробуйте ещё раз, когда связь станет устойчивее."},
+            {"error": "The device answered incompletely, the inventory was not saved. "
+                      "Try again when the link is steadier."},
             status_code=502)
 
     inventory.save(device_id, data)
-    log_audit(user["username"], "Собран паспорт устройства", str(device["name"]),
-              "портов: %d, сервисов: %d" % (len(data.get("ports", [])),
-                                            len(data.get("services", []))),
+    log_audit(user["username"], "Device inventory collected", str(device["name"]),
+              "ports: %d, services: %d" % (len(data.get("ports", [])),
+                                           len(data.get("services", []))),
               client_ip(request))
     return {"ok": True, "ports": len(data.get("ports", []))}
 
@@ -722,8 +722,8 @@ def rollback_confirm_all(request: Request, user=Depends(current_user)):
         raise Forbidden()
 
     result = rollback.confirm_all(user["username"], permissions.scope_sql(user))
-    log_audit(user["username"], "Подтверждены все изменения",
-              f"точек: {result['total']}", f"снято: {result['done']}",
+    log_audit(user["username"], "All changes confirmed",
+              f"devices: {result['total']}", f"confirmed: {result['done']}",
               client_ip(request))
     return {"ok": True, **result}
 
@@ -748,7 +748,7 @@ def rollback_decide(request: Request, device_id: int, what: str,
 
     device = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
     if device is None or rollback.current(device_id) is None:
-        return JSONResponse({"error": "Страховка не найдена"}, status_code=404)
+        return JSONResponse({"error": "No armed rollback found"}, status_code=404)
 
     try:
         with pool.borrow(dict(device)) as mt:
@@ -806,7 +806,7 @@ async def create_device(request: Request, user=Depends(require("devices.edit")))
     form = dict(await request.form())
     values = _device_form_values(form, new=True)
     if not values["name"] or not values["host"] or not values["username"]:
-        return JSONResponse({"error": "Заполните имя, адрес и логин"}, status_code=400)
+        return JSONResponse({"error": "Fill in the name, address and username"}, status_code=400)
 
     now = utcnow()
     device_id = execute(
@@ -833,7 +833,7 @@ async def create_device(request: Request, user=Depends(require("devices.edit")))
             now,
         ),
     )
-    log_audit(user["username"], "Добавлено устройство", values["name"], values["host"], client_ip(request))
+    log_audit(user["username"], "Device added", values["name"], values["host"], client_ip(request))
     return {"ok": True, "id": device_id}
 
 
@@ -846,7 +846,7 @@ async def update_device(request: Request, device_id: int,
     form = dict(await request.form())
     values = _device_form_values(form)
     if not values["name"] or not values["host"] or not values["username"]:
-        return JSONResponse({"error": "Заполните имя, адрес и логин"}, status_code=400)
+        return JSONResponse({"error": "Fill in the name, address and username"}, status_code=400)
 
     password = form.get("password") or ""
     sql = (
@@ -915,7 +915,7 @@ async def update_device(request: Request, device_id: int,
     execute(sql, params)
     # Адрес или учётные данные могли измениться — старая сессия больше не годится
     sessions.pool.drop(device_id)
-    log_audit(user["username"], "Изменено устройство", values["name"], values["host"], client_ip(request))
+    log_audit(user["username"], "Device updated", values["name"], values["host"], client_ip(request))
     return {"ok": True}
 
 
@@ -948,7 +948,7 @@ async def get_device(device_id: int, user=Depends(require("devices.edit"))):
         raise Forbidden()
     row = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
     if row is None:
-        return JSONResponse({"error": "Устройство не найдено"}, status_code=404)
+        return JSONResponse({"error": "Device not found"}, status_code=404)
     data = dict(row)
     data.pop("password_enc", None)
     # Ключ наружу не отдаём никогда, даже зашифрованным. Форме хватает
@@ -970,7 +970,7 @@ async def delete_device(request: Request, device_id: int,
     # не заденет: убираем сами, иначе удалённая точка останется гореть
     forget_device_traces([device_id])
     sessions.pool.drop(device_id)
-    log_audit(user["username"], "Удалено устройство", row["name"] if row else str(device_id), ip=client_ip(request))
+    log_audit(user["username"], "Device deleted", row["name"] if row else str(device_id), ip=client_ip(request))
     return {"ok": True}
 
 
@@ -980,13 +980,14 @@ async def bulk_delete(request: Request, user=Depends(require("devices.edit"))):
     payload = await request.json()
     ids = [int(i) for i in payload.get("device_ids", [])]
     if not ids:
-        return JSONResponse({"error": "Не выбрано ни одного устройства"}, status_code=400)
+        return JSONResponse({"error": "No devices selected"}, status_code=400)
     placeholders = ",".join("?" * len(ids))
     execute(f"DELETE FROM devices WHERE id IN ({placeholders})", ids)
     forget_device_traces(ids)
     for device_id in ids:
         sessions.pool.drop(device_id)
-    log_audit(user["username"], "Массовое удаление устройств", f"{len(ids)} шт.", ip=client_ip(request))
+    log_audit(user["username"], "Bulk device deletion",
+              f"{len(ids)} devices", ip=client_ip(request))
     return {"ok": True, "deleted": len(ids)}
 
 
@@ -998,13 +999,14 @@ async def bulk_set_group(request: Request, user=Depends(require("devices.edit"))
     group_id = payload.get("group_id")
     group_id = int(group_id) if group_id else None
     if not ids:
-        return JSONResponse({"error": "Не выбрано ни одного устройства"}, status_code=400)
+        return JSONResponse({"error": "No devices selected"}, status_code=400)
     placeholders = ",".join("?" * len(ids))
     execute(
         f"UPDATE devices SET group_id = ?, updated_at = ? WHERE id IN ({placeholders})",
         [group_id, utcnow(), *ids],
     )
-    log_audit(user["username"], "Смена группы устройств", f"{len(ids)} шт.", ip=client_ip(request))
+    log_audit(user["username"], "Device group change",
+              f"{len(ids)} devices", ip=client_ip(request))
     return {"ok": True}
 
 
@@ -1039,7 +1041,7 @@ async def import_devices(
         row = { (k or "").strip().lower(): (v or "").strip() for k, v in row.items() }
         name, host = row.get("name"), row.get("host")
         if not name or not host:
-            errors.append(f"строка {line_no}: не заполнены name/host")
+            errors.append(f"Line {line_no}: missing name or host")
             continue
 
         group_name = row.get("group", "")
@@ -1049,7 +1051,7 @@ async def import_devices(
             if key not in groups:
                 groups[key] = execute(
                     "INSERT INTO groups (name, comment, created_at) VALUES (?,?,?)",
-                    (group_name, "Создана при импорте", now),
+                    (group_name, "Created during import", now),
                 )
             group_id = groups[key]
         elif default_group:
@@ -1078,7 +1080,8 @@ async def import_devices(
         )
         created += 1
 
-    log_audit(user["username"], "Импорт устройств", f"{created} шт.", "; ".join(errors[:10]), client_ip(request))
+    log_audit(user["username"], "Device import",
+              f"{created} devices", "; ".join(errors[:10]), client_ip(request))
     return {"ok": True, "created": created, "errors": errors[:20]}
 
 
@@ -1130,8 +1133,8 @@ async def export_winbox(request: Request, include_password: str = Form(""),
         return JSONResponse({"error": i18n.translate(str(exc), resolve_lang(request, user))}, status_code=422,
                             headers={"Cache-Control": "no-store"})
 
-    log_audit(user["username"], "Экспорт Winbox", str(len(rows)),
-              "с паролями" if with_passwords else "без паролей", client_ip(request))
+    log_audit(user["username"], "Export Winbox", str(len(rows)),
+              "with passwords" if with_passwords else "without passwords", client_ip(request))
     return Response(
         content, media_type="application/octet-stream",
         headers={"Content-Disposition": 'attachment; filename="Addresses.cdb"',

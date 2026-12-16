@@ -70,15 +70,15 @@ async def create_group(request: Request, user=Depends(require("groups.manage")))
     form = dict(await request.form())
     name = (form.get("name") or "").strip()
     if not name:
-        return JSONResponse({"error": "Укажите название группы"}, status_code=400)
+        return JSONResponse({"error": "A group name is required"}, status_code=400)
     try:
         group_id = execute(
             "INSERT INTO groups (name, comment, color, created_at) VALUES (?,?,?,?)",
             (name, (form.get("comment") or "").strip(), form.get("color") or "slate", utcnow()),
         )
     except Exception:  # noqa: BLE001 — единственная реальная причина: дубликат имени
-        return JSONResponse({"error": "Группа с таким названием уже существует"}, status_code=400)
-    log_audit(user["username"], "Создана группа", name, ip=client_ip(request))
+        return JSONResponse({"error": "A group with this name already exists"}, status_code=400)
+    log_audit(user["username"], "Group created", name, ip=client_ip(request))
     return {"ok": True, "id": group_id}
 
 
@@ -89,12 +89,12 @@ async def update_group(request: Request, group_id: int,
     form = dict(await request.form())
     name = (form.get("name") or "").strip()
     if not name:
-        return JSONResponse({"error": "Укажите название группы"}, status_code=400)
+        return JSONResponse({"error": "A group name is required"}, status_code=400)
     execute(
         "UPDATE groups SET name=?, comment=?, color=? WHERE id=?",
         (name, (form.get("comment") or "").strip(), form.get("color") or "slate", group_id),
     )
-    log_audit(user["username"], "Изменена группа", name, ip=client_ip(request))
+    log_audit(user["username"], "Group updated", name, ip=client_ip(request))
     return {"ok": True}
 
 
@@ -104,7 +104,7 @@ async def delete_group(request: Request, group_id: int,
     """Удалить группу. Устройства не удаляются — просто теряют группу."""
     row = query_one("SELECT name FROM groups WHERE id = ?", (group_id,))
     execute("DELETE FROM groups WHERE id = ?", (group_id,))
-    log_audit(user["username"], "Удалена группа", row["name"] if row else str(group_id), ip=client_ip(request))
+    log_audit(user["username"], "Group deleted", row["name"] if row else str(group_id), ip=client_ip(request))
     return {"ok": True}
 
 
@@ -123,17 +123,17 @@ async def toggle_public_link(request: Request, group_id: int,
     payload = await request.json()
     group = query_one("SELECT id, name FROM groups WHERE id = ?", (group_id,))
     if group is None:
-        return JSONResponse({"error": "Группа не найдена"}, status_code=404)
+        return JSONResponse({"error": "Group not found"}, status_code=404)
 
     if payload.get("enabled"):
         token = new_token()
         execute("UPDATE groups SET public_token = ? WHERE id = ?", (token, group_id))
-        log_audit(user["username"], "Выдана публичная ссылка", group["name"],
+        log_audit(user["username"], "Public link issued", group["name"],
                   ip=client_ip(request))
         return {"ok": True, "url": public_url(request, token)}
 
     execute("UPDATE groups SET public_token = '' WHERE id = ?", (group_id,))
-    log_audit(user["username"], "Отозвана публичная ссылка", group["name"],
+    log_audit(user["username"], "Public link revoked", group["name"],
               ip=client_ip(request))
     return {"ok": True, "url": ""}
 
@@ -155,14 +155,14 @@ async def toggle_public_operator(request: Request, group_id: int,
     group = query_one("SELECT id, name, public_show_operator FROM groups WHERE id = ?",
                       (group_id,))
     if group is None:
-        return JSONResponse({"error": "Группа не найдена"}, status_code=404)
+        return JSONResponse({"error": "Group not found"}, status_code=404)
 
     on = not bool(group["public_show_operator"])
     execute("UPDATE groups SET public_show_operator = ? WHERE id = ?",
             (1 if on else 0, group_id))
     log_audit(user["username"],
-              "Оператор показан на публичной ссылке" if on
-              else "Оператор скрыт с публичной ссылки",
+              "Operator shown on public link" if on
+              else "Operator hidden from public link",
               group["name"], ip=client_ip(request))
     return {"ok": True, "enabled": on}
 

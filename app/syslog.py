@@ -57,16 +57,16 @@ log = logging.getLogger("tikpilot.syslog")
 #: Имена уровней важности syslog (RFC 5424). Индекс это само значение.
 SEVERITIES = ("emerg", "alert", "crit", "error", "warning", "notice", "info", "debug")
 
-#: Русские подписи уровней для интерфейса.
+#: Display labels for syslog severities.
 SEVERITY_LABELS = {
-    "emerg": "авария",
-    "alert": "тревога",
-    "crit": "критично",
-    "error": "ошибка",
-    "warning": "предупреждение",
-    "notice": "заметка",
-    "info": "сведения",
-    "debug": "отладка",
+    "emerg": "emergency",
+    "alert": "alert",
+    "crit": "critical",
+    "error": "error",
+    "warning": "warning",
+    "notice": "notice",
+    "info": "info",
+    "debug": "debug",
 }
 
 #: Сколько строк накапливать до записи и как долго ждать неполную пачку.
@@ -304,7 +304,7 @@ def _allowed_networks() -> list[Any]:
         try:
             result.append(ipaddress.ip_network(item, strict=False))
         except ValueError:
-            log.warning("SYSLOG_NETWORKS: не разобрать «%s», пропускаю", item)
+            log.warning("SYSLOG_NETWORKS: could not parse %r; skipping", item)
     return result
 
 
@@ -511,7 +511,7 @@ def _safe_accept(line: str, address: str) -> None:
     except Exception as exc:  # noqa: BLE001 - строка испорчена, приём продолжается
         state["write_errors"] += 1
         state["last_error"] = str(exc)[:200]
-        log.exception("Строка журнала не разобралась: %s", exc)
+        log.exception("Could not parse syslog line: %s", exc)
 
 
 def _udp_loop(sock: socket.socket) -> None:
@@ -654,7 +654,7 @@ def _writer_loop() -> None:
             except Exception as exc:  # noqa: BLE001 - причину видно в состоянии
                 state["write_errors"] += 1
                 state["last_error"] = str(exc)[:200]
-                log.exception("Пачка строк журнала не записалась: %s", exc)
+                log.exception("Could not write syslog batch: %s", exc)
                 if len(batch) > BATCH_SIZE * 4:
                     batch = batch[-BATCH_SIZE:]
                 time.sleep(1.0)
@@ -723,7 +723,7 @@ def _without_dead_devices(values: list[tuple[Any, ...]]) -> list[tuple[Any, ...]
     if not gone:
         return values
 
-    log.warning("Строки журнала от удалённых точек (%s): ссылка снята, текст сохранён",
+    log.warning("Syslog entries from deleted devices (%s): device link removed; text retained",
                 ", ".join(str(i) for i in sorted(gone)))
     _sources.refresh(force=True)
     return [row if row[1] not in gone else (row[0], None, *row[2:]) for row in values]
@@ -814,9 +814,9 @@ def line_level(severity_name: str) -> str:
 # ------------------------------------------------------------------ правила
 #: Что правило делает со строкой.
 ACTIONS = {
-    "color": "подсветить",
-    "hide": "не показывать",
-    "drop": "не сохранять",
+    "color": "highlight",
+    "hide": "hide",
+    "drop": "do not store",
 }
 
 #: Правила, которые панель предлагает сама. Выключенные: решение прятать
@@ -828,7 +828,7 @@ BUILTIN_RULES = (
         "pattern": r"logged in from .* via api",
         "is_regex": 1,
         "action": "hide",
-        "note": "входы самой панели по API, их будет столько же, сколько проверок",
+        "note": "the panel's own API logins, about as many as there are checks",
     },
 )
 
@@ -931,7 +931,7 @@ def install_builtin_rules() -> int:
 def start() -> None:
     """Поднять слушателей и поток записи."""
     if not settings.syslog_enabled:
-        log.info("Приём журнала отключён (SYSLOG_ENABLED=0)")
+        log.info("Syslog receiver disabled (SYSLOG_ENABLED=0)")
         return
     if _threads:
         return
@@ -955,7 +955,7 @@ def start() -> None:
             started.append("UDP %d" % settings.syslog_udp_port)
         except OSError as exc:
             state["error"] = f"UDP {settings.syslog_udp_port}: {exc}"
-            log.error("Приём журнала по UDP не поднялся: %s", exc)
+            log.error("Could not start UDP syslog receiver: %s", exc)
 
     if settings.syslog_tcp_port:
         try:
@@ -972,7 +972,7 @@ def start() -> None:
         except OSError as exc:
             state["error"] = (state["error"] + "; " if state["error"] else "") + \
                 f"TCP {settings.syslog_tcp_port}: {exc}"
-            log.error("Приём журнала по TCP не поднялся: %s", exc)
+            log.error("Could not start TCP syslog receiver: %s", exc)
 
     if not _threads:
         return
@@ -985,7 +985,7 @@ def start() -> None:
     guard.start()
 
     state["enabled"] = True
-    log.info("Приём журнала запущен: %s", ", ".join(started))
+    log.info("Syslog receiver started: %s", ", ".join(started))
 
 
 def alive() -> bool:
@@ -1011,7 +1011,7 @@ def _watchdog_loop() -> None:
         if not dead:
             continue
         state["restarts"] += 1
-        log.error("Приём журнала: поток остановился (%s). Поднимаю заново",
+        log.error("Syslog receiver thread stopped (%s); restarting",
                   ", ".join(dead))
         restart()
         return

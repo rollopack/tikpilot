@@ -8,8 +8,10 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Приглашение · Tikpilot</title>
+    <title>Invitation · Tikpilot²</title>
     <link rel="stylesheet" href="/static/app.css">
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" href="/static/icon-192.png" sizes="192x192">
     <script>
         try {
             var t = localStorage.getItem('tikpilot-theme');
@@ -22,8 +24,8 @@
     {% if invite %}
     <form class="login-card" method="post" action="/invite/{{ token }}">
         <div class="head">
-            <h1>Tikpilot</h1>
-            <div class="sub">Придумайте себе логин и пароль</div>
+            <h1>Tikpilot²</h1>
+            <div class="sub">Choose a username and a password</div>
         </div>
 
         <div class="body">
@@ -31,32 +33,32 @@
 
             {% if invite.note %}
                 <div class="hint" style="margin-bottom:11px">
-                    Приглашение для: <strong>{{ invite.note }}</strong>
+                    Invitation for: <strong>{{ invite.note }}</strong>
                 </div>
             {% endif %}
 
             <div class="field">
-                <label for="username">Логин</label>
+                <label for="username">Username</label>
                 <input type="text" id="username" name="username" autocomplete="username"
                        autofocus required>
             </div>
             <div class="field">
-                <label for="password">Пароль</label>
+                <label for="password">Password</label>
                 <input type="password" id="password" name="password"
                        autocomplete="new-password" required minlength="6">
             </div>
             <div class="field">
-                <label for="password2">Повторите пароль</label>
+                <label for="password2">Repeat the password</label>
                 <input type="password" id="password2" name="password2"
                        autocomplete="new-password" required minlength="6">
             </div>
 
-            <button class="btn primary" type="submit" style="width:100%">Создать учётную запись</button>
+            <button class="btn primary" type="submit" style="width:100%">Create the account</button>
 
             <div class="hint" style="margin-top:11px">
-                Пароль знаете только вы: администратору он не передаётся и нигде
-                не показывается. Прав у новой учётной записи нет ни одного,
-                их выдаст администратор после того, как вы войдёте.
+                Only you know this password: it is never sent to the administrator
+                and never shown anywhere. The new account has no rights at all;
+                the administrator grants them after you sign in.
             </div>
 
             <div class="lang-switch login">
@@ -70,8 +72,8 @@
     {% else %}
     <div class="login-card">
         <div class="head">
-            <h1>Tikpilot</h1>
-            <div class="sub">Ссылка не работает</div>
+            <h1>Tikpilot²</h1>
+            <div class="sub">This link does not work</div>
         </div>
         <div class="body">
             {# Три причины (нет такой, уже использована, просрочена) отвечают
@@ -79,11 +81,10 @@
                он на верном пути. Человеку с настоящей ссылкой она всё равно
                не помогла бы, ему в любом случае нужна новая. #}
             <div class="alert error">
-                Приглашение недействительно. Возможно, им уже воспользовались
-                или истёк срок.
+                This invitation is not valid. It may have been used already, or it has expired.
             </div>
-            <div class="hint">Попросите администратора выслать новую ссылку.</div>
-            <a class="btn" href="/login" style="width:100%;margin-top:11px">На страницу входа</a>
+            <div class="hint">Ask the administrator for a new link.</div>
+            <a class="btn" href="/login" style="width:100%;margin-top:11px">Go to the sign in page</a>
         </div>
     </div>
     {% endif %}

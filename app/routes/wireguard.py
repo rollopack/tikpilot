@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import APIRouter, Body, Depends, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 
-from .. import demo, permissions, wireguard as wg
+from .. import demo, i18n, permissions, wireguard as wg
 from ..auth import Forbidden, client_ip, require
 from ..database import execute, log_audit, query, query_one, utcnow
 from .deps import render, resolve_lang
@@ -53,7 +53,7 @@ def _device(device_id: int, user: dict[str, Any]) -> dict[str, Any]:
         raise Forbidden()
     row = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
     if row is None:
-        raise Forbidden("Устройство не найдено")
+        raise Forbidden("Device not found")
     return dict(row)
 
 
@@ -151,7 +151,7 @@ def _links(peers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         handshake = str(peer.get("last-handshake") or "")
         age = wg.duration_seconds(handshake)
         result.append({
-            "name": name or "(не наш пир)",
+            "name": name or "(unmanaged peer)",
             "ours": bool(name),
             "public_key": peer.get("public-key", ""),
             "tunnel_ip": tunnel.split("/")[0],
@@ -305,7 +305,7 @@ async def save_hub(request: Request, user=Depends(require("wireguard.manage"))):
         lan_subnets=",".join(wg.split_list(payload.get("lan_subnets", ""))),
         listen_port=int(payload.get("listen_port") or 13231),
     )
-    log_audit(user["username"], "Настроен хаб WireGuard", device["name"],
+    log_audit(user["username"], "WireGuard hub configured", device["name"],
               ip=client_ip(request))
     return {"ok": True}
 
@@ -327,7 +327,7 @@ def set_tunnel_address(request: Request, payload: dict = Body(default={}),
     address = str(payload.get("address") or "").strip()
 
     if not wg.parse_cidr(address):
-        return JSONResponse({"error": "Адрес указан неверно"}, status_code=400)
+        return JSONResponse({"error": "The address is invalid"}, status_code=400)
 
     with pool.borrow(device) as mt:
         existing = [a for a in mt.cmd("/ip/address/print")
@@ -337,7 +337,7 @@ def set_tunnel_address(request: Request, payload: dict = Body(default={}),
         else:
             mt.cmd("/ip/address/add", **{"address": address, "interface": interface})
 
-    log_audit(user["username"], "Туннельный адрес хаба", device["name"], address,
+    log_audit(user["username"], "Hub tunnel address", device["name"], address,
               ip=client_ip(request))
     return {"ok": True}
 
@@ -387,8 +387,8 @@ def apply_firewall(request: Request, payload: dict = Body(default={}),
             mt.cmd("/ip/firewall/filter/add", **body)
             added += 1
 
-    log_audit(user["username"], "Правила firewall для WireGuard", device["name"],
-              f"добавлено: {added}", ip=client_ip(request))
+    log_audit(user["username"], "Firewall rules for WireGuard", device["name"],
+              f"added: {added}", ip=client_ip(request))
     return {"ok": True, "added": added}
 
 
@@ -418,10 +418,12 @@ def create_link(request: Request, payload: dict = Body(default={}),
         keepalive=int(payload.get("keepalive") or 25),
     )
 
+    lang = resolve_lang(request, user)
     problems = wg.validate_link(
         hub, link,
         _hub_networks(state, hub.interface),
         [_link_name(p) for p in peers],
+        translate=lambda msgid, **params: i18n.translate(msgid, lang, **params),
     )
     if problems:
         return JSONResponse({"error": "; ".join(problems)}, status_code=400)
@@ -453,7 +455,7 @@ def create_link(request: Request, payload: dict = Body(default={}),
                 "comment": wg.TAG + link.name,
             })
 
-    log_audit(user["username"], "Создан линк WireGuard", link.name,
+    log_audit(user["username"], "WireGuard link created", link.name,
               ", ".join(link.remote_subnets), ip=client_ip(request))
 
     config = wg.build_wg_quick_config(hub, link)
@@ -481,7 +483,7 @@ def delete_link(request: Request, payload: dict = Body(default={}),
     device = _device(int(payload.get("device_id") or 0), user)
     name = str(payload.get("name") or "").strip()
     if not name:
-        return JSONResponse({"error": "Не указан линк"}, status_code=400)
+        return JSONResponse({"error": "No link specified"}, status_code=400)
 
     comment = wg.TAG + name
     removed = {"peers": 0, "routes": 0}
@@ -495,8 +497,8 @@ def delete_link(request: Request, payload: dict = Body(default={}),
                 mt.cmd("/ip/route/remove", **{".id": route[".id"]})
                 removed["routes"] += 1
 
-    log_audit(user["username"], "Удалён линк WireGuard", name,
-              f"пиров: {removed['peers']}, маршрутов: {removed['routes']}",
+    log_audit(user["username"], "WireGuard link deleted", name,
+              f"peers: {removed['peers']}, routes: {removed['routes']}",
               ip=client_ip(request))
     return {"ok": True, **removed}
 
@@ -519,7 +521,7 @@ async def link_script(request: Request, user=Depends(require("wireguard.manage")
     peer = next((p for p in _peers_of(state, hub.interface)
                  if _link_name(p) == name), None)
     if peer is None:
-        return JSONResponse({"error": "Линк не найден"}, status_code=404)
+        return JSONResponse({"error": "Link not found"}, status_code=404)
 
     allowed = wg.split_list(peer.get("allowed-address", ""))
     tunnel = next((a for a in allowed if a.endswith("/32")), "/")
@@ -558,15 +560,15 @@ async def apply_to_spoke(request: Request, user=Depends(require("wireguard.manag
     spoke_id = int(payload.get("spoke_id") or 0)
     script = str(payload.get("script") or "")
     if not script.strip():
-        return JSONResponse({"error": "Пустой скрипт"}, status_code=400)
+        return JSONResponse({"error": "The script is empty"}, status_code=400)
     if not permissions.can_touch(user, [spoke_id]):
         raise Forbidden()
     if not permissions.can_run(user, "run_source"):
-        raise Forbidden("Нет права выполнять код скрипта")
+        raise Forbidden("You do not have permission to run script source")
 
     spoke = query_one("SELECT name FROM devices WHERE id = ?", (spoke_id,))
     if spoke is None:
-        return JSONResponse({"error": "Устройство не найдено"}, status_code=404)
+        return JSONResponse({"error": "Device not found"}, status_code=404)
 
     get_action("run_source")  # проверяем, что действие на месте
     job_id = worker.create_job(
@@ -574,7 +576,7 @@ async def apply_to_spoke(request: Request, user=Depends(require("wireguard.manag
         {"source": script, "keep_name": "", "wait_seconds": 120},
         user["username"],
     )
-    log_audit(user["username"], "Применён конфиг WireGuard", spoke["name"],
+    log_audit(user["username"], "WireGuard config applied", spoke["name"],
               ip=client_ip(request))
     return {"ok": True, "job_id": job_id}
 
@@ -599,10 +601,10 @@ def add_route(request: Request, payload: dict = Body(default={}),
     label = str(payload.get("label") or "manual").strip() or "manual"
 
     if wg.network_of(subnet) is None:
-        return JSONResponse({"error": "Подсеть указана неверно"}, status_code=400)
+        return JSONResponse({"error": "The subnet is invalid"}, status_code=400)
     if not gateway:
         return JSONResponse(
-            {"error": "Укажите шлюз: туннельный адрес споука, например 10.8.0.43"},
+            {"error": "Enter the gateway: the spoke tunnel address, e.g. 10.8.0.43"},
             status_code=400,
         )
 
@@ -610,7 +612,7 @@ def add_route(request: Request, payload: dict = Body(default={}),
         mt.cmd("/ip/route/add", **{
             "dst-address": subnet, "gateway": gateway, "comment": wg.TAG + label,
         })
-    log_audit(user["username"], "Добавлен маршрут WireGuard", subnet, ip=client_ip(request))
+    log_audit(user["username"], "WireGuard route added", subnet, ip=client_ip(request))
     return {"ok": True}
 
 
@@ -656,8 +658,8 @@ def fix_route_gateways(request: Request, payload: dict = Body(default={}),
             mt.cmd("/ip/route/set", **{".id": route[".id"], "gateway": wanted})
             fixed += 1
 
-    log_audit(user["username"], "Маршруты WireGuard переведены на шлюзы",
-              device["name"], f"исправлено: {fixed}", ip=client_ip(request))
+    log_audit(user["username"], "WireGuard routes switched to gateways",
+              device["name"], f"fixed: {fixed}", ip=client_ip(request))
     return {"ok": True, "fixed": fixed}
 
 
@@ -673,13 +675,13 @@ def delete_route(request: Request, payload: dict = Body(default={}),
     with pool.borrow(device) as mt:
         found = next((r for r in mt.cmd("/ip/route/print") if r.get(".id") == route_id), None)
         if found is None:
-            return JSONResponse({"error": "Маршрут не найден"}, status_code=404)
+            return JSONResponse({"error": "Route not found"}, status_code=404)
         if not str(found.get("comment") or "").startswith(wg.TAG):
             # Чужие маршруты не наше дело: удалить чей-то рабочий маршрут
             # намного хуже, чем не удалить свой
-            raise Forbidden("Этот маршрут создан не панелью")
+            raise Forbidden("This route was not created by the panel")
         mt.cmd("/ip/route/remove", **{".id": route_id})
 
-    log_audit(user["username"], "Удалён маршрут WireGuard",
+    log_audit(user["username"], "WireGuard route deleted",
               found.get("dst-address", ""), ip=client_ip(request))
     return {"ok": True}

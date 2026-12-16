@@ -48,7 +48,7 @@ def free_space() -> dict[str, int]:
     try:
         total, used, free = shutil.disk_usage(settings.data_dir)
     except OSError as exc:  # noqa: BLE001 - без места лучше молчать, чем падать
-        log.warning("Не удалось узнать свободное место: %s", exc)
+        log.warning("Could not determine free disk space: %s", exc)
         return {"total": 0, "used": 0, "free": 0}
     return {"total": total, "used": used, "free": free}
 
@@ -121,7 +121,7 @@ def report() -> str:
     space = free_space()
     parts = sizes()
     return (
-        "Диск панели: свободно %s из %s (%.1f%%), база %s, бэкапы %s"
+        "Panel disk: %s free of %s (%.1f%%), database %s, backups %s"
         % (human(space["free"]), human(space["total"]), percent_free(),
            human(parts["db"]), human(parts["backups"]))
     )
@@ -130,10 +130,10 @@ def report() -> str:
 def human(size: int | float | None) -> str:
     """Байты в человеческий вид: 4,2 ГиБ."""
     value = float(size or 0)
-    for unit in ("Б", "КиБ", "МиБ", "ГиБ", "ТиБ"):
-        if value < 1024 or unit == "ТиБ":
-            if unit == "Б":
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if value < 1024 or unit == "TiB":
+            if unit == "B":
                 return f"{int(value)} {unit}"
             return f"{value:.1f}".replace(".", ",") + f" {unit}"
         value /= 1024
-    return f"{value:.1f} ТиБ"
+    return f"{value:.1f} TiB"

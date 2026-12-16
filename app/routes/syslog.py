@@ -30,15 +30,15 @@ PAGE_LINES = 300
 #:
 #: Ключи менять нельзя: они лежат в базе у заведённых правил.
 COLORS = {
-    "err": "красный",
-    "warn": "жёлтый",
-    "orange": "оранжевый",
-    "ok": "зелёный",
-    "teal": "бирюзовый",
-    "info": "синий",
-    "purple": "фиолетовый",
-    "pink": "розовый",
-    "muted": "серый",
+    "err": "red",
+    "warn": "yellow",
+    "orange": "orange",
+    "ok": "green",
+    "teal": "teal",
+    "info": "blue",
+    "purple": "purple",
+    "pink": "pink",
+    "muted": "grey",
 }
 
 
@@ -274,8 +274,9 @@ async def syslog_clear(request: Request, payload: dict = Body(default={}),
     """Очистить журнал целиком или по одной точке."""
     device_id = payload.get("device_id")
     removed = syslog.clear(int(device_id) if device_id else None)
-    log_audit(user["username"], "Очищен журнал устройств",
-              f"строк: {removed}", "", client_ip(request))
+    log_audit(user["username"], "Device log cleared",
+              f"{removed} line" if removed == 1 else f"{removed} lines",
+              "", client_ip(request))
     return {"ok": True, "removed": removed}
 
 
@@ -292,7 +293,7 @@ async def source_allow(request: Request, payload: dict = Body(default={}),
     """
     address = str(payload.get("address") or "").strip()
     if not address:
-        return JSONResponse({"error": "Не указан адрес"}, status_code=400)
+        return JSONResponse({"error": "No address given"}, status_code=400)
 
     import ipaddress
 
@@ -302,7 +303,8 @@ async def source_allow(request: Request, payload: dict = Body(default={}),
         # полсотни нажатий
         ipaddress.ip_network(address, strict=False)
     except ValueError:
-        return JSONResponse({"error": "Это не адрес и не сеть"}, status_code=400)
+        return JSONResponse({"error": "That is neither an address nor a network"},
+                            status_code=400)
 
     device_id = payload.get("device_id")
     if not device_id:
@@ -320,7 +322,7 @@ async def source_allow(request: Request, payload: dict = Body(default={}),
         found = query_one("SELECT name FROM devices WHERE id = ?", (device_id,))
         device_name = found["name"] if found else ""
 
-    log_audit(user["username"], "Разрешён источник журнала", address,
+    log_audit(user["username"], "Log source allowed", address,
               device_name, client_ip(request))
     return {"ok": True, "device_id": device_id, "device_name": device_name}
 
@@ -331,8 +333,8 @@ async def source_forget(request: Request, payload: dict = Body(default={}),
     """Перестать принимать с адреса."""
     address = str(payload.get("address") or "").strip()
     if not syslog.forget_source(address):
-        return JSONResponse({"error": "Адрес не найден"}, status_code=404)
-    log_audit(user["username"], "Убран источник журнала", address, "",
+        return JSONResponse({"error": "Address not found"}, status_code=404)
+    log_audit(user["username"], "Log source removed", address, "",
               client_ip(request))
     return {"ok": True}
 
@@ -344,15 +346,15 @@ async def rule_create(request: Request, payload: dict = Body(default={}),
     """Добавить правило подсветки."""
     pattern = str(payload.get("pattern") or "").strip()
     if not pattern:
-        return JSONResponse({"error": "Пустой образец"}, status_code=400)
+        return JSONResponse({"error": "Empty pattern"}, status_code=400)
 
     color = str(payload.get("color") or "warn")
     if color not in COLORS:
-        return JSONResponse({"error": "Неизвестный цвет"}, status_code=400)
+        return JSONResponse({"error": "Unknown colour"}, status_code=400)
 
     action = str(payload.get("action") or "color")
     if action not in syslog.ACTIONS:
-        return JSONResponse({"error": "Неизвестное действие"}, status_code=400)
+        return JSONResponse({"error": "Unknown action"}, status_code=400)
 
     is_regex = 1 if payload.get("is_regex") else 0
     if is_regex:
@@ -364,7 +366,8 @@ async def rule_create(request: Request, payload: dict = Body(default={}),
             re.compile(pattern)
         except re.error as exc:
             return JSONResponse(
-                {"error": f"Не разобрать выражение: {exc}"}, status_code=400)
+                {"error": f"Could not parse the regular expression: {exc}"},
+                status_code=400)
 
     row = query_one("SELECT COALESCE(MAX(position), 0) AS p FROM syslog_rules")
     execute(
@@ -374,7 +377,7 @@ async def rule_create(request: Request, payload: dict = Body(default={}),
          (row["p"] if row else 0) + 1, utcnow(), action),
     )
     syslog.forget_rules()
-    log_audit(user["username"], "Добавлено правило журнала", pattern,
+    log_audit(user["username"], "Log rule added", pattern,
               syslog.ACTIONS[action] if action != "color" else color,
               client_ip(request))
     return {"ok": True}
@@ -388,12 +391,12 @@ async def rule_toggle(request: Request, rule_id: int,
     # Номер правила через месяц не говорит ничего, а «login failure» говорит.
     rule = query_one("SELECT pattern, enabled FROM syslog_rules WHERE id = ?", (rule_id,))
     if not rule:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
 
     execute_changes("UPDATE syslog_rules SET enabled = 1 - enabled WHERE id = ?", (rule_id,))
     syslog.forget_rules()
-    log_audit(user["username"], "Изменено правило журнала", rule["pattern"],
-              "выключено" if rule["enabled"] else "включено", client_ip(request))
+    log_audit(user["username"], "Log rule changed", rule["pattern"],
+              "disabled" if rule["enabled"] else "enabled", client_ip(request))
     return {"ok": True}
 
 
@@ -403,11 +406,11 @@ async def rule_delete(request: Request, rule_id: int,
     """Удалить правило."""
     rule = query_one("SELECT pattern FROM syslog_rules WHERE id = ?", (rule_id,))
     if not rule:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
 
     execute_changes("DELETE FROM syslog_rules WHERE id = ?", (rule_id,))
     syslog.forget_rules()
-    log_audit(user["username"], "Удалено правило журнала", rule["pattern"], "",
+    log_audit(user["username"], "Log rule removed", rule["pattern"], "",
               client_ip(request))
     return {"ok": True}
 
@@ -426,7 +429,7 @@ async def rule_move(request: Request, rule_id: int, payload: dict = Body(default
     rules = [dict(r) for r in query("SELECT id FROM syslog_rules ORDER BY position, id")]
     index = next((i for i, r in enumerate(rules) if r["id"] == rule_id), None)
     if index is None:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
 
     target = index + direction
     if 0 <= target < len(rules):

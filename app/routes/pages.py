@@ -1,4 +1,4 @@
-"""Дашборд и журнал действий."""
+"""Dashboard, reports, and activity pages."""
 
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ async def healthz():
     try:
         query_one("SELECT 1 AS ok")
     except Exception as exc:  # noqa: BLE001 — наружу уходит только «плохо»
-        log.error("Проверка здоровья не прошла: %s", exc)
+        log.error("Health check failed: %s", exc)
         return JSONResponse({"status": "error"}, status_code=503)
 
     return JSONResponse({"status": "ok"})
@@ -55,23 +55,22 @@ async def healthz():
 @router.get("/manifest.webmanifest")
 async def manifest():
     """
-    Описание веб-приложения для кнопки «На экран Домой».
+    Web app metadata for the "Add to Home Screen" action.
 
-    Лежит в корне, а не в статике: область действия по умолчанию
-    считается от адреса самого файла, и манифест из `/static/` объявил
-    бы приложением только эту папку.
+    This route stays at the site root rather than under static assets. The
+    default scope is based on the manifest URL, so a manifest under `/static/`
+    would scope the installed app to that directory alone.
 
-    Открытая с домашнего экрана панель показывается без адресной строки
-    и вкладок: телефон в кармане у человека, который смотрит парк
-    на ходу, а не браузер.
+    When launched from the home screen, the panel appears without browser
+    chrome, as an app for checking the fleet on the move.
     """
     from fastapi.responses import JSONResponse
 
     return JSONResponse(
         {
-            "name": "Tikpilot",
-            "short_name": "Tikpilot",
-            "description": "Панель управления парком MikroTik",
+            "name": "Tikpilot²",
+            "short_name": "Tikpilot²",
+            "description": "MikroTik fleet management panel",
             "start_url": "/",
             "scope": "/",
             "display": "standalone",
@@ -256,7 +255,7 @@ async def console_clear(request: Request, user=Depends(require("console.view")))
     from .. import activity
 
     activity.clear()
-    log_audit(user["username"], "Очищена консоль", ip=client_ip(request))
+    log_audit(user["username"], "Console cleared", ip=client_ip(request))
     return {"ok": True}
 
 
@@ -297,10 +296,10 @@ def _chart_step_note(hours: int) -> str:
 
     step = monitor.bucket_step(hours)
     if step == 86400:
-        return "по дням"
+        return "by day"
     if step == 3600:
-        return "по часам"
-    return "по пять минут"
+        return "by hour"
+    return "every five minutes"
 
 
 def _report_color(percent: float) -> str:
@@ -378,10 +377,10 @@ def _report_window(hours: int, since: str, until: str) -> tuple[int, Any, str]:
         end = min(end, datetime.now().astimezone())
         span = end - start
         days = max(1, min(REPORT_MAX_DAYS, span.days + (1 if span.seconds else 0)))
-        return int(days * 24), end.astimezone(timezone.utc), "интервал дат"
+        return int(days * 24), end.astimezone(timezone.utc), "the selected date range"
 
     hours = hours if hours in (1, 24, 168, 720) else 720
-    return hours, None, {1: "час", 24: "сутки", 168: "неделю", 720: "месяц"}[hours]
+    return hours, None, {1: "an hour", 24: "24 hours", 168: "week", 720: "month"}[hours]
 
 
 #: Ступеньки нижней границы шкалы на графике доступности.
@@ -550,7 +549,7 @@ def _by_operator(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return result
 
 
-def _report_scope(user, group_id: int, devices):
+def _report_scope(user, group_id: int, devices, lang: str = "en"):
     """
     Область отчёта: право видеть плюс выбор человека.
 
@@ -590,20 +589,20 @@ def _report_scope(user, group_id: int, devices):
         " ORDER BY d.name COLLATE NOCASE", tuple(params))
 
     if not visible:
-        return (where, params), "нет доступных точек", ids
+        return (where, params), i18n.translate_text("no sites available", lang), ids
 
     if ids:
         listed = ", ".join(str(r["name"]) for r in visible[:3])
-        extra = " и ещё %d" % (len(visible) - 3) if len(visible) > 3 else ""
+        count = len(visible) - 3
+        extra = " " + i18n.translate_text(f"and {count} more", lang) if count > 0 else ""
         return (where, params), listed + extra, [int(r["id"]) for r in visible]
 
     if group_id:
         row = query_one("SELECT name FROM groups WHERE id = ?", (group_id,))
-        # Подпись переводится по шаблону: имя группы подставляется, само
-        # слово «группа» лежит в словаре
-        return (where, params), "группа %s" % (row["name"] if row else group_id), []
+        group_label = i18n.translate_text("Group", lang).lower()
+        return (where, params), f"{group_label} {row['name'] if row else group_id}", []
 
-    return (where, params), "весь парк", []
+    return (where, params), i18n.translate_text("the whole fleet", lang), []
 
 
 @router.get("/devices/{device_id}/report")
@@ -691,8 +690,8 @@ async def device_report_page(request: Request, device_id: int, hours: int = 720,
 
     floor = _report_floor([b["percent"] for b in buckets])
 
-    log_audit(user["username"], "Открыт отчёт по точке",
-              str(device["name"]), f"{hours} ч", client_ip(request))
+    log_audit(user["username"], "Device report opened",
+              str(device["name"]), f"{hours} h", client_ip(request))
 
     return render(
         "report_device.html",
@@ -780,7 +779,8 @@ async def availability_report_page(request: Request, hours: int = 720,
     from .. import charts, monitor
 
     hours, edge, period_note = _report_window(hours, since, until)
-    scope, subject, chosen = _report_scope(user, group_id, devices)
+    scope, subject, chosen = _report_scope(
+        user, group_id, devices, resolve_lang(request, user))
 
     rows = monitor.availability(hours, scope, edge)
     rows.sort(key=lambda r: (r["uptime_percent"], -r["outages"], r["name"].lower()))
@@ -825,8 +825,8 @@ async def availability_report_page(request: Request, hours: int = 720,
     down_average = round(down_total / len(rows)) if rows else 0
     average = round(sum(r["uptime_percent"] for r in seen) / len(seen), 2) if seen else 100.0
 
-    log_audit(user["username"], "Открыт отчёт по доступности",
-              f"{hours} ч · {subject}", f"точек: {len(rows)}", client_ip(request))
+    log_audit(user["username"], "Availability report opened",
+              f"{hours} h · {subject}", f"sites: {len(rows)}", client_ip(request))
 
 
     return render(
@@ -897,7 +897,8 @@ async def availability_summary_page(request: Request, hours: int = 720,
     from .. import charts, monitor
 
     hours, edge, period_note = _report_window(hours, since, until)
-    scope, subject, chosen = _report_scope(user, group_id, devices)
+    scope, subject, chosen = _report_scope(
+        user, group_id, devices, resolve_lang(request, user))
 
     rows = monitor.availability(hours, scope, edge)
     intervals = monitor.outage_intervals(hours, scope, edge)
@@ -949,8 +950,8 @@ async def availability_summary_page(request: Request, hours: int = 720,
     mass = _mass_outages(intervals)
     episodes = mass[:MASS_OUTAGE_LIMIT]
 
-    log_audit(user["username"], "Открыт отчёт о состоянии сети",
-              f"{hours} ч · {subject}", f"точек: {len(rows)}", client_ip(request))
+    log_audit(user["username"], "Network status report opened",
+              f"{hours} h · {subject}", f"sites: {len(rows)}", client_ip(request))
 
     return render(
         "report_brief.html",
@@ -1043,20 +1044,21 @@ async def availability_report(request: Request, hours: int = 720,
     from .. import monitor
 
     hours, edge, _note = _report_window(hours, since, until)
-    scope, subject, _chosen = _report_scope(user, group_id, devices)
+    lang = resolve_lang(request, user)
+    scope, subject, _chosen = _report_scope(user, group_id, devices, lang)
     rows = monitor.availability(hours, scope, edge)
     rows.sort(key=lambda r: (r["uptime_percent"], r["name"].lower()))
 
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=";")
-    writer.writerow([
-        "Точка", "Группа", "Адрес", "Состояние сейчас",
-        "Доступность, %", "Простой, часов", "Простой, минут", "Падений",
+    writer.writerow([i18n.translate_text(label, lang) for label in [
+        "Site", "Group", "Address", "Current status",
+        "Availability, %", "Downtime, hours", "Downtime, minutes", "Outages",
         # Колонки про наблюдение приписаны в конец, чтобы не сломать
         # чужие сводные таблицы, собранные по прежним выгрузкам.
         # Оператор по той же причине здесь, а не рядом с группой
-        "Наблюдение с", "Покрыто периода, %", "Оператор",
-    ])
+        "Observed since", "Period coverage, %", "Operator",
+    ]])
     for row in rows:
         minutes = round(row["down_seconds"] / 60)
         watched = row.get("watched_since")
@@ -1064,7 +1066,9 @@ async def availability_report(request: Request, hours: int = 720,
             row["name"],
             row["group_name"] or "",
             row["host"],
-            {"online": "в сети", "offline": "не отвечает"}.get(row["status"], "неизвестно"),
+            i18n.translate_text(
+                {"online": "Online", "offline": "Unreachable"}.get(
+                    row["status"], "Unknown"), lang),
             # Запятая как разделитель дробной части: с точкой Excel в русской
             # локали считает это текстом, и по колонке нельзя ни отсортировать,
             # ни посчитать среднее
@@ -1079,14 +1083,14 @@ async def availability_report(request: Request, hours: int = 720,
             row.get("operator") or "",
         ])
 
-    log_audit(user["username"], "Выгружен отчёт по доступности",
-              f"{hours} ч · {subject}", f"точек: {len(rows)}", client_ip(request))
+    log_audit(user["username"], "Availability report exported",
+              f"{hours} h · {subject}", f"sites: {len(rows)}", client_ip(request))
 
-    # Имя файла латиницей: кириллица в заголовке Content-Disposition
-    # доезжает по-разному, а файл потом лежит у человека в почте
+    # Use an ASCII filename: non-ASCII Content-Disposition headers are handled
+    # inconsistently, and the downloaded file may later be shared by email.
     part = "group%d" % group_id if group_id else ("selected" if _chosen else "all")
     when = (since + "_" + until) if (since and until) else "%dh" % hours
-    name = "tikpilot-availability-%s-%s-%s.csv" % (part, when, utcnow()[:10])
+    name = "tikpilot2-availability-%s-%s-%s.csv" % (part, when, utcnow()[:10])
     return StreamingResponse(
         iter(["﻿" + buffer.getvalue()]),
         media_type="text/csv; charset=utf-8",

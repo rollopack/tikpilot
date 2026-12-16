@@ -41,58 +41,55 @@ FULL = "full"
 #: Тест `test_every_permission_is_actually_checked` следит, чтобы такое
 #: не завелось снова.
 BASE_PERMISSIONS: list[tuple[str, str, str, str]] = [
-    ("devices.edit", "Устройства", "Добавлять и изменять устройства",
-     "Создание, правка карточки, удаление, импорт CSV."),
-    ("devices.export_secrets", "Устройства", "Экспортировать пароли устройств",
-     "Выгрузка паролей устройств в открытом виде для Winbox."),
-    ("groups.manage", "Устройства", "Управлять группами",
-     "Создание, переименование, удаление групп."),
+    ("devices.edit", "Devices", "Add and edit devices",
+     "Creating, editing, deleting, CSV import."),
+    ("devices.export_secrets", "Devices", "Export device passwords",
+     "Export device passwords in plain text for Winbox."),
+    ("groups.manage", "Devices", "Manage groups",
+     "Creating, renaming and deleting groups."),
 
-    ("clients.view", "Устройства", "Видеть клиентов за роутерами",
-     "Что подключено к площадкам: MAC, адреса, порты. Карта сети изнутри."),
+    ("clients.view", "Devices", "See clients behind the routers",
+     "What is connected at the sites: MACs, addresses, ports. A map of the network from the inside."),
 
-    ("wireguard.manage", "Устройства", "Управлять связями WireGuard",
-     "Создание и удаление линков между роутерами, маршруты и правила."),
-    ("wireguard.peers.manage", "Устройства", "Управлять клиентами WireGuard",
-     "Peer-клиенты на интерфейсах выбранных роутеров: конфигурации, ключи и доступ."),
+    ("wireguard.manage", "Devices", "Manage WireGuard links",
+     "Creating and deleting links between routers, plus routes and rules."),
+    ("wireguard.peers.manage", "Devices", "Manage WireGuard client peers",
+     "Client peers on selected routers: configurations, keys and access."),
 
-    ("jobs.cancel", "Задачи", "Отменять задачи",
-     "Свои и чужие. Уже начатые устройства доработают до конца."),
-    ("jobs.schedule", "Задачи", "Откладывать запуск",
-     "Ставить задачу на определённое время, например на 02:00."),
+    ("jobs.cancel", "Jobs", "Cancel jobs",
+     "Both their own and other people's. Devices already started will finish."),
+    ("jobs.schedule", "Jobs", "Defer the start",
+     "Schedule a job for a chosen time, for example 02:00."),
 
-    ("backups.view", "Бэкапы", "Видеть список бэкапов",
-     "Только перечень файлов, без содержимого."),
-    ("backups.download", "Бэкапы", "Скачивать бэкапы",
-     "В текстовом export лежит вся конфигурация: адреса, правила, ключи."),
-    ("backups.delete", "Бэкапы", "Удалять бэкапы", ""),
-    ("backups.schedule", "Бэкапы", "Настраивать расписание",
-     "Создание и удаление правил автоматического снятия бэкапов."),
-    ("panel.backup", "Бэкапы", "Архив всей панели",
-     "В архиве база и ключ шифрования: из него достаются пароли всех роутеров."),
+    ("backups.view", "Backups", "See the backup list",
+     "The list of files only, not their contents."),
+    ("backups.download", "Backups", "Download backups",
+     "A text export contains the whole configuration: addresses, rules, keys."),
+    ("backups.delete", "Backups", "Delete backups", ""),
+    ("backups.schedule", "Backups", "Manage the schedule",
+     "Creating and removing rules for taking backups automatically."),
+    ("panel.backup", "Backups", "Archive of the whole panel",
+     "The archive holds the database and the encryption key: every router password can be recovered from it."),
 
-    ("terminal.use", "Устройства", "Терминал до устройства",
-     "Полная командная строка RouterOS по SSH. Обходит подтверждения "
-     "опасных действий: там достаточно опечатки. Всё набранное пишется "
-     "в журнал действий."),
-    ("alerts.view", "Система", "Видеть пороги и срабатывания",
-     "Список правил, что горит сейчас и лента событий."),
-    ("alerts.manage", "Система", "Заводить и менять пороги",
-     "Создание правил, правка порогов и выдержки, включение и выключение."),
+    ("terminal.use", "Devices", "Terminal to a device",
+     "The full RouterOS command line over SSH. It bypasses the confirmations of dangerous actions: a typo is enough there. Everything typed goes into the audit log."),
+    ("alerts.view", "System", "See thresholds and alerts",
+     "The list of rules, what is firing now and the event feed."),
+    ("alerts.manage", "System", "Create and change thresholds",
+     "Creating rules, editing thresholds and hold times, switching them on and off."),
 
-    ("syslog.view", "Система", "Видеть журнал устройств",
-     "Строки syslog, присланные роутерами. Там бывают адреса и имена."),
-    ("visits.view", "Система", "Видеть заходы по публичным ссылкам",
-     "Кто открывал листы состояния: адрес, устройство, время. "
-     "Сведения о людях, поэтому право отдельное."),
-    ("console.view", "Система", "Видеть живую консоль",
-     "Что панель делает прямо сейчас: проверки, задачи, ошибки устройств."),
-    ("history.view", "Система", "Видеть журнал действий",
-     "Кто, когда и что делал в системе."),
-    ("settings.view", "Система", "Видеть настройки",
-     "Состояние мониторинга, цели пинга, сведения о программе."),
-    ("users.manage", "Система", "Управлять пользователями",
-     "Создание учётных записей и выдача прав. Фактически полный контроль."),
+    ("syslog.view", "System", "See the device log",
+     "Syslog lines sent by the routers. They may contain addresses and names."),
+    ("visits.view", "System", "See public link visits",
+     "Who opened the status pages: address, device, time. This is information about people, hence a separate right."),
+    ("console.view", "System", "See the live console",
+     "What the panel is doing right now: checks, jobs, device errors."),
+    ("history.view", "System", "See the audit log",
+     "Who did what and when."),
+    ("settings.view", "System", "See the settings",
+     "Monitoring state, ping targets, information about the program."),
+    ("users.manage", "System", "Manage users",
+     "Creating accounts and granting rights. Effectively full control."),
 ]
 
 #: Пресеты для кнопок в редакторе. Список ключей, а не отдельная сущность:
@@ -109,9 +106,9 @@ PRESETS: dict[str, list[str]] = {
 }
 
 PRESET_LABELS = {
-    "viewer": "Наблюдатель",
-    "operator": "Оператор",
-    "admin": "Администратор",
+    "viewer": "Viewer",
+    "operator": "Operator",
+    "admin": "Administrator",
 }
 
 
@@ -127,8 +124,8 @@ def action_permissions() -> list[tuple[str, str, str, str]]:
 
     result = []
     for action in list_actions():
-        note = "Необратимая операция." if action.dangerous else ""
-        result.append((f"action.{action.name}", "Действия", action.label, note))
+        note = "This operation cannot be undone." if action.dangerous else ""
+        result.append((f"action.{action.name}", "Actions", action.label, note))
     return result
 
 

@@ -12,16 +12,16 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Отчёт по доступности · Tikpilot</title>
+    <title>Availability report · Tikpilot²</title>
     {% include "partials/report_style.html" %}
 </head>
 <body>
 
 <div class="toolbar no-print">
-    <button class="go" onclick="window.print()">Печать или PDF</button>
-    <a href="/monitoring/summary?hours={{ hours }}&group_id={{ group_id }}&devices={{ devices_param }}&since={{ since_param }}&until={{ until_param }}">Кратко для руководителя</a>
-    <a href="/monitoring/report.csv?hours={{ hours }}&group_id={{ group_id }}&devices={{ devices_param }}&since={{ since_param }}&until={{ until_param }}">Выгрузить в CSV</a>
-    <a href="/monitoring?hours={{ hours }}">Назад в панель</a>
+    <button class="go" onclick="window.print()">Print or PDF</button>
+    <a href="/monitoring/summary?hours={{ hours }}&group_id={{ group_id }}&devices={{ devices_param }}&since={{ since_param }}&until={{ until_param }}">Executive summary</a>
+    <a href="/monitoring/report.csv?hours={{ hours }}&group_id={{ group_id }}&devices={{ devices_param }}&since={{ since_param }}&until={{ until_param }}">Download CSV</a>
+    <a href="/monitoring?hours={{ hours }}">Back to the panel</a>
 </div>
 
 {# Форма не печатается: в документе, который несут руководству, органов
@@ -29,35 +29,35 @@
    на страницу мониторинга ради смены окна #}
 <form class="picker no-print" method="get" action="/monitoring/report">
     <div class="line">
-        <label>Период
+        <label>Period
             <select name="hours">
-                {% for value, caption in [(1, 'час'), (24, 'сутки'), (168, 'неделя'), (720, 'месяц')] %}
+                {% for value, caption in [(1, 'an hour'), (24, '24 hours'), (168, 'week'), (720, 'month')] %}
                     <option value="{{ value }}" {% if hours == value %}selected{% endif %}>{{ caption | t }}</option>
                 {% endfor %}
             </select>
         </label>
-        <label>Группа
+        <label>Group
             <select name="group_id">
-                <option value="0">весь парк</option>
+                <option value="0">the whole fleet</option>
                 {% for g in all_groups %}
-                    <option value="{{ g.id }}" {% if group_id == g.id %}selected{% endif %}>{{ g.name | t }}</option>
+                    <option value="{{ g.id }}" {% if group_id == g.id %}selected{% endif %}>{{ g.name }}</option>
                 {% endfor %}
             </select>
         </label>
-        <button class="go" type="submit">Показать</button>
+        <button class="go" type="submit">Show</button>
     </div>
 
     {# Интервал дат сильнее готового периода: если обе даты заданы, список
        «час/сутки/неделя/месяц» просто не смотрится. Так проще, чем
        переключатель режимов, и не даёт задать одновременно два периода #}
     <div class="line">
-        <label>Или интервал: с
+        <label>Or a range: from
             <input type="date" name="since" value="{{ since_param }}" max="{{ today }}">
         </label>
-        <label>по
+        <label>to
             <input type="date" name="until" value="{{ until_param }}" max="{{ today }}">
         </label>
-        <span class="muted">Обе даты включительно. Заданный интервал сильнее периода</span>
+        <span class="muted">Both dates included. A date range wins over the period</span>
     </div>
 
     {% include "partials/report_picker_devices.html" %}
@@ -67,47 +67,45 @@
 
     <div class="head">
         {% if title %}<div class="org">{{ title }}</div>{% endif %}
-        <h1>Отчёт по доступности сети</h1>
+        <h1>Network availability report</h1>
         <div class="period">
-            Охват: {{ subject | t }}<br>
-            Период: {{ since_text }} до {{ until_text }}
-            <span class="muted">(за {{ period_note | t }})</span>
+            Scope: {{ subject }}<br> Period: {{ since_text }} to {{ until_text }} <span class="muted">({{ period_note | t }})</span>
         </div>
-        <div class="made">Составлен {{ made_at }} · {{ author }} · Tikpilot {{ app_version }}</div>
+        <div class="made">Prepared {{ made_at }} · {{ author }} · Tikpilot² {{ app_version }}</div>
     </div>
 
     <!-- ------------------------------------------------------------ сводка -->
     <div class="tiles">
         <div class="tile hero" style="border-top-color:{{ average_color }}">
-            <div class="cap">Средняя доступность</div>
+            <div class="cap">Average uptime</div>
             <div class="num" style="color:{{ average_color }}">{{ average }}%</div>
-            <div class="note">по всем точкам за период</div>
+            <div class="note">across all sites for the period</div>
         </div>
         <div class="tile">
-            <div class="cap">Точек в отчёте</div>
+            <div class="cap">Sites in the report</div>
             <div class="num">{{ rows | length }}</div>
-            <div class="note">без сбоев: {{ perfect }}</div>
+            <div class="note">flawless: {{ perfect }}</div>
         </div>
         <div class="tile">
-            <div class="cap">Средний простой</div>
+            <div class="cap">Average downtime</div>
             <div class="num">{{ down_average | duration }}</div>
             {# Подпись «на одну точку» убрана: слово «средний» в заголовке
                уже это и значит. Про период сказано в шапке документа #}
         </div>
         <div class="tile">
-            <div class="cap">Падений</div>
+            <div class="cap">Outages</div>
             <div class="num">{{ outage_count }}</div>
-            <div class="note">кратковременные моргания не считаются</div>
+            <div class="note">short flaps are not counted</div>
         </div>
         <div class="tile" {% if offline_now %}style="border-top-color:var(--err)"{% endif %}>
-            <div class="cap">Не в сети сейчас</div>
+            <div class="cap">Offline right now</div>
             <div class="num" {% if offline_now %}style="color:var(--err)"{% endif %}>{{ offline_now }}</div>
         </div>
     </div>
 
     <!-- ------------------------------------------------------------- график -->
     <section>
-        <h2>Доступность парка<span class="extra">{{ chart_step | t }}</span></h2>
+        <h2>Fleet availability<span class="extra">{{ chart_step | t }}</span></h2>
         {{ chart | safe }}
         {# Знак процента в этих фразах намеренно словом: строки перевода
            подставляются через %-форматирование, и одинокий процент
@@ -116,9 +114,7 @@
            что всё в порядке, незачем #}
         {% if chart_floor %}
         <div class="chart-note">
-            Столбик это доля времени в сети по всем точкам сразу.
-            Шкала начинается с {{ chart_floor_text }} процентов, иначе разница
-            в доли процента не видна на глаз.
+            Each bar is the share of time online across every site at once. The scale starts at {{ chart_floor_text }} percent, otherwise a fraction of a percent is invisible.
         </div>
         {% endif %}
     </section>
@@ -126,15 +122,15 @@
     <!-- -------------------------------------------------------- худшие точки -->
     {% if worst %}
     <section>
-        <h2>Требуют внимания<span class="extra">точки с наибольшим простоем</span></h2>
+        <h2>Need attention<span class="extra">sites with the most downtime</span></h2>
         <table>
             <thead>
             <tr>
-                <th>Точка</th>
-                <th>Группа</th>
-                <th class="num">Доступность</th>
-                <th class="num">Простой</th>
-                <th class="num">Падений</th>
+                <th>Site</th>
+                <th>Group</th>
+                <th class="num">Uptime</th>
+                <th class="num">Downtime</th>
+                <th class="num">Outages</th>
             </tr>
             </thead>
             <tbody>
@@ -162,17 +158,17 @@
        в слово. Точки без известного оператора за отдельного не считаются #}
     {% if operators | selectattr('operator') | list | length > 1 %}
     <section>
-        <h2>По операторам<span class="extra">худший первым</span></h2>
+        <h2>By carrier<span class="extra">worst first</span></h2>
         <table>
             <thead>
             <tr>
-                <th>Оператор</th>
-                <th class="num">Точек</th>
-                <th class="num">Доступность</th>
+                <th>Operator</th>
+                <th class="num">Sites</th>
+                <th class="num">Uptime</th>
                 <th></th>
-                <th class="num">Простой на точку</th>
-                <th class="num">Падений на точку</th>
-                <th class="num">Не отвечают</th>
+                <th class="num">Downtime per site</th>
+                <th class="num">Outages per site</th>
+                <th class="num">Unreachable</th>
             </tr>
             </thead>
             <tbody>
@@ -180,14 +176,14 @@
                 <tr>
                     <td>
                         {% if o.operator %}{{ o.operator }}
-                        {% else %}<span class="muted">оператор не определён</span>{% endif %}
+                        {% else %}<span class="muted">carrier not identified</span>{% endif %}
                         {% if o.watched < o.devices %}
-                        <span class="small muted">в среднем учтено {{ o.watched }}</span>
+                        <span class="small muted">{{ o.watched }} counted in the average</span>
                         {% endif %}
                     </td>
                     <td class="num">{{ o.devices }}</td>
                     <td class="num" style="color:{{ o.color }}">
-                        {% if o.watched %}{{ o.uptime_percent }}%{% else %}<span class="muted">нет данных</span>{% endif %}
+                        {% if o.watched %}{{ o.uptime_percent }}%{% else %}<span class="muted">no data</span>{% endif %}
                     </td>
                     <td>
                         {% if o.watched %}
@@ -209,19 +205,19 @@
 
     <!-- ------------------------------------------------------- все точки -->
     <section>
-        <h2>Все точки<span class="extra">по возрастанию доступности</span></h2>
+        <h2>All sites<span class="extra">worst availability first</span></h2>
         <table>
             <thead>
             <tr>
-                <th>Точка</th>
-                <th>Группа</th>
-                <th>Оператор</th>
-                <th>Адрес</th>
-                <th>Сейчас</th>
-                <th class="num">Доступность</th>
+                <th>Site</th>
+                <th>Group</th>
+                <th>Operator</th>
+                <th>Address</th>
+                <th>Now</th>
+                <th class="num">Uptime</th>
                 <th></th>
-                <th class="num">Простой</th>
-                <th class="num">Падений</th>
+                <th class="num">Downtime</th>
+                <th class="num">Outages</th>
             </tr>
             </thead>
             <tbody>
@@ -233,19 +229,19 @@
                            относится к своему куску, и без пометки она выглядит
                            лучше тех, за кем панель смотрела весь месяц #}
                         {% if r.covered < 100 %}
-                        <span class="small muted">наблюдается с {{ r.watch_text }}</span>
+                        <span class="small muted">watched since {{ r.watch_text }}</span>
                         {% endif %}
                     </td>
                     <td class="small muted">{{ r.group_name or '' }}</td>
                     <td class="small">{{ r.operator or '' }}</td>
                     <td class="mono muted">{{ r.host }}</td>
                     <td class="small">
-                        {% if r.status == 'online' %}в сети
-                        {% elif r.status == 'offline' %}<span style="color:var(--err)">не отвечает</span>
-                        {% else %}неизвестно{% endif %}
+                        {% if r.status == 'online' %}online
+                        {% elif r.status == 'offline' %}<span style="color:var(--err)">offline</span>
+                        {% else %}unknown{% endif %}
                     </td>
                     <td class="num" style="color:{{ r.color }}">
-                        {% if r.covered %}{{ r.uptime_percent }}%{% else %}<span class="muted">нет данных</span>{% endif %}
+                        {% if r.covered %}{{ r.uptime_percent }}%{% else %}<span class="muted">no data</span>{% endif %}
                     </td>
                     <td>
                         {% if r.covered %}
@@ -256,7 +252,7 @@
                     <td class="num">{{ r.outages }}</td>
                 </tr>
             {% else %}
-                <tr><td colspan="9" class="empty">Устройств в отчёте нет</td></tr>
+                <tr><td colspan="9" class="empty">No devices in the report</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -264,23 +260,22 @@
 
     <!-- --------------------------------------------------------- журнал падений -->
     <section>
-        <h2>Журнал падений
-            <span class="extra">
+        <h2>Outage log <span class="extra">
                 {% if outages_total > outages | length %}
-                    показаны последние {{ outages | length }} из {{ outages_total }}
+                    showing the latest {{ outages | length }} of {{ outages_total }}
                 {% else %}
-                    записей: {{ outages_total }}
+                    records: {{ outages_total }}
                 {% endif %}
             </span>
         </h2>
         <table>
             <thead>
             <tr>
-                <th>Точка</th>
-                <th>Группа</th>
-                <th>Пропала</th>
-                <th>Вернулась</th>
-                <th class="num">Длительность</th>
+                <th>Site</th>
+                <th>Group</th>
+                <th>Went down</th>
+                <th>Back online</th>
+                <th class="num">Duration</th>
             </tr>
             </thead>
             <tbody>
@@ -290,24 +285,23 @@
                     <td class="small muted">{{ o.group_name or '' }}</td>
                     <td class="small">
                         {{ o.start }}
-                        {% if o.trimmed %}<span class="muted small">(до начала периода)</span>{% endif %}
+                        {% if o.trimmed %}<span class="muted small">(started before the period)</span>{% endif %}
                     </td>
                     <td class="small">
-                        {% if o.ongoing %}<span style="color:var(--err)">не вернулась</span>
+                        {% if o.ongoing %}<span style="color:var(--err)">still down</span>
                         {% else %}{{ o.end }}{% endif %}
                     </td>
                     <td class="num">{{ o.seconds | duration }}</td>
                 </tr>
             {% else %}
-                <tr><td colspan="5" class="empty">За период падений не было</td></tr>
+                <tr><td colspan="5" class="empty">No outages during the period</td></tr>
             {% endfor %}
             </tbody>
         </table>
     </section>
 
     <div class="foot">
-        <span>Данные собраны панелью Tikpilot автоматически, по опросу устройств.</span>
-        <span>{{ made_at }}</span>
+        <span>Collected automatically by Tikpilot² from device polling.</span> <span>{{ made_at }}</span>
     </div>
 
 </div>

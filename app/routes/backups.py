@@ -114,7 +114,7 @@ async def backups_page(
     )
 
 
-def _rules(lang: str = "ru") -> list[dict[str, Any]]:
+def _rules(lang: str = "en") -> list[dict[str, Any]]:
     """
     Правила расписания с подписями для таблицы.
 
@@ -132,7 +132,7 @@ def _rules(lang: str = "ru") -> list[dict[str, Any]]:
         item = dict(row)
         item["days_label"] = schedules.describe_days(schedules.parse_days(row["days"]), lang)
         item["target_label"] = (
-            row["group_name"] or "группа удалена"
+            row["group_name"] or "group deleted"
             if row["target"] == schedules.TARGET_GROUP
             else schedules.TARGET_LABELS.get(row["target"], row["target"])
         )
@@ -157,12 +157,12 @@ async def diff_page(request: Request, backup_id: int, other: int = 0,
     """
     row = query_one("SELECT * FROM backups WHERE id = ?", (backup_id,))
     if row is None:
-        return JSONResponse({"error": "Файл не найден"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
     if row["device_id"] and not permissions.can_touch(user, [row["device_id"]]):
         raise Forbidden()
     if row["kind"] != "export":
         return JSONResponse(
-            {"error": "Сравнивать можно только текстовые export"}, status_code=400)
+            {"error": "Only text exports can be compared"}, status_code=400)
 
     history = query(
         "SELECT id, filename, created_at FROM backups "
@@ -264,17 +264,17 @@ async def create_schedule(request: Request,
 
     target = str(payload.get("target") or schedules.TARGET_ALL)
     if target not in schedules.TARGET_LABELS:
-        return JSONResponse({"error": "Неизвестный вид правила"}, status_code=400)
+        return JSONResponse({"error": "Unknown backup schedule target"}, status_code=400)
     if target == schedules.TARGET_PANEL and not permissions.has(user, "panel.backup"):
-        raise Forbidden("Нет права на архив панели")
+        raise Forbidden("You do not have permission to create panel archives")
 
     at_time = str(payload.get("at_time") or "").strip()
     if schedules.parse_time(at_time) is None:
-        return JSONResponse({"error": "Время укажите как 03:00"}, status_code=400)
+        return JSONResponse({"error": "Enter a time in HH:MM format"}, status_code=400)
 
     group_id = int(payload.get("group_id") or 0) or None
     if target == schedules.TARGET_GROUP and not group_id:
-        return JSONResponse({"error": "Выберите группу"}, status_code=400)
+        return JSONResponse({"error": "Select a group"}, status_code=400)
 
     days = schedules.parse_days(payload.get("days"))
     keep = max(1, min(999, int(payload.get("keep") or 14)))
@@ -297,7 +297,7 @@ async def create_schedule(request: Request,
             utcnow(),
         ),
     )
-    log_audit(user["username"], "Создано правило бэкапов",
+    log_audit(user["username"], "Backup rule created",
               schedules.TARGET_LABELS.get(target, target), at_time, client_ip(request))
     return {"ok": True}
 
@@ -308,7 +308,7 @@ async def toggle_schedule(request: Request, rule_id: int,
     """Включить или выключить правило, не удаляя его."""
     row = query_one("SELECT * FROM backup_schedules WHERE id = ?", (rule_id,))
     if row is None:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
 
     enabled = 0 if row["enabled"] else 1
     execute(
@@ -320,7 +320,8 @@ async def toggle_schedule(request: Request, rule_id: int,
             rule_id,
         ),
     )
-    log_audit(user["username"], "Правило бэкапов " + ("включено" if enabled else "выключено"),
+    log_audit(user["username"],
+              "Backup rule enabled" if enabled else "Backup rule disabled",
               row["at_time"], ip=client_ip(request))
     return {"ok": True, "enabled": bool(enabled)}
 
@@ -336,12 +337,12 @@ async def run_schedule_now(request: Request, rule_id: int,
     """
     row = query_one("SELECT * FROM backup_schedules WHERE id = ?", (rule_id,))
     if row is None:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
     if row["target"] == schedules.TARGET_PANEL and not permissions.has(user, "panel.backup"):
-        raise Forbidden("Нет права на архив панели")
+        raise Forbidden("You do not have permission to create panel archives")
 
     worker._run_schedule(dict(row))
-    log_audit(user["username"], "Правило бэкапов запущено вручную",
+    log_audit(user["username"], "Backup rule run by hand",
               row["at_time"], ip=client_ip(request))
     result = query_one("SELECT last_result FROM backup_schedules WHERE id = ?", (rule_id,))
     return {"ok": True, "result": result["last_result"] if result else ""}
@@ -352,7 +353,7 @@ async def delete_schedule(request: Request, rule_id: int,
                           user=Depends(require("backups.schedule"))):
     """Удалить правило. Снятые по нему копии остаются на месте."""
     execute("DELETE FROM backup_schedules WHERE id = ?", (rule_id,))
-    log_audit(user["username"], "Удалено правило бэкапов", str(rule_id), ip=client_ip(request))
+    log_audit(user["username"], "Backup rule removed", str(rule_id), ip=client_ip(request))
     return {"ok": True}
 
 
@@ -371,8 +372,8 @@ async def create_panel_backup(request: Request,
 
     path = panelbackup.build(include_device_backups=include)
     size = path.stat().st_size
-    log_audit(user["username"], "Создан архив панели", path.name,
-              "с бэкапами устройств" if include else "без бэкапов устройств",
+    log_audit(user["username"], "Panel archive built", path.name,
+              "with device backups" if include else "without device backups",
               client_ip(request))
     return {"ok": True, "name": path.name, "size": size}
 
@@ -383,9 +384,9 @@ async def download_panel_backup(request: Request, name: str,
     """Отдать архив панели на скачивание."""
     path = panelbackup.resolve(name)
     if path is None:
-        return JSONResponse({"error": "Архив не найден"}, status_code=404)
+        return JSONResponse({"error": "Panel archive not found"}, status_code=404)
 
-    log_audit(user["username"], "Скачан архив панели", name, ip=client_ip(request))
+    log_audit(user["username"], "Panel archive downloaded", name, ip=client_ip(request))
     return FileResponse(path, filename=name, media_type="application/gzip")
 
 
@@ -395,10 +396,10 @@ async def delete_panel_backup(request: Request, name: str,
     """Удалить архив панели с диска."""
     path = panelbackup.resolve(name)
     if path is None:
-        return JSONResponse({"error": "Архив не найден"}, status_code=404)
+        return JSONResponse({"error": "Panel archive not found"}, status_code=404)
 
     path.unlink(missing_ok=True)
-    log_audit(user["username"], "Удалён архив панели", name, ip=client_ip(request))
+    log_audit(user["username"], "Panel archive deleted", name, ip=client_ip(request))
     return {"ok": True}
 
 
@@ -407,7 +408,7 @@ async def download_backup(backup_id: int, user=Depends(require("backups.download
     """Отдать файл бэкапа на скачивание."""
     row = query_one("SELECT * FROM backups WHERE id = ?", (backup_id,))
     if row is None:
-        return JSONResponse({"error": "Файл не найден"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
 
     if row["device_id"] and not permissions.can_touch(user, [row["device_id"]]):
         raise Forbidden()
@@ -415,7 +416,7 @@ async def download_backup(backup_id: int, user=Depends(require("backups.download
     path = (settings.backup_dir / row["filename"]).resolve()
     # Защита от выхода за пределы каталога бэкапов
     if not str(path).startswith(str(settings.backup_dir.resolve())) or not path.exists():
-        return JSONResponse({"error": "Файл отсутствует на диске"}, status_code=404)
+        return JSONResponse({"error": "The file is missing from disk"}, status_code=404)
 
     return FileResponse(path, filename=Path(row["filename"]).name, media_type="application/octet-stream")
 
@@ -426,7 +427,7 @@ async def delete_backup(request: Request, backup_id: int,
     """Удалить файл бэкапа с сервера."""
     row = query_one("SELECT * FROM backups WHERE id = ?", (backup_id,))
     if row is None:
-        return JSONResponse({"error": "Файл не найден"}, status_code=404)
+        return JSONResponse({"error": "File not found"}, status_code=404)
 
     if row["device_id"] and not permissions.can_touch(user, [row["device_id"]]):
         raise Forbidden()
@@ -435,7 +436,7 @@ async def delete_backup(request: Request, backup_id: int,
     if str(path).startswith(str(settings.backup_dir.resolve())) and path.exists():
         path.unlink(missing_ok=True)
     execute("DELETE FROM backups WHERE id = ?", (backup_id,))
-    log_audit(user["username"], "Удалён бэкап", row["filename"], ip=client_ip(request))
+    log_audit(user["username"], "Backup deleted", row["filename"], ip=client_ip(request))
     return {"ok": True}
 
 
@@ -448,13 +449,13 @@ async def bulk_delete_backups(request: Request,
     raw_ids = payload.get("backup_ids") if isinstance(payload, dict) else None
     if not isinstance(raw_ids, list) or not raw_ids:
         return JSONResponse(
-            {"error": i18n.translate("Не выбрано ни одного файла", lang)},
+            {"error": i18n.translate("No files selected", lang)},
             status_code=400,
         )
     if any(isinstance(value, bool) or not isinstance(value, int) or value <= 0
            for value in raw_ids):
         return JSONResponse(
-            {"error": i18n.translate("Некорректный список файлов", lang)},
+            {"error": i18n.translate("Invalid file selection", lang)},
             status_code=400,
         )
 
@@ -466,7 +467,7 @@ async def bulk_delete_backups(request: Request,
     )
     if len(rows) != len(backup_ids):
         return JSONResponse(
-            {"error": i18n.translate("Один или несколько файлов не найдены", lang)},
+            {"error": i18n.translate("One or more files were not found", lang)},
             status_code=404,
         )
 
@@ -494,8 +495,8 @@ async def bulk_delete_backups(request: Request,
 
     log_audit(
         user["username"],
-        "Массовое удаление бэкапов",
-        f"{len(rows)} шт.",
+        "Bulk backup deletion",
+        f"{len(rows)} file" if len(rows) == 1 else f"{len(rows)} files",
         ip=client_ip(request),
     )
     return {"ok": True, "deleted": len(rows)}

@@ -58,7 +58,7 @@ def parse_networks(raw: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Netwo
         try:
             networks.append(ipaddress.ip_network(item, strict=False))
         except ValueError:
-            log.error("Непонятная запись в списке сетей: %r", item)
+            log.error("Invalid entry in network list: %r", item)
     return networks
 
 

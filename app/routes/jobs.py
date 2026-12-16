@@ -39,7 +39,7 @@ async def start_job(request: Request, user=Depends(current_user)):
     # Право на само действие. Проверяем до всего остального: незачем
     # разбирать параметры операции, которую запускать нельзя.
     if not permissions.can_run(user, action_name):
-        raise Forbidden("Нет права запускать это действие")
+        raise Forbidden("You do not have permission to run this action")
 
     try:
         action = get_action(action_name)
@@ -48,25 +48,25 @@ async def start_job(request: Request, user=Depends(current_user)):
 
     device_ids = _resolve_targets(payload, user)
     if not device_ids:
-        return JSONResponse({"error": "Не выбрано ни одного устройства"}, status_code=400)
+        return JSONResponse({"error": "No devices selected"}, status_code=400)
 
     # Явный список устройств приходит из браузера, а его можно подделать.
     # Проверяем, что каждое из них действительно доступно этому человеку.
     if not permissions.can_touch(user, device_ids):
-        raise Forbidden("Среди выбранных устройств есть недоступные")
+        raise Forbidden("Some selected devices are unavailable")
 
     params = payload.get("params") or {}
     # Проверяем обязательные параметры до постановки в очередь
     for p in action.params:
         if p.required and not str(params.get(p.name, "")).strip():
-            return JSONResponse({"error": f"Не заполнено поле «{p.label}»"}, status_code=400)
+            return JSONResponse({"error": f"Required field: {p.label}"}, status_code=400)
 
     # Отложенный запуск это отдельное право. Проверяется здесь, а не только
     # прятанием поля в форме: запрос уходит из браузера, и подделать его
     # ничего не стоит
     scheduled_at = _parse_schedule(payload.get("scheduled_at"))
     if scheduled_at and not permissions.has(user, "jobs.schedule"):
-        raise Forbidden("Нет права откладывать запуск")
+        raise Forbidden("You do not have permission to schedule jobs")
 
     try:
         job_id = worker.create_job(
@@ -77,10 +77,9 @@ async def start_job(request: Request, user=Depends(current_user)):
 
     log_audit(
         user["username"],
-        f"Запуск: {action.label}",
+        f"Started: {action.label}",
         # Форму слова подбираем сразу: запись уходит в журнал как есть.
-        "%d %s" % (len(device_ids),
-                   i18n.plural(len(device_ids), ("устройство", "устройства", "устройств"))),
+        f"{len(device_ids)} {'device' if len(device_ids) == 1 else 'devices'}",
         describe_params(action, params)[:1000],
         client_ip(request),
     )
@@ -157,7 +156,7 @@ async def cancel(request: Request, job_id: int, user=Depends(require("jobs.cance
     """
     worker.cancel_job(job_id)
     row = query_one("SELECT status FROM jobs WHERE id = ?", (job_id,))
-    log_audit(user["username"], "Отмена задачи", str(job_id), ip=client_ip(request))
+    log_audit(user["username"], "Job cancelled", str(job_id), ip=client_ip(request))
     return {"ok": True, "status": row["status"] if row else "", "job_id": job_id}
 
 
@@ -224,7 +223,7 @@ async def job_status(job_id: int, user=Depends(current_user)):
     """Компактный JSON с прогрессом — опрашивается страницей задачи."""
     job = query_one("SELECT * FROM jobs WHERE id = ?", (job_id,))
     if job is None:
-        return JSONResponse({"error": "Задача не найдена"}, status_code=404)
+        return JSONResponse({"error": "Job not found"}, status_code=404)
     data = dict(job)
     data.pop("params_json", None)
     return data

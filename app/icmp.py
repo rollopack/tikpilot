@@ -59,7 +59,7 @@ def available() -> bool:
     if _binary is False:
         _binary = shutil.which("ping")
         if _binary is None:
-            log.info("Команда ping не найдена, проверка ICMP выключена")
+            log.info("The ping command was not found; ICMP checks are disabled")
     return bool(_binary)
 
 
@@ -112,7 +112,7 @@ def alive(host: str, timeout: int = TIMEOUT) -> bool | None:
             check=False,
         )
     except (OSError, subprocess.SubprocessError) as exc:  # noqa: BLE001
-        log.debug("Пинг %s не выполнился: %s", host, exc)
+        log.debug("Ping to %s failed: %s", host, exc)
         return None
 
     # Коды возврата у ping только два осмысленных: 0 это ответ, 1 это
@@ -120,7 +120,7 @@ def alive(host: str, timeout: int = TIMEOUT) -> bool | None:
     # не тот ключ, нет прав, не разобралось имя. Это не «не ответила»,
     # и путать их нельзя, иначе живая точка получит отметку о молчании
     if answer.returncode not in (0, 1):
-        log.debug("Пинг %s вернул код %s, ответа нет", host, answer.returncode)
+        log.debug("Ping to %s returned code %s without a reply", host, answer.returncode)
         return None
 
     return answer.returncode == 0

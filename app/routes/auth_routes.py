@@ -77,7 +77,7 @@ async def login_submit(
             "login.html",
             {
                 "next": next,
-                "error": "Слишком много попыток. Подождите %d с" % waiting,
+                "error": "Too many attempts. Wait %d s" % waiting,
                 "lang": resolve_lang(request),
                 "languages": i18n.available_languages(),
                 "js_i18n": i18n.js_catalog(resolve_lang(request)),
@@ -89,14 +89,14 @@ async def login_submit(
     user = authenticate(username, password)
     if user is None:
         delay = loginguard.register_miss(address)
-        log_audit(username, "Неудачный вход",
-                  "пауза %d с" % delay if delay else "", ip=address)
+        log_audit(username, "Failed sign-in",
+                  "pause %d s" % delay if delay else "", ip=address)
         return templates.TemplateResponse(
             request,
             "login.html",
             {
                 "next": next,
-                "error": "Неверный логин или пароль",
+                "error": "Invalid username or password",
                 "lang": resolve_lang(request),
                 "languages": i18n.available_languages(),
                 "js_i18n": i18n.js_catalog(resolve_lang(request)),
@@ -109,8 +109,8 @@ async def login_submit(
     response = RedirectResponse(target, status_code=303)
     long = form_bool(remember) == 1
     set_session_cookie(response, make_session_token(user, long), long)
-    log_audit(user["username"], "Вход в систему",
-              "запомнить" if long else "", ip=address)
+    log_audit(user["username"], "Signed in",
+              "Remember me" if long else "", ip=address)
     return response
 
 
@@ -146,7 +146,7 @@ async def logout(request: Request):
     response = RedirectResponse("/login", status_code=303)
     clear_session_cookie(response)
     if user:
-        log_audit(user["username"], "Выход из системы", ip=client_ip(request))
+        log_audit(user["username"], "Signed out", ip=client_ip(request))
     return response
 
 
@@ -264,26 +264,26 @@ def _users_context(request: Request | None = None) -> dict[str, object]:
 #: разные и по сути, и по частоте посещений: в «Доступ» ходят каждую
 #: неделю, в «Систему» раз в полгода.
 SETTINGS_TABS: tuple[dict[str, str], ...] = (
-    {"key": "access", "name": "Доступ", "need": "settings.view",
-     "sub": "Кто заходит в панель и что ему разрешено"},
-    {"key": "collect", "name": "Сбор данных", "need": "settings.view",
-     "sub": "Как часто панель ходит на точки и что при этом меряет"},
-    {"key": "alerts", "name": "Пороги", "need": "alerts.view",
-     "sub": "Правила и доставка. Что горит прямо сейчас, видно на мониторинге"},
-    {"key": "reference", "name": "Справочники", "need": "settings.view",
-     "sub": "Списки, по которым панель узнаёт железо и операторов"},
-    {"key": "system", "name": "Система", "need": "settings.view",
-     "sub": "Витрина, сведения о программе и советы по безопасности"},
+    {"key": "access", "name": "Access", "need": "settings.view",
+     "sub": "Who signs in to the panel and what they may do"},
+    {"key": "collect", "name": "Data collection", "need": "settings.view",
+     "sub": "How often the panel polls the sites and what it measures"},
+    {"key": "alerts", "name": "Thresholds", "need": "alerts.view",
+     "sub": "Rules and delivery. What is firing right now is on the monitoring page"},
+    {"key": "reference", "name": "Reference lists", "need": "settings.view",
+     "sub": "The lists the panel uses to recognise hardware and operators"},
+    {"key": "system", "name": "System", "need": "settings.view",
+     "sub": "Demo mode, program details and security advice"},
 )
 
 #: Какие разделы параметров показывать на какой вкладке. Форма шлёт
 #: вместе со значениями названия своих разделов, поэтому чужие поля
 #: она не трогает.
 TAB_PREFS: dict[str, tuple[str, ...]] = {
-    "collect": ("Мониторинг", "Задержка и потери", "Трафик", "Операторы",
-                "Сроки хранения"),
-    "alerts": ("Уведомления",),
-    "system": ("Интерфейс",),
+    "collect": ("Monitoring", "Latency and loss", "Traffic", "Operators",
+                "Retention"),
+    "alerts": ("Notifications",),
+    "system": ("Interface",),
 }
 
 
@@ -398,18 +398,18 @@ async def change_password(
     error = message = None
 
     if authenticate(user["username"], old_password) is None:
-        error = "Текущий пароль указан неверно"
+        error = "The current password is wrong"
     elif len(new_password) < 6:
-        error = "Новый пароль должен быть не короче 6 символов"
+        error = "The new password must be at least 6 characters"
     elif new_password != new_password2:
-        error = "Новые пароли не совпадают"
+        error = "The new passwords do not match"
     else:
         execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_password), user["id"]))
         # Прочие входы завершаются: сменить пароль обычно и означает
         # «выгнать того, кто мог его знать»
         end_sessions(user["id"])
-        log_audit(user["username"], "Смена пароля", ip=client_ip(request))
-        message = "Пароль изменён, прежние входы на других устройствах завершены"
+        log_audit(user["username"], "Password changed", ip=client_ip(request))
+        message = "Password changed, existing sessions on other devices have been ended"
 
     # Пароль меняет себе кто угодно, а список учётных записей на этой странице
     # видит только тот, кому положено видеть настройки: иначе ответ на смену
@@ -435,9 +435,9 @@ async def add_user(
     error = message = None
     new_username = new_username.strip()
     if not new_username:
-        error = "Укажите имя пользователя"
+        error = "Enter a user name"
     elif len(password) < 6:
-        error = "Пароль должен быть не короче 6 символов"
+        error = "The password must be at least 6 characters"
     else:
         try:
             execute(
@@ -447,10 +447,11 @@ async def add_user(
                 " VALUES (?,?,?,'')",
                 (new_username, hash_password(password), utcnow()),
             )
-            log_audit(user["username"], "Добавлен администратор", new_username, ip=client_ip(request))
-            message = f"Пользователь {new_username} добавлен"
+            log_audit(user["username"], "Administrator added", new_username, ip=client_ip(request))
+            message = i18n.translate(
+                "User %(p0)s added", resolve_lang(request, user), p0=new_username)
         except Exception:  # noqa: BLE001 — почти всегда это дубликат имени
-            error = "Пользователь с таким именем уже существует"
+            error = "A user with this name already exists"
 
     return _render_tab("access", request, user, message, error)
 
@@ -463,11 +464,11 @@ async def create_invite(request: Request, note: str = Form(""),
     token = invites.create(note, hours, user["username"])
     # В журнале только пометка, для кого. Сам токен это пароль от входа
     # в систему, и в истории действий ему не место
-    log_audit(user["username"], "Создано приглашение", note.strip() or "без пометки",
-              f"срок {hours} ч", client_ip(request))
+    log_audit(user["username"], "Invitation created", note.strip() or "no note",
+              f"expires in {hours} h", client_ip(request))
 
     return _render_tab("access", request, user,
-                       "Приглашение создано, скопируйте ссылку", fresh_invite=token)
+                       "Invitation created, copy the link", fresh_invite=token)
 
 
 @router.post("/settings/invites/{invite_id}/revoke")
@@ -477,11 +478,11 @@ async def revoke_invite(request: Request, invite_id: int,
     row = invites.revoke(invite_id)
     message = error = None
     if row:
-        log_audit(user["username"], "Отозвано приглашение",
-                  str(row["note"]) or "без пометки", ip=client_ip(request))
-        message = "Приглашение отозвано"
+        log_audit(user["username"], "Invitation revoked",
+                  str(row["note"]) or "no note", ip=client_ip(request))
+        message = "Invitation revoked"
     else:
-        error = "Приглашение не найдено"
+        error = "Invitation not found"
 
     return _render_tab("access", request, user, message, error)
 
@@ -539,13 +540,13 @@ async def invite_submit(request: Request, token: str,
 
     username = username.strip()
     if not username:
-        return _invite_page(request, token, "Укажите имя пользователя", 400)
+        return _invite_page(request, token, "Enter a user name", 400)
     if len(password) < 6:
-        return _invite_page(request, token, "Пароль должен быть не короче 6 символов", 400)
+        return _invite_page(request, token, "The password must be at least 6 characters", 400)
     if password != password2:
-        return _invite_page(request, token, "Пароли не совпадают", 400)
+        return _invite_page(request, token, "The passwords do not match", 400)
     if query_one("SELECT id FROM users WHERE username = ?", (username,)):
-        return _invite_page(request, token, "Такое имя уже занято", 400)
+        return _invite_page(request, token, "That name is already taken", 400)
 
     address = client_ip(request)
     execute(
@@ -554,14 +555,15 @@ async def invite_submit(request: Request, token: str,
         (username, hash_password(password), utcnow()),
     )
     invites.consume(token, username, address)
-    log_audit(username, "Регистрация по приглашению",
-              str(invite["note"]) or "без пометки",
-              "пригласил: %s" % invite["created_by"], address)
+    log_audit(username, "Signed up by invitation",
+              str(invite["note"]) or "no note",
+              i18n.translate("Invited by: %(p0)s", resolve_lang(request),
+                             p0=invite["created_by"]), address)
 
     user = query_one("SELECT * FROM users WHERE username = ?", (username,))
     response = RedirectResponse("/", status_code=303)
     set_session_cookie(response, make_session_token(dict(user)))
-    log_audit(username, "Вход в систему", ip=address)
+    log_audit(username, "Signed in", ip=address)
     return response
 
 
@@ -580,11 +582,11 @@ async def save_permissions(request: Request, user_id: int,
     error = message = None
 
     if user_id == user["id"]:
-        error = "Свои права менять нельзя"
+        error = "You cannot change your own rights"
     else:
         target = query_one("SELECT username FROM users WHERE id = ?", (user_id,))
         if target is None:
-            error = "Пользователь не найден"
+            error = "User not found"
         else:
             keys = form.getlist("perm")
             scope_all = form.get("scope_all") == "1"
@@ -595,9 +597,11 @@ async def save_permissions(request: Request, user_id: int,
                 [int(g) for g in form.getlist("group")],
                 [int(d) for d in form.getlist("device")],
             )
-            log_audit(user["username"], "Изменены права", target["username"],
-                      ", ".join(sorted(keys)) or "нет прав", ip=client_ip(request))
-            message = f"Права пользователя {target['username']} сохранены"
+            log_audit(user["username"], "Rights changed", target["username"],
+                      ", ".join(sorted(keys)) or "no rights", ip=client_ip(request))
+            message = i18n.translate(
+                "Rights saved for user %(p0)s", resolve_lang(request, user),
+                p0=target["username"])
 
     return _render_tab("access", request, user, message, error)
 
@@ -626,18 +630,20 @@ async def reset_user_password(request: Request, user_id: int,
     target = query_one("SELECT id, username FROM users WHERE id = ?", (user_id,))
 
     if user_id == user["id"]:
-        error = "Свой пароль меняйте через форму «Смена своего пароля»: она спросит текущий"
+        error = "Change your own password in the form above: it asks for the current one"
     elif target is None:
-        error = "Пользователь не найден"
+        error = "User not found"
     elif len(password) < 6:
-        error = "Пароль должен быть не короче 6 символов"
+        error = "The password must be at least 6 characters"
     else:
         execute("UPDATE users SET password_hash = ? WHERE id = ?",
                 (hash_password(password), user_id))
         end_sessions(user_id)
-        log_audit(user["username"], "Сброшен пароль администратора",
-                  str(target["username"]), "прежние входы завершены", client_ip(request))
-        message = f"Пароль пользователя {target['username']} изменён, прежние входы завершены"
+        log_audit(user["username"], "Administrator password reset",
+                  str(target["username"]), "existing sessions ended", client_ip(request))
+        message = i18n.translate(
+            "Password for user %(p0)s was changed; existing sessions were ended",
+            resolve_lang(request, user), p0=target["username"])
 
     return _render_tab("access", request, user, message, error)
 
@@ -649,13 +655,13 @@ async def delete_user(request: Request, user_id: int,
     error = message = None
     total = query("SELECT id FROM users")
     if user_id == user["id"]:
-        error = "Нельзя удалить собственную учётную запись"
+        error = "You cannot delete your own account"
     elif len(total) <= 1:
-        error = "Нельзя удалить единственного администратора"
+        error = "You cannot delete the only administrator"
     else:
         execute("DELETE FROM users WHERE id = ?", (user_id,))
-        log_audit(user["username"], "Удалён администратор", str(user_id), ip=client_ip(request))
-        message = "Пользователь удалён"
+        log_audit(user["username"], "Administrator removed", str(user_id), ip=client_ip(request))
+        message = "User deleted"
 
     return _render_tab("access", request, user, message, error)
 
@@ -676,13 +682,17 @@ async def name_operator(request: Request,
     operator.save_local(needle, name, color)
     touched = operator.rename_known()
     if name.strip():
-        log_audit(user["username"], "Назван оператор", needle.strip(),
-                  f"{name.strip()}, точек: {touched}", ip=client_ip(request))
-        message = f"Оператор {needle.strip()} теперь называется {name.strip()}"
+        log_audit(user["username"], "Operator named", needle.strip(),
+                  f"{name.strip()}, devices: {touched}", ip=client_ip(request))
+        message = i18n.translate(
+            "Operator %(p0)s is now named %(p1)s", resolve_lang(request, user),
+            p0=needle.strip(), p1=name.strip())
     else:
-        log_audit(user["username"], "Убрано имя оператора", needle.strip(),
+        log_audit(user["username"], "Operator name removed", needle.strip(),
                   "", ip=client_ip(request))
-        message = f"Имя для {needle.strip()} убрано"
+        message = i18n.translate(
+            "Local name for %(p0)s removed", resolve_lang(request, user),
+            p0=needle.strip())
 
     return _render_tab("reference", request, user, message)
 
@@ -699,7 +709,7 @@ async def name_model(request: Request,
     if not model:
         return _render_tab(
             "reference", request, user,
-            error="Укажите исходное название модели.",
+            error="Enter the original model name.",
         )
 
     removing = remove == "1"
@@ -707,13 +717,17 @@ async def name_model(request: Request,
         alias = ""
     model_aliases.save_local(model, alias)
     if alias:
-        log_audit(user["username"], "Задано имя модели", model,
+        log_audit(user["username"], "Model alias set", model,
                   alias, client_ip(request))
-        message = f"Модель {model} теперь отображается как {alias}"
+        message = i18n.translate(
+            "Model %(p0)s is now displayed as %(p1)s", resolve_lang(request, user),
+            p0=model, p1=alias)
     else:
-        log_audit(user["username"], "Убрано имя модели", model,
+        log_audit(user["username"], "Model alias removed", model,
                   "", client_ip(request))
-        message = f"Локальное имя для модели {model} удалено"
+        message = i18n.translate(
+            "Local model name removed for %(p0)s", resolve_lang(request, user),
+            p0=model)
     return _render_tab("reference", request, user, message)
 
 
@@ -737,8 +751,8 @@ async def demo_on(request: Request, next: str = Form("/settings"),
     response = _back(request, next)
     response.set_cookie(demo.COOKIE, "1", max_age=demo.HOURS * 3600,
                         httponly=True, samesite="lax")
-    log_audit(user["username"], "Включён режим витрины", "",
-              f"на {demo.HOURS} ч", ip=client_ip(request))
+    log_audit(user["username"], "Demo mode turned on", "",
+              f"for {demo.HOURS} h", ip=client_ip(request))
     return response
 
 
@@ -784,8 +798,11 @@ async def save_prefs(request: Request, user=Depends(require("users.manage"))):
             values[field.key] = form.get(field.key)
 
     touched = prefs.save(values, user["username"])
-    message = ("Настройки сохранены и уже действуют: %s" % ", ".join(touched)
-               if touched else "Менять было нечего")
+    message = (
+        i18n.translate("Settings saved and are already in effect: %(p0)s",
+                       resolve_lang(request, user), p0=", ".join(touched))
+        if touched else "Nothing to change"
+    )
     return _render_tab(tab, request, user, message)
 
 
@@ -794,7 +811,9 @@ async def reset_prefs(request: Request, user=Depends(require("users.manage"))):
     """Вернуться к тому, что написано в `.env`."""
     removed = prefs.reset(user["username"])
     return _render_tab("system", request, user,
-                       "Настройки снова берутся из .env, снято: %s" % removed)
+                       i18n.translate(
+                           "Settings are read from .env again; cleared: %(p0)s",
+                           resolve_lang(request, user), p0=removed))
 
 
 @router.post("/settings/vendors")
@@ -809,10 +828,18 @@ async def update_vendors(request: Request, user=Depends(require("users.manage"))
     try:
         count = vendors.update()
     except Exception as exc:  # noqa: BLE001 - причину показываем человеку
+        lang = resolve_lang(request, user)
+        reason = str(exc)
+        if reason == "No IEEE registry responded":
+            reason = i18n.translate(reason, lang)
         return _render_tab("reference", request, user, None,
-                           "База вендоров не обновилась: %s" % exc)
+                           i18n.translate(
+                                "Vendor database did not update: %(p0)s",
+                                lang, p0=reason))
 
-    log_audit(user["username"], "Обновлена база вендоров", "",
-              "записей: %s" % count, ip=client_ip(request))
+    log_audit(user["username"], "Vendor database updated", "",
+              f"records: {count}", ip=client_ip(request))
     return _render_tab("reference", request, user,
-                       "База вендоров обновлена, записей: %s" % count)
+                       i18n.translate(
+                           "Vendor database updated, records: %(p0)s",
+                           resolve_lang(request, user), p0=count))

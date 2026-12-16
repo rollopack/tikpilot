@@ -1,3 +1,3 @@
-"""Tikpilot — веб-интерфейс управления парком устройств MikroTik."""
+"""Tikpilot² web interface for managing a fleet of MikroTik devices."""
 
-__version__ = "1.74.0"
+__version__ = "1.0.0"

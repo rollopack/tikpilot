@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}WireGuard Peer client · Tikpilot{% endblock %}
+{% block title %}WireGuard client peers · Tikpilot²{% endblock %}
 {% block head %}<link rel="stylesheet" href="/static/wireguard_peers.css">{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>WireGuard · Peer client</h1>
-        <div class="sub">Управление клиентскими пирами WireGuard. Отдельно от соединений site-to-site.</div>
+        <h1>WireGuard · Client peers</h1>
+        <div class="sub">Manage WireGuard client peers separately from site-to-site links.</div>
     </div>
     <div class="wg-peer-page-actions">
         <form class="btn-row" id="wg-peer-select-form" method="get" action="/wireguard/peers">
-            <label class="sr-only" for="wg-peer-device">Роутер</label>
+            <label class="sr-only" for="wg-peer-device">Router</label>
             <select id="wg-peer-device" name="device_id">
-                <option value="0">Выберите роутер</option>
+                <option value="0">Select a router</option>
                 {% for device in devices %}
                 <option value="{{ device.id }}" {% if device.id == device_id %}selected{% endif %}>
                     {{ device.name }} ({{ device.host }})
@@ -20,11 +20,11 @@
                 {% endfor %}
             </select>
             {% if interfaces %}
-            <label class="sr-only" for="wg-peer-interface">Интерфейс WireGuard</label>
+            <label class="sr-only" for="wg-peer-interface">WireGuard interface</label>
             <select id="wg-peer-interface" name="interface">
                 {% for item in interfaces %}
                 <option value="{{ item.name }}" {% if item.name == interface %}selected{% endif %}>
-                    {{ item.name }}{% if item['listen-port'] %} · порт {{ item['listen-port'] }}{% endif %}
+                    {{ item.name }}{% if item['listen-port'] %} · port {{ item['listen-port'] }}{% endif %}
                 </option>
                 {% endfor %}
             </select>
@@ -34,7 +34,7 @@
         <button class="btn primary wg-peer-create-open" id="wg-peer-create-open"
                 type="button" data-peer-open-create>
             <span class="wg-peer-create-plus" aria-hidden="true">+</span>
-            {{ "Создать peer" | t }}
+            {{ "Create peer" | t }}
         </button>
         {% endif %}
     </div>
@@ -42,11 +42,11 @@
 
 {% if not devices %}
 <div class="panel"><div class="panel-body">
-    <div class="empty">В инвентаре не найдено активных интерфейсов WireGuard. Выполните проверку и повторите попытку.</div>
+    <div class="empty">No active WireGuard interfaces were found in the inventory. Run a check and try again.</div>
 </div></div>
 {% elif not device_id %}
 <div class="panel"><div class="panel-body">
-    <div class="hint">Выберите роутер и интерфейс WireGuard, чтобы просмотреть клиентские пиры.</div>
+    <div class="hint">Select a router and WireGuard interface to view client peers.</div>
 </div></div>
 {% elif error %}
 <div class="panel"><div class="panel-body">
@@ -55,7 +55,7 @@
 {% elif hub %}
 <details class="panel wg-peer-endpoint-settings">
     <summary>
-        <span>{{ "Настройки Endpoint" | t }}</span>
+        <span>{{ "Endpoint settings" | t }}</span>
         <span class="small muted wg-peer-endpoint-summary-value">
             {{ peer_settings.public_endpoint or hub.public_host or '—' }}
         </span>
@@ -64,36 +64,36 @@
                 <div class="wg-peer-endpoint-body-actions">
                     <a class="btn wg-peer-discovery-link"
                        href="/wireguard/peers/discovery?device_id={{ device_id }}&amp;interface={{ interface | urlencode }}">
-                        {{ "Обнаруженные соседи MikroTik" | t }}
+                        {{ "Discovered MikroTik neighbors" | t }}
                     </a>
                 </div>
                 <div class="grid cols-2">
                     <div class="field">
-                        <span class="muted small">Endpoint, используемый в экспорте</span>
+                        <span class="muted small">Endpoint used in exports</span>
                         <div class="mono">{{ hub.public_host or '—' }}{% if hub.listen_port %}:{{ hub.listen_port }}{% endif %}</div>
                     </div>
                     <div class="field">
-                        <span class="muted small">Сети в конфигурации клиента</span>
-                        <div class="mono">{{ allowed_ips | join(', ') or ('Недоступны' | t) }}</div>
+                        <span class="muted small">Networks included in the client configuration</span>
+                <div class="mono">{{ allowed_ips | join(', ') or ('Unavailable' | t) }}</div>
                     </div>
                 </div>
                 {% if not hub.public_host or not hub.public_key or not hub.tunnel_address or not hub.listen_port %}
-                <div class="alert warn">Для создания или экспорта peer должны быть доступны endpoint, публичный ключ, порт и адрес туннеля роутера.</div>
+                <div class="alert warn">The endpoint, public key, port and router tunnel address must be available to create or export a peer.</div>
                 {% endif %}
                 {% if endpoint_fallback %}
-                <div class="alert warn">Свой endpoint для peer-клиентов не задан. Экспорт временно использует адрес сайта для выбранного интерфейса или адрес управления роутером. Сохраните endpoint здесь, чтобы явно задать адрес для клиентов.</div>
+                <div class="alert warn">No endpoint is saved for client peers. Exports temporarily use the site's address for this interface, or the router's management address. Save an endpoint here to specify the address for clients.</div>
                 {% endif %}
-                <div class="hint">Сети Allowed IPs берутся из подсети WireGuard и LAN-сетей, настроенных для сайта. Новые параметры сохраняются отдельно для роутера и интерфейса.</div>
+                <div class="hint">Allowed IPs are derived from the WireGuard subnet and the site's configured LANs. These settings are stored separately for each router and interface.</div>
                 <form id="wg-peer-endpoint-form" class="wg-peer-settings-form" autocomplete="off">
                     <div class="field">
-                        <label for="wg-peer-public-endpoint">Публичный endpoint</label>
+                        <label for="wg-peer-public-endpoint">Public endpoint</label>
                         <div class="wg-peer-endpoint-row">
                             <input id="wg-peer-public-endpoint" name="public_endpoint" type="text"
-                                   maxlength="300" value="{{ peer_settings.public_endpoint }}"
-                                   placeholder="vpn.example.com:13231" spellcheck="false">
-                            <button class="btn" type="submit">Сохранить endpoint</button>
+                                    maxlength="300" value="{{ peer_settings.public_endpoint }}"
+                                    placeholder="vpn.example.com:13231" spellcheck="false">
+                            <button class="btn" type="submit">Save endpoint</button>
                         </div>
-                        <span class="small muted">IP-адрес или имя хоста, порт указывать необязательно. Если порт не указан, используется порт WireGuard на роутере ({{ hub.listen_port }}).</span>
+                        <span class="small muted">IP address or hostname; port is optional. If omitted, the router's WireGuard port is used ({{ hub.listen_port }}).</span>
                         <div id="wg-peer-endpoint-status" role="status" aria-live="polite"></div>
                     </div>
                 </form>
@@ -103,18 +103,18 @@
 <div id="wg-peer-message" class="alert wg-peer-message" role="status" aria-live="polite" hidden></div>
 
 <div class="panel">
-    <h2>Поиск клиентов <span class="h2-extra muted">{{ interface }} · <span id="wg-peer-count">{{ peers | length }}</span> пиров</span></h2>
+    <h2>Client search <span class="h2-extra muted">{{ interface }} · <span id="wg-peer-count">{{ peers | length }}</span> peers</span></h2>
     <div class="panel-body">
         <div class="field wg-peer-search-field">
-            <label for="wg-peer-search">Найти peer</label>
-            <input id="wg-peer-search" type="search" placeholder="Имя, IP или endpoint"
+            <label for="wg-peer-search">Search peers</label>
+            <input id="wg-peer-search" type="search" placeholder="Name, IP or endpoint"
                    value="{{ search_query }}">
         </div>
     </div>
-    <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Пагинация peer' | t }}" hidden>
-        <button class="btn" type="button" data-page-action="previous">Предыдущая</button>
+    <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Peer pagination' | t }}" hidden>
+        <button class="btn" type="button" data-page-action="previous">Previous</button>
         <span data-page-label class="muted"></span>
-        <button class="btn" type="button" data-page-action="next">Следующая</button>
+        <button class="btn" type="button" data-page-action="next">Next</button>
     </nav>
     <div class="table-wrap">
         <table id="wg-peer-table" data-can-add-device="{{ 'true' if can_add_device else 'false' }}">
@@ -127,21 +127,21 @@
                 <col class="wg-peer-col-actions">
             </colgroup>
             <thead><tr>
-                <th><button class="table-sort" type="button" data-sort="name">Имя</button></th>
+                <th><button class="table-sort" type="button" data-sort="name">Name</button></th>
                 <th><button class="table-sort" type="button" data-sort="ip">IP</button></th>
-                <th><button class="table-sort" type="button" data-sort="status">Статус / handshake</button></th>
+                <th><button class="table-sort" type="button" data-sort="status">Status / handshake</button></th>
                 <th><button class="table-sort" type="button" data-sort="endpoint">Endpoint</button></th>
-                <th><button class="table-sort" type="button" data-sort="traffic">Трафик</button></th>
-                <th>Действия</th>
+                <th><button class="table-sort" type="button" data-sort="traffic">Traffic</button></th>
+                <th>Actions</th>
             </tr></thead>
             <tbody id="wg-peer-rows"></tbody>
         </table>
         <div id="wg-peer-empty" class="empty" hidden></div>
     </div>
-    <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Пагинация peer' | t }}" hidden>
-        <button class="btn" type="button" data-page-action="previous">Предыдущая</button>
+    <nav class="panel-body btn-row wg-peer-pagination" aria-label="{{ 'Peer pagination' | t }}" hidden>
+        <button class="btn" type="button" data-page-action="previous">Previous</button>
         <span data-page-label class="muted"></span>
-        <button class="btn" type="button" data-page-action="next">Следующая</button>
+        <button class="btn" type="button" data-page-action="next">Next</button>
     </nav>
 </div>
 
@@ -150,37 +150,37 @@
 <div class="modal-backdrop" id="wg-peer-create-modal" aria-hidden="true">
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="wg-peer-create-title">
         <header>
-            <h3 id="wg-peer-create-title">Создать peer</h3>
-            <button class="close-x" type="button" data-peer-close aria-label="Закрыть">&times;</button>
+            <h3 id="wg-peer-create-title">Create peer</h3>
+            <button class="close-x" type="button" data-peer-close aria-label="Close">&times;</button>
         </header>
         <div class="body">
-            <p class="hint">{{ "Свободный IP назначается автоматически. Приватный ключ показывается только один раз." | t }}</p>
+            <p class="hint">{{ "A free IP is assigned automatically. The private key is shown only once." | t }}</p>
             <div id="wg-peer-create-status" class="alert error" role="status" aria-live="polite" hidden></div>
             <form id="wg-peer-create-form" class="wg-peer-create-form" autocomplete="off">
                 <input type="hidden" name="device_id" value="{{ device_id }}">
                 <input type="hidden" name="interface" value="{{ interface }}">
                 <div class="field">
-                    <label for="wg-peer-name">Имя нового клиента</label>
+                    <label for="wg-peer-name">New client name</label>
                     <input id="wg-peer-name" name="name" type="text" maxlength="128"
-                           required placeholder="Имя клиента" value="{{ prefill_peer_name }}">
+                           required placeholder="Client name" value="{{ prefill_peer_name }}">
                 </div>
-                <button class="btn primary" type="submit">Создать peer</button>
+                <button class="btn primary" type="submit">Create peer</button>
             </form>
         </div>
         <footer>
-            <button class="btn" type="button" data-peer-close>Закрыть</button>
+            <button class="btn" type="button" data-peer-close>Close</button>
         </footer>
     </section>
 </div>
 
 <div class="modal-backdrop" id="wg-peer-export-modal" aria-hidden="true">
     <section class="modal wide" role="dialog" aria-modal="true" aria-labelledby="wg-peer-export-title">
-        <header><h3 id="wg-peer-export-title">Конфигурация клиента</h3>
-            <button class="close-x" type="button" data-peer-close aria-label="Закрыть">&times;</button></header>
+        <header><h3 id="wg-peer-export-title">Client configuration</h3>
+            <button class="close-x" type="button" data-peer-close aria-label="Close">&times;</button></header>
         <div class="body">
-            <div class="hint" id="wg-peer-export-warning">Конфигурация содержит приватный ключ. Скопируйте или скачайте её сейчас; TikPilot не сохраняет ключ.</div>
+            <div class="hint" id="wg-peer-export-warning">This configuration contains a private key. Copy or download it now; Tikpilot² does not store the key.</div>
             <div class="wg-peer-export-toolbar">
-                <div class="btn-row wg-peer-export-formats" aria-label="Формат экспорта">
+                <div class="btn-row wg-peer-export-formats" aria-label="Export format">
                     <button class="btn" type="button" data-export-format="conf"
                             aria-pressed="false">WireGuard .conf</button>
                     <button class="btn active" type="button" data-export-format="rsc"
@@ -188,34 +188,34 @@
                     <button class="btn" type="button" data-export-format="qr"
                             aria-pressed="false">QR</button>
                 </div>
-                <div class="wg-peer-export-actions" aria-label="Действия с конфигурацией">
-                    <span class="wg-peer-export-action-label">Экспорт</span>
+                <div class="wg-peer-export-actions" aria-label="Configuration actions">
+                    <span class="wg-peer-export-action-label">Export</span>
                     <button id="wg-peer-copy-button" class="btn" type="button"
-                            data-export-copy>Скопировать</button>
+                            data-export-copy>Copy</button>
                     <span id="wg-peer-copy-feedback" class="wg-peer-copy-feedback"
                           role="status" aria-live="polite"></span>
-                    <button class="btn primary" type="button" data-export-download>Скачать</button>
+                    <button class="btn primary" type="button" data-export-download>Download</button>
                 </div>
             </div>
-            <textarea id="wg-peer-export-text" class="mono" rows="16" readonly aria-label="Конфигурация WireGuard"></textarea>
+            <textarea id="wg-peer-export-text" class="mono" rows="16" readonly aria-label="WireGuard configuration"></textarea>
             <div id="wg-peer-export-qr" class="wg-qr" hidden></div>
         </div>
-        <footer><button class="btn" type="button" data-peer-close>Закрыть</button></footer>
+        <footer><button class="btn" type="button" data-peer-close>Close</button></footer>
     </section>
 </div>
 
 <div class="modal-backdrop" id="wg-peer-rename-modal" aria-hidden="true">
     <section class="modal" role="dialog" aria-modal="true" aria-labelledby="wg-peer-rename-title">
-        <header><h3 id="wg-peer-rename-title">Переименовать peer</h3>
-            <button class="close-x" type="button" data-peer-close aria-label="Закрыть">&times;</button></header>
+        <header><h3 id="wg-peer-rename-title">Rename peer</h3>
+            <button class="close-x" type="button" data-peer-close aria-label="Close">&times;</button></header>
         <form id="wg-peer-rename-form">
             <div class="body">
-                <label for="wg-peer-rename-name">Имя</label>
+                <label for="wg-peer-rename-name">Name</label>
                 <input id="wg-peer-rename-name" name="name" maxlength="128" required>
                 <input type="hidden" name="id">
             </div>
-            <footer><button class="btn" type="button" data-peer-close>Отмена</button>
-                <button class="btn primary" type="submit">Сохранить имя</button></footer>
+            <footer><button class="btn" type="button" data-peer-close>Cancel</button>
+                <button class="btn primary" type="submit">Save name</button></footer>
         </form>
     </section>
 </div>

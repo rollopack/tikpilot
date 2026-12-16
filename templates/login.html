@@ -3,45 +3,46 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Вход · Tikpilot</title>
+    <title>Sign in · Tikpilot²</title>
     <link rel="stylesheet" href="/static/app.css">
-    <link rel="icon" href="/static/logo.svg">
+    <link rel="icon" type="image/x-icon" href="/static/favicon.ico" sizes="any">
+    <link rel="icon" type="image/png" href="/static/icon-192.png" sizes="192x192">
     <script>
         try {
             var t = localStorage.getItem('tikpilot-theme');
             if (t) { document.documentElement.dataset.theme = t; }
-        } catch (e) { /* приватный режим */ }
+        } catch (e) { /* private browsing */ }
     </script>
 </head>
 <body>
 <div class="login-page">
     <form class="login-card" method="post" action="/login">
         <div class="head">
-            <img class="mark" src="/static/logo.svg" alt="" width="40" height="40">
-            <h1>Tikpilot</h1>
-            <div class="sub">Управление парком MikroTik</div>
+            <img class="mark" src="/static/icon-192.png" alt="Tikpilot²" width="60" height="60">
+            <h1>Tikpilot²</h1>
+            <div class="sub">MikroTik fleet management</div>
         </div>
 
         <div class="body">
             {% if error %}<div class="alert error">{{ error | t }}</div>{% endif %}
 
             <div class="field">
-                <label for="username">Логин</label>
+                <label for="username">Username</label>
                 <input type="text" id="username" name="username" autocomplete="username" autofocus required>
             </div>
             <div class="field">
-                <label for="password">Пароль</label>
+                <label for="password">Password</label>
                 <input type="password" id="password" name="password" autocomplete="current-password" required>
             </div>
 
             <label class="check">
                 <input type="checkbox" name="remember" value="1">
-                Запомнить меня
+                Remember me
             </label>
-            <div class="hint">Вход останется на {{ remember_days }} дней. На чужом компьютере лучше не отмечать.</div>
+            <div class="hint">The session will last {{ remember_days }} days. Better left unticked on a computer that is not yours.</div>
 
             <input type="hidden" name="next" value="{{ next }}">
-            <button class="btn primary" type="submit" style="width:100%">Войти</button>
+            <button class="btn primary" type="submit" style="width:100%">Sign in</button>
 
             <div class="lang-switch login">
                 {% for code, name in languages %}

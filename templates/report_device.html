@@ -16,33 +16,33 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ device.name }} · Отчёт · Tikpilot</title>
+    <title>{{ device.name }} · Report · Tikpilot²</title>
     {% include "partials/report_style.html" %}
 </head>
 <body>
 
 <div class="toolbar no-print">
-    <button class="go" onclick="window.print()">Печать или PDF</button>
-    <a href="/devices/{{ device.id }}">Карточка точки</a>
-    <a href="/monitoring/report?hours={{ hours }}">Отчёт по парку</a>
+    <button class="go" onclick="window.print()">Print or PDF</button>
+    <a href="/devices/{{ device.id }}">Device card</a>
+    <a href="/monitoring/report?hours={{ hours }}">Fleet report</a>
 </div>
 
 <form class="picker no-print" method="get" action="/devices/{{ device.id }}/report">
     <div class="line">
-        <label>Период
+        <label>Period
             <select name="hours">
-                {% for value, caption in [(24, 'сутки'), (168, 'неделя'), (720, 'месяц')] %}
+                {% for value, caption in [(24, '24 hours'), (168, 'week'), (720, 'month')] %}
                     <option value="{{ value }}" {% if hours == value %}selected{% endif %}>{{ caption | t }}</option>
                 {% endfor %}
             </select>
         </label>
-        <label>Или интервал: с
+        <label>Or a range: from
             <input type="date" name="since" value="{{ since_param }}" max="{{ today }}">
         </label>
-        <label>по
+        <label>to
             <input type="date" name="until" value="{{ until_param }}" max="{{ today }}">
         </label>
-        <button class="go" type="submit">Показать</button>
+        <button class="go" type="submit">Show</button>
     </div>
 </form>
 
@@ -52,44 +52,43 @@
         {% if title %}<div class="org">{{ title }}</div>{% endif %}
         <h1>{{ device.name }}</h1>
         <div class="period">
-            {% if device.group_name %}Группа: {{ device.group_name | t }}<br>{% endif %}
-            Период: {{ since_text }} до {{ until_text }}
-            <span class="muted">(за {{ period_note | t }})</span>
+            {% if device.group_name %}Group: {{ device.group_name }}<br>{% endif %}
+            Period: {{ since_text }} to {{ until_text }} <span class="muted">({{ period_note | t }})</span>
         </div>
-        <div class="made">Составлен {{ made_at }} · {{ author }} · Tikpilot {{ app_version }}</div>
+        <div class="made">Prepared {{ made_at }} · {{ author }} · Tikpilot² {{ app_version }}</div>
     </div>
 
     <!-- ------------------------------------------------------------ сводка -->
     <div class="tiles">
         <div class="tile hero" style="border-top-color:{% if covered %}{{ color }}{% else %}var(--muted){% endif %}">
-            <div class="cap">Доступность</div>
+            <div class="cap">Uptime</div>
             {# Площадки, заведённой в этом периоде, панель не видела: цифра
                была бы не измерением, а следствием отсутствия записей #}
             {% if covered %}
             <div class="num" style="color:{{ color }}">{{ row.uptime_percent }}%</div>
             {% else %}
-            <div class="num" style="color:var(--muted);font-size:20px">нет данных</div>
+            <div class="num" style="color:var(--muted);font-size:20px">no data</div>
             {% endif %}
             <div class="note">
-                {% if covered == 100 %}времени в сети за период
-                {% else %}времени в сети за время наблюдения{% endif %}
+                {% if covered == 100 %}of the period online
+                {% else %}of the watched time online{% endif %}
             </div>
         </div>
         <div class="tile">
-            <div class="cap">Простой</div>
+            <div class="cap">Downtime</div>
             <div class="num">{{ row.down_seconds | duration }}</div>
             {# «Всего за период» убрано: период стоит в шапке, а плитка
                по одной точке иначе и не считается #}
         </div>
         <div class="tile">
-            <div class="cap">Падений</div>
+            <div class="cap">Outages</div>
             <div class="num">{{ row.outages }}</div>
-            <div class="note">кратковременные моргания не считаются</div>
+            <div class="note">short flaps are not counted</div>
         </div>
         <div class="tile">
-            <div class="cap">Самое долгое</div>
+            <div class="cap">Longest</div>
             <div class="num">{{ longest | duration }}</div>
-            <div class="note">одно падение подряд</div>
+            <div class="note">a single outage</div>
         </div>
     </div>
 
@@ -100,28 +99,23 @@
     {% if covered < 100 %}
     <div class="chart-note">
         {% if covered %}
-        Площадка под наблюдением с {{ watch_text }}, это {{ covered }} процентов
-        периода. Доступность, простой и падения посчитаны за это время: до него
-        панель сюда не смотрела.
+        The site has been watched since {{ watch_text }}, which is {{ covered }} percent of the period. Availability, downtime and outages are counted over that time: before it the panel was not looking here.
         {% else %}
-        Площадка заведена в панели {{ watch_text }}, уже после конца периода.
-        За сам период наблюдений нет.
+        The site was added to the panel on {{ watch_text }}, after the end of the period. There is nothing observed within the period itself.
         {% endif %}
     </div>
     {% endif %}
 
     <!-- ------------------------------------------------------------- график -->
     <section>
-        <h2>Доступность по дням<span class="extra">{{ chart_step | t }}</span></h2>
+        <h2>Uptime by day<span class="extra">{{ chart_step | t }}</span></h2>
         {{ chart | safe }}
         {# Подпись нужна только у обрезанной шкалы: без неё столбик в 99,2%
            читается как провал. У обычной шкалы объявлять, что всё в порядке,
            незачем, поэтому ветки «шкала полная» здесь больше нет #}
         {% if chart_floor %}
         <div class="chart-note">
-            Столбик это доля времени в сети. Шкала начинается
-            с {{ chart_floor_text }} процентов, иначе разница в доли процента
-            не видна на глаз.
+            A bar is the share of time online. The scale starts at {{ chart_floor_text }} percent, otherwise a fraction of a percent is invisible.
         </div>
         {% endif %}
     </section>
@@ -129,14 +123,14 @@
     <!-- -------------------------------------------------------------- трафик -->
     {% if totals %}
     <section>
-        <h2>Трафик за период<span class="extra">принято и передано площадкой</span></h2>
+        <h2>Traffic over the period<span class="extra">received and sent by the site</span></h2>
         <table>
             <thead>
             <tr>
-                <th>Интерфейс</th>
-                <th class="num">Принято</th>
-                <th class="num">Передано</th>
-                <th class="num">Всего</th>
+                <th>Interface</th>
+                <th class="num">Received</th>
+                <th class="num">Sent</th>
+                <th class="num">Total</th>
             </tr>
             </thead>
             <tbody>
@@ -144,7 +138,7 @@
                 <tr>
                     <td>
                         <strong>{{ t.name }}</strong>
-                        {% if t.uplink %}<span class="small muted">канал наружу</span>{% endif %}
+                        {% if t.uplink %}<span class="small muted">uplink</span>{% endif %}
                     </td>
                     <td class="num">{{ t.rx }}</td>
                     <td class="num">{{ t.tx }}</td>
@@ -157,8 +151,7 @@
         {# Пока точка лежала, замеров не было, и сумма выходит заниженной.
            Сказать об этом честнее, чем показать красивое круглое число #}
         <div class="chart-note">
-            Замеры покрывают {{ partial }} процентов периода: пока площадка
-            была недоступна, считать было нечего, поэтому объём занижен.
+            The samples cover {{ partial }} percent of the period: while the site was unreachable there was nothing to count, so the volume is understated.
         </div>
         {% endif %}
     </section>
@@ -166,13 +159,13 @@
 
     <!-- -------------------------------------------------------------- падения -->
     <section>
-        <h2>Журнал падений<span class="extra">всего за период: {{ outages | length }}</span></h2>
+        <h2>Outage log<span class="extra">over the period: {{ outages | length }}</span></h2>
         <table>
             <thead>
             <tr>
-                <th>Начало</th>
-                <th>Возврат</th>
-                <th class="num">Длилось</th>
+                <th>Started</th>
+                <th>Back online</th>
+                <th class="num">Lasted</th>
             </tr>
             </thead>
             <tbody>
@@ -180,16 +173,16 @@
                 <tr>
                     <td>
                         {{ o.start }}
-                        {% if o.trimmed %}<span class="small muted">началось до периода</span>{% endif %}
+                        {% if o.trimmed %}<span class="small muted">started before the period</span>{% endif %}
                     </td>
                     <td class="small">
-                        {% if o.ongoing %}<span style="color:var(--err)">не вернулась</span>
+                        {% if o.ongoing %}<span style="color:var(--err)">still down</span>
                         {% else %}{{ o.end }}{% endif %}
                     </td>
                     <td class="num">{{ o.seconds | duration }}</td>
                 </tr>
             {% else %}
-                <tr><td colspan="3" class="empty">За период падений не было</td></tr>
+                <tr><td colspan="3" class="empty">No outages during the period</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -197,22 +190,21 @@
 
     <!-- ------------------------------------------------------------ площадка -->
     <section>
-        <h2>Оборудование площадки</h2>
+        <h2>Equipment at the site</h2>
         <table>
             <tbody>
-            <tr><td>Модель</td><td><strong>{{ ((device.board_name | model_alias) if device.board_name else 'нет данных') | t }}</strong></td></tr>
-            <tr><td>RouterOS</td><td class="mono">{{ (device.ros_version or 'нет данных') | t }}</td></tr>
+            <tr><td>Model</td><td><strong>{{ ((device.board_name | model_alias) if device.board_name else 'no data') }}</strong></td></tr>
+            <tr><td>RouterOS</td><td class="mono">{{ device.ros_version or 'no data' }}</td></tr>
             {% if device.operator %}
-            <tr><td>Оператор связи</td><td><strong>{{ device.operator }}</strong></td></tr>
+            <tr><td>Mobile operator</td><td><strong>{{ device.operator }}</strong></td></tr>
             {% endif %}
-            <tr><td>Непрерывная работа</td><td>{{ (device.uptime or 'нет данных') | t }}</td></tr>
+            <tr><td>Uptime</td><td>{{ device.uptime or 'no data' }}</td></tr>
             </tbody>
         </table>
     </section>
 
     <div class="foot">
-        <span>Данные собраны панелью Tikpilot автоматически, по опросу устройства.</span>
-        <span>{{ made_at }}</span>
+        <span>Collected automatically by Tikpilot², by polling the device.</span> <span>{{ made_at }}</span>
     </div>
 
 </div>

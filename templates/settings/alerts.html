@@ -6,12 +6,12 @@
 <div class="panel">
     {# Счётчик держим рядом с кнопками: у заголовка блока раскладка
        «слева и справа», и третий элемент повисал ровно по центру. #}
-    <h2>Правила
+    <h2>Rules
         <span class="h2-extra">
             <span class="muted">{{ rules | length }}</span>
             {% if can("alerts.manage") %}
-            <button class="btn sm primary" onclick="openRule()">Новое правило</button>
-            <button class="btn sm" onclick="checkNow()">Проверить сейчас</button>
+            <button class="btn sm primary" onclick="openRule()">New rule</button>
+            <button class="btn sm" onclick="checkNow()">Check now</button>
             {% endif %}
         </span>
     </h2>
@@ -19,8 +19,8 @@
     <div class="table-wrap">
         <table>
             <thead><tr>
-                <th>Название</th><th>Условие</th><th>Область</th>
-                <th class="nowrap">Выдержка</th><th class="nowrap">Состояние</th>
+                <th>Name</th><th>Condition</th><th>Scope</th>
+                <th class="nowrap">Hold</th><th class="nowrap">State</th>
                 <th></th>
             </tr></thead>
             <tbody>
@@ -33,20 +33,20 @@
                         {{ '%g' % rule.value }} {{ rule.unit | t }}
                     </td>
                     <td>{{ rule.scope_label | t }}</td>
-                    <td class="nowrap mono">{{ rule.hold_minutes }} мин</td>
+                    <td class="nowrap mono">{{ rule.hold_minutes }} min</td>
                     <td class="nowrap">
                         {% if rule.enabled %}
-                            <span class="badge online"><span class="led"></span>включено</span>
+                            <span class="badge online"><span class="led"></span>enabled</span>
                         {% else %}
-                            <span class="badge unknown"><span class="led"></span>выключено</span>
+                            <span class="badge unknown"><span class="led"></span>disabled</span>
                         {% endif %}
                     </td>
                     <td class="nowrap">
                         {% if can("alerts.manage") %}
                             <button class="btn sm" onclick="toggleRule({{ rule.id }})">
-                                {% if rule.enabled %}Выключить{% else %}Включить{% endif %}
+                                {% if rule.enabled %}Disable{% else %}Enable{% endif %}
                             </button>
-                            <button class="btn sm danger" onclick="deleteRule({{ rule.id }}, '{{ rule.name }}')">Удалить</button>
+                            <button class="btn sm danger" onclick="deleteRule({{ rule.id }}, '{{ rule.name }}')">Delete</button>
                         {% endif %}
                     </td>
                 </tr>
@@ -57,9 +57,9 @@
     {% else %}
     <div class="panel-body">
         <div class="hint">
-            Правил пока нет. Полезные для начала: точка не отвечает дольше
-            пятнадцати минут, свободное место меньше двух мегабайт, потери
-            выше десяти процентов полчаса подряд.
+            No rules yet. Useful ones to start with: a site unreachable for
+            more than fifteen minutes, disk space below two megabytes, or
+            packet loss above ten percent for half an hour.
         </div>
     </div>
     {% endif %}
@@ -67,11 +67,11 @@
 
 {% if can("users.manage") %}
 <div class="panel">
-    <h2>Когда и как часто писать</h2>
+    <h2>When and how often to send notifications</h2>
     <div class="panel-body">
         <div class="hint">
-            Ограничители включены по умолчанию не из осторожности, а из опыта:
-            на дребезжащих каналах поток сообщений перестают читать за неделю.
+            Limits are enabled by default based on experience, not caution:
+            on unstable links, people stop reading a constant stream of messages within a week.
         </div>
         {% include "partials/prefs_form.html" %}
     </div>
@@ -82,8 +82,8 @@
 {# Ограничители включены по умолчанию не из осторожности, а из опыта:
    на дребезжащих каналах поток сообщений перестают читать за неделю. #}
 <div class="panel">
-    <h2>Куда отправлять
-        <span class="h2-extra muted">Телеграм</span>
+    <h2>Where to send
+        <span class="h2-extra muted">Telegram</span>
     </h2>
 
     {% if silent %}
@@ -92,8 +92,8 @@
         <div class="alert {% if silent == 'off' %}warn{% endif %}">
             {{ silent_text }}.
             {% if silent == 'off' %}
-                Включите «Отправлять уведомления» ниже на этой вкладке: пока
-                выключено, панель наружу не ходит и события просто копятся.
+                Enable "Send notifications" below on this tab. While it is
+                disabled, the panel does not connect externally and events accumulate.
             {% endif %}
         </div>
     </div>
@@ -103,25 +103,25 @@
     <div class="table-wrap">
         <table>
             <thead><tr>
-                <th>Чат</th><th class="nowrap">Токен</th>
-                <th class="nowrap">Состояние</th><th></th>
+                <th>Chat</th><th class="nowrap">Token</th>
+                <th class="nowrap">State</th><th></th>
             </tr></thead>
             <tbody>
             {% for c in channels %}
                 <tr>
                     <td class="mono">{{ c.address }}</td>
-                    <td class="nowrap">{% if c.has_secret %}задан{% else %}нет{% endif %}</td>
+                    <td class="nowrap">{% if c.has_secret %}set{% else %}no{% endif %}</td>
                     <td class="nowrap">
                         {% if c.enabled %}
-                            <span class="badge online"><span class="led"></span>включён</span>
+                            <span class="badge online"><span class="led"></span>enabled</span>
                         {% else %}
-                            <span class="badge unknown"><span class="led"></span>выключен</span>
+                            <span class="badge unknown"><span class="led"></span>disabled</span>
                         {% endif %}
                     </td>
                     <td class="nowrap">
                         {% if can("alerts.manage") %}
-                            <button class="btn sm" onclick="testChannel({{ c.id }})">Проверить</button>
-                            <button class="btn sm danger" onclick="deleteChannel({{ c.id }})">Удалить</button>
+                            <button class="btn sm" onclick="testChannel({{ c.id }})">Check</button>
+                            <button class="btn sm danger" onclick="deleteChannel({{ c.id }})">Delete</button>
                         {% endif %}
                     </td>
                 </tr>
@@ -135,36 +135,36 @@
     <div class="panel-body">
         <div class="grid cols-2">
             <div class="field">
-                <label for="c-address">Идентификатор чата</label>
+                <label for="c-address">Chat ID</label>
                 <input type="text" id="c-address" placeholder="-1001234567890">
             </div>
             <div class="field">
-                <label for="c-secret">Токен бота</label>
+                <label for="c-secret">Bot token</label>
                 <input type="password" id="c-secret" autocomplete="new-password">
             </div>
             <div class="field" style="align-self:end">
-                <button class="btn primary" onclick="saveChannel()">Добавить</button>
+                <button class="btn primary" onclick="saveChannel()">Add</button>
             </div>
         </div>
         <div class="hint">
-            Токен получают у BotFather, идентификатор чата покажет любой бот
-            вроде userinfobot. Бота нужно добавить в чат, иначе он не сможет
-            туда писать. Токен хранится зашифрованным и обратно не показывается.
+            Get the token from BotFather; a bot such as userinfobot can show the
+            chat ID. Add the bot to the chat so it can send messages there.
+            The token is stored encrypted and is never shown again.
         </div>
         <div class="btn-row" style="margin-top:10px">
-            <button class="btn" onclick="sendNow()">Отправить накопившееся сейчас</button>
+            <button class="btn" onclick="sendNow()">Send accumulated events now</button>
         </div>
     </div>
     {% endif %}
 
     {% if notify_log %}
     <div class="panel-body">
-        <div class="small muted" style="margin-bottom:5px">Последние попытки</div>
+        <div class="small muted" style="margin-bottom:5px">Recent attempts</div>
         <ul class="plain small">
             {% for row in notify_log %}
                 <li>
                     {{ row.ts | dt }} · {{ row.kind }} ·
-                    {% if row.ok %}<span style="color:var(--ok)">ушло</span>
+                    {% if row.ok %}<span style="color:var(--ok)">delivered</span>
                     {% else %}<span style="color:var(--bad)">{{ row.error }}</span>{% endif %}
                 </li>
             {% endfor %}
@@ -180,13 +180,13 @@
 <div class="modal-backdrop" id="rule-modal">
     <div class="modal">
         <header>
-            <h3>Новое правило</h3>
+            <h3>New rule</h3>
             <button type="button" class="close-x" onclick="closeModal('rule-modal')">&times;</button>
         </header>
 
         <div class="body">
         <div class="field">
-            <label for="r-metric">Что мерим</label>
+            <label for="r-metric">What is measured</label>
             <select id="r-metric" onchange="metricChanged()">
                 {% for m in metrics %}
                     <option value="{{ m.key }}" data-unit="{{ m.unit | t }}"
@@ -195,49 +195,49 @@
             </select>
         </div>
         <div class="field">
-            <label for="r-comparison">Сравнение</label>
+            <label for="r-comparison">Comparison</label>
             <select id="r-comparison">
-                <option value="above">больше порога</option>
-                <option value="below">меньше порога</option>
+                <option value="above">above the threshold</option>
+                <option value="below">below the threshold</option>
             </select>
         </div>
         <div class="field">
-            <label for="r-value">Порог <span class="mono muted" id="r-unit"></span></label>
+            <label for="r-value">Threshold <span class="mono muted" id="r-unit"></span></label>
             <input type="text" id="r-value" inputmode="decimal">
         </div>
         <div class="field">
-            <label for="r-hold">Держится, минут</label>
+            <label for="r-hold">Holds for, minutes</label>
             <input type="number" id="r-hold" value="15" min="0" max="1440">
             <div class="hint" id="r-hold-hint">
-                0 значит «сразу». На плохих каналах короткая выдержка даёт
-                поток срабатываний ни о чём.
+                0 means "immediately". On poor links, a short hold can create
+                a stream of meaningless alerts.
             </div>
             {# У метрики времени недоступности порог сам по себе уже время,
                и выдержка складывается с ним: «больше 30 мин» плюс выдержка
                15 даёт срабатывание на 45-й минуте. Читается это иначе,
                поэтому для неё выдержка обнуляется и подсказка меняется. #}
             <div class="hint" id="r-hold-time" style="display:none">
-                Здесь порог сам по себе время, поэтому выдержку обычно
-                оставляют нулевой: иначе она складывается с порогом и
-                правило «больше 30 мин» с выдержкой 15 сработает через 45.
+                The threshold is already a time period, so the hold is usually
+                left at zero. Otherwise it is added to the threshold, and a
+                "more than 30 min" rule with a 15-minute hold fires after 45.
             </div>
         </div>
         <div class="field">
-            <label for="r-scope">Область</label>
+            <label for="r-scope">Scope</label>
             <select id="r-scope" onchange="scopeChanged()">
-                <option value="all">весь парк</option>
-                <option value="group">группа</option>
-                <option value="device">одна точка</option>
+                <option value="all">the whole fleet</option>
+                <option value="group">a group</option>
+                <option value="device">a single site</option>
             </select>
         </div>
         <div class="field" id="r-group-field" style="display:none">
-            <label for="r-group">Группа</label>
+            <label for="r-group">Group</label>
             <select id="r-group">
                 {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
             </select>
         </div>
         <div class="field" id="r-device-field" style="display:none">
-            <label for="r-device">Точка</label>
+            <label for="r-device">Site</label>
             <select id="r-device">
                 {% for d in devices %}<option value="{{ d.id }}">{{ d.name }}</option>{% endfor %}
             </select>
@@ -245,8 +245,8 @@
         </div>
 
         <footer>
-            <button type="button" class="btn" onclick="closeModal('rule-modal')">Отмена</button>
-            <button type="button" class="btn primary" onclick="saveRule()">Сохранить</button>
+            <button type="button" class="btn" onclick="closeModal('rule-modal')">Cancel</button>
+            <button type="button" class="btn primary" onclick="saveRule()">Save</button>
         </footer>
     </div>
 </div>
@@ -303,7 +303,7 @@
         } catch (err) { toast(err.message, 'error'); }
     }
     async function deleteRule(id, name) {
-        if (!confirm(T('Удалить правило?') + ' ' + name)) { return; }
+        if (!confirm(T('Delete the rule?') + ' ' + name)) { return; }
         try {
             await api(`/api/alerts/rules/${id}/delete`, { method: 'POST' });
             window.location.reload();
@@ -322,11 +322,11 @@
     async function testChannel(id) {
         try {
             await api(`/api/notify/channels/${id}/test`, { method: 'POST' });
-            toast(T('Сообщение отправлено'));
+        toast(T('Message sent'));
         } catch (err) { toast(err.message, 'error'); }
     }
     async function deleteChannel(id) {
-        if (!confirm(T('Удалить канал?'))) { return; }
+        if (!confirm(T('Delete the channel?'))) { return; }
         try {
             await api(`/api/notify/channels/${id}/delete`, { method: 'POST' });
             window.location.reload();
@@ -336,7 +336,7 @@
         try {
             const r = await api('/api/notify/send', { method: 'POST' });
             // Причина важнее числа: «отправлено: 0» ничего не объясняет
-            toast(r.sent ? T('Отправлено событий') + ': ' + r.sent : r.message,
+        toast(r.sent ? T('Events sent') + ': ' + r.sent : r.message,
                   r.sent ? 'ok' : 'error');
             if (r.sent) { window.location.reload(); }
         } catch (err) { toast(err.message, 'error'); }
@@ -344,7 +344,7 @@
     async function checkNow() {
         try {
             const r = await api('/api/alerts/check', { method: 'POST' });
-            toast(T('Проверено') + ': ' + r.fired + ' / ' + r.resolved);
+        toast(T('Checked') + ': ' + r.fired + ' / ' + r.resolved);
             window.location.reload();
         } catch (err) { toast(err.message, 'error'); }
     }

@@ -1,46 +1,43 @@
-# Скриншоты для README
+# Screenshots
 
-Файлы подхватываются README по именам, поэтому имена лучше не менять.
+These files are linked by `README.md` and `README.it.md`; keep the filenames
+stable when replacing an image.
 
-| Файл | Что на нём | Где показан |
-|---|---|---|
-| `dashboard.png` | Дашборд целиком, вместе с блоком «требует внимания» | Первым экраном в обоих README |
-| `speedtest.png` | Задача «тест скорости»: полоса от каждой точки до цели | Плитка на сайте |
-| `devices.png` | Список устройств | Плитка |
-| `monitoring.png` | Карта парка и доступность | Плитка |
-| `scripts.png` | Библиотека и что стоит на точках | Плитка |
-| `logs.png` | Логи с устройств | Плитка |
-| `actions.png` | Выбор массового действия на весь парк | Плитка |
-| `jobs.png` | Список задач | Плитка |
-| `device.png` | Карточка точки: состояние, клиенты, графики | Плитка |
-| `wireguard.png` | Хаб и связи WireGuard | Плитка |
-| `clients.png` | Клиенты | Под катом |
-| `backups.png` | Расписание бэкапов и архив панели | Под катом |
-| `groups.png` | Группы | Под катом |
-| `history.png` | Журнал действий | Под катом |
-| `permissions.png` | Права учётной записи | Под катом |
-| `settings.png` | Настройки | Под катом |
-| `device-ports.png` | Нижняя часть карточки: порты, сервисы, лента | Под катом |
-| `wireguard-links.png` | Новая связь и маршруты | Под катом |
+| File | Contents |
+|---|---|
+| `dashboard.png` | Dashboard and needs-attention summary |
+| `devices.png` | Device list |
+| `scripts.png` | Script library and deployment inventory |
+| `logs.png` | Device logs |
+| `actions.png` | Bulk-action picker |
+| `jobs.png` | Job list |
+| `device.png` | Device details, clients, and charts |
+| `wireguard.png` | WireGuard hub and links |
+| `clients.png` | Connected clients |
+| `backups.png` | Scheduled backups and panel archive |
+| `groups.png` | Device groups |
+| `history.png` | Audit log |
+| `permissions.png` | Account permissions |
+| `device-ports.png` | Device ports, services, and traffic |
+| `wireguard-links.png` | WireGuard client-peer manager |
 
-## Перед публикацией
+## Before publishing screenshots
 
-**Включите режим витрины**: Настройки → «Режим витрины». Названия площадок,
-адреса, имена клиентов, MAC, ключи WireGuard, имя пользователя API и учётные
-записи заменятся вымышленными, включая имя в левом меню. Пока режим включён,
-там же висит розовая плашка «витрина», и её видно на снимке: снимайте так,
-чтобы она не попадала в кадр, либо обрежьте низ меню.
+Enable **Settings → Showcase mode**. It replaces site names, addresses, client
+names, MAC addresses, WireGuard keys, API usernames, and account names with
+fictional values. Review each image manually as well: free-text comments and
+device logs may contain data that is not stored in the device inventory.
 
-Режим включается только для вашего браузера и гаснет через 8 часов. Замазывать
-после него нечего, но снимок всё равно стоит просмотреть глазами: в свободном
-тексте (комментарии, логи с устройств) может остаться то, чего в базе нет.
+Showcase mode is enabled only for the current browser and expires after eight
+hours. Capture the interface in English unless a screenshot is specifically
+intended to demonstrate another supported language.
 
-Снимать лучше на английском интерфейсе: репозиторий читают в основном
-не по-русски. Вымышленные имена на нём тоже английские.
+All images in this directory show Tikpilot², including the client-peer manager
+in `wireguard-links.png`. They illustrate the current interface; they are not a
+formal benchmark of the live installation, which manages around 300 devices.
 
-## Технически
+## Image format
 
-- Ширина окна 1440–1600 px, масштаб браузера 100%.
-- Светлая тема (она по умолчанию) — на GitHub читается лучше.
-- PNG, не JPEG: скриншоты интерфейса с текстом JPEG портит.
-- Прогоните через `pngquant` или `oxipng`, если файл больше 500 КБ.
+- Capture at 1440–1600 px wide and 100% browser zoom.
+- Prefer PNG over JPEG for interface text.
+- Optimize files larger than 500 KB with `pngquant` or `oxipng`.

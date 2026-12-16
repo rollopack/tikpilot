@@ -1,13 +1,13 @@
 {% extends "base.html" %}
-{% block title %}Сравнение конфигураций · Tikpilot{% endblock %}
+{% block title %}Configuration comparison · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
         <h1>{{ current.device_name }}</h1>
         <div class="sub">
-            Что изменилось в конфигурации ·
-            <a href="/backups?device_id={{ current.device_id }}">все копии точки</a>
+            What changed in the configuration ·
+            <a href="/backups?device_id={{ current.device_id }}">all copies of the site</a>
         </div>
     </div>
     <div class="btn-row">
@@ -17,21 +17,21 @@
                 onchange="compareBackups()">
             {% for h in history %}
                 <option value="{{ h.id }}" {% if previous and h.id == previous.id %}selected{% endif %}>
-                    было: {{ h.created_at | dt_short }}
+                    was: {{ h.created_at | dt_short }}
                 </option>
             {% endfor %}
         </select>
         <select id="d-right" style="width:auto" onchange="compareBackups()">
             {% for h in history %}
                 <option value="{{ h.id }}" {% if h.id == current.id %}selected{% endif %}>
-                    стало: {{ h.created_at | dt_short }}
+                    now: {{ h.created_at | dt_short }}
                 </option>
             {% endfor %}
         </select>
         {% if side_by_side %}
-            <a class="btn" href="?other={{ previous.id if previous else 0 }}&view=unified">Одной колонкой</a>
+            <a class="btn" href="?other={{ previous.id if previous else 0 }}&view=unified">One column</a>
         {% else %}
-            <a class="btn" href="?other={{ previous.id if previous else 0 }}">Двумя колонками</a>
+            <a class="btn" href="?other={{ previous.id if previous else 0 }}">Side by side</a>
         {% endif %}
     </div>
 </div>
@@ -41,14 +41,14 @@
         {% if previous %}
             {{ previous.created_at | dt_short }} → {{ current.created_at | dt_short }}
         {% else %}
-            Первая копия
+            First copy
         {% endif %}
         <span class="h2-extra muted">
             {% if result.added or result.removed %}
-                изменённых строк: {{ result.added + result.removed }}
-                <span class="muted">(добавлено {{ result.added }}, убрано {{ result.removed }})</span>
+                changed lines: {{ result.added + result.removed }}
+                <span class="muted">({{ result.added }} added, {{ result.removed }} removed)</span>
             {% else %}
-                строк: {{ result.new_lines }}
+                lines: {{ result.new_lines }}
             {% endif %}
         </span>
     </h2>
@@ -56,18 +56,18 @@
     <div class="panel-body">
         {% if not previous %}
             <div class="alert info">
-                Более ранней копии этой точки нет, сравнивать не с чем.
-                Следующий бэкап уже будет с чем сопоставить.
+                There is no earlier copy of this site, so there is nothing to compare against.
+                The next backup will have one.
             </div>
         {% elif result.same %}
             <div class="alert ok">
-                Конфигурация не менялась. Дата и версия в шапке экспорта меняются
-                при каждом снятии, поэтому в сравнении они не учитываются.
+                The configuration did not change. The date and version in the export header
+                change every time a copy is taken, so they are left out of the comparison.
             </div>
         {% else %}
             <div class="hint">
-                Показаны изменённые места с соседними строками, номера как
-                в скачанном файле. Слева было, справа стало.
+                Changed places are shown with the lines around them, numbered as in the
+                downloaded file. On the left is how it was, on the right how it is now.
             </div>
         {% endif %}
     </div>
@@ -85,7 +85,7 @@
             </colgroup>
             <thead>
             <tr>
-                <th colspan="2">{% if previous %}{{ previous.created_at | dt_short }}{% else %}пусто{% endif %}</th>
+                <th colspan="2">{% if previous %}{{ previous.created_at | dt_short }}{% else %}empty{% endif %}</th>
                 <th colspan="2" class="dt-right">{{ current.created_at | dt_short }}</th>
             </tr>
             </thead>
@@ -94,8 +94,8 @@
                 {% if row.kind == 'skip' %}
                     <tr class="dt-skip">
                         <td colspan="4">
-                            без изменений: {{ row.skipped }}
-                            {{ row.skipped | plural('строка', 'строки', 'строк') }}
+                            unchanged: {{ row.skipped }}
+                            {{ row.skipped | plural('line', 'lines', 'lines') }}
                         </td>
                     </tr>
                 {% else %}

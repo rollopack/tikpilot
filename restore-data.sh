@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Safely restore the Tikpilot data directory.
-# Безопасное восстановление каталога данных Tikpilot.
+# Safely restore the Tikpilot² data directory.
+# Безопасное восстановление каталога данных Tikpilot².
 #
 #   sudo bash restore-data.sh /home/user/tikpilot-data
 #

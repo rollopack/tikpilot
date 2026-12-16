@@ -12,29 +12,28 @@ data/
 .vscode/
 .pytest_cache/
 
-# Боевые списки устройств. devices.csv в репозитории — шаблон с выдуманными
-# данными; всё, что названо иначе, считается настоящим и не публикуется.
+# Production device lists. The `devices.csv` file in the repository is a template
+# containing dummy data; any file named differently is considered real and must not be published.
 devices-*.csv
 *.real.csv
 data.bak-*/
 
-# Архивы панели: внутри база и ключ шифрования, то есть пароли всех роутеров
+# Panel archives: contain the database and encryption key—effectively the passwords for all routers
 tikpilot-panel-*.tar.gz
 
-# Личная памятка по публикации — в репозитории не нужна
-ПУБЛИКАЦИЯ.md
-
-# Отчёты сверки с настоящим роутером: в них адреса и имена живого парка
+# Reconciliation reports against actual routers: these contain addresses and names of live-deployed units
 check*.txt
 
-# Памятка для ассистента: рабочая записка, а не часть проекта
-AGENTS.md
-CLAUDE.md
+# Local settings and Spec Kit materials
+/.opencode/
+/.specify/
+/specs/
 
-# Копия прежнего кода, которую оставляет tools/update.sh на случай отката
+# A copy of the previous codebase, created by `tools/update.sh` for rollback purposes
 .update-backup/
 /docker-compose.dev.yml
 /plan/
 
-# Локальные инструменты и тесты миграции WireGuard (не часть проекта)
+# Local tools and WireGuard migration tests (not part of the project)
 /tools/wireguard-migration/
+AGENTS.md

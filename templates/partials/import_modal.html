@@ -1,46 +1,41 @@
-{# Массовая загрузка устройств из CSV — удобно при первичном наполнении базы. #}
+{# Bulk CSV import is useful when populating the device list. #}
 <div class="modal-backdrop" id="import-modal">
     <div class="modal">
         <form id="import-form" onsubmit="importCsv(event)">
             <header>
-                <h3>Импорт устройств из CSV</h3>
+                <h3>Import devices from CSV</h3>
                 <button type="button" class="close-x" onclick="closeModal('import-modal')">&times;</button>
             </header>
 
             <div class="body">
                 <div class="alert info">
-                    Первая строка файла это заголовки. Распознаются колонки:
-                    <span class="mono">name, host, username, password, api_port, use_ssl, ftp_port, ssh_port, group, comment</span>.
-                    Разделитель (<span class="mono">,</span> или <span class="mono">;</span>) определяется автоматически.
-                    Значение <span class="mono">use_ssl</span> (1/0) имеет приоритет; если ячейка пуста или колонки нет,
-                    порт 8729 включает API-SSL автоматически.
-                    Несуществующие группы создаются на лету.
+                    {{ _("The first row contains headers. Recognized columns: name, host, username, password, api_port, use_ssl, ftp_port, ssh_port, group, comment. The delimiter (comma or semicolon) is detected automatically. The use_ssl value (1/0) takes precedence; if it is empty or missing, port 8729 enables API-SSL automatically. Groups that do not exist are created automatically.") }}
                 </div>
 
                 <div class="field">
-                    <label for="import-file">Файл CSV *</label>
+                    <label for="import-file">CSV file *</label>
                     <input type="file" id="import-file" name="file" accept=".csv,text/csv" required>
                 </div>
 
                 <div class="field">
-                    <label for="import-group">Группа по умолчанию (если колонка group пустая)</label>
+                    <label for="import-group">Default group (if the group column is empty)</label>
                     <select id="import-group" name="default_group">
-                        <option value="">без группы</option>
+                        <option value="">No group</option>
                         {% for g in groups %}<option value="{{ g.id }}">{{ g.name }}</option>{% endfor %}
                     </select>
                 </div>
 
                 <details>
-                    <summary class="muted small" style="cursor:pointer">Пример файла</summary>
+                    <summary class="muted small" style="cursor:pointer">Example file</summary>
                     <pre class="mono small" style="background:var(--panel-2);padding:10px;border-radius:8px;overflow:auto">name;host;username;password;api_port;use_ssl;group;comment
-core-01;10.0.0.1;tikpilot;Secret123;8729;;Core;{{ _("магистраль") }}
-acc-01;10.0.1.10;tikpilot;Secret123;8728;0;Access;{{ _("подъезд 1") }}</pre>
+core-01;10.0.0.1;tikpilot;Secret123;8729;;Core;{{ _("Backbone") }}
+acc-01;10.0.1.10;tikpilot;Secret123;8728;0;Access;{{ _("Entrance 1") }}</pre>
                 </details>
             </div>
 
             <footer>
-                <button type="button" class="btn" onclick="closeModal('import-modal')">Отмена</button>
-                <button type="submit" class="btn primary">Импортировать</button>
+                <button type="button" class="btn" onclick="closeModal('import-modal')">Cancel</button>
+                <button type="submit" class="btn primary">Import</button>
             </footer>
         </form>
     </div>

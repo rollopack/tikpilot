@@ -1,22 +1,22 @@
 {% extends "base.html" %}
-{% block title %}История · Tikpilot{% endblock %}
+{% block title %}History · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>История действий</h1>
-        <div class="sub">Кто, когда и что делал в системе · записей: {{ pager.total }}</div>
+        <h1>Audit log</h1>
+        <div class="sub">{{ _("Who did what and when · records: %(p0)s", p0=pager.total) }}</div>
     </div>
 </div>
 
 <form class="filters" method="get" action="/history">
     <div class="field grow">
-        <label for="h-q">Поиск</label>
-        <input type="search" id="h-q" name="q" value="{{ f_q }}" placeholder="пользователь, действие, объект">
+        <label for="h-q">Search</label>
+        <input type="search" id="h-q" name="q" value="{{ f_q }}" placeholder="user, action, object">
     </div>
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn" type="submit">Найти</button>
+        <button class="btn" type="submit">Search</button>
     </div>
 </form>
 
@@ -25,11 +25,11 @@
     <table class="sortable">
         <thead>
         <tr>
-            <th class="nowrap">Время</th>
-            <th>Пользователь</th>
-            <th>Действие</th>
-            <th>Объект</th>
-            <th>Подробности</th>
+            <th class="nowrap">Time</th>
+            <th>User</th>
+            <th>Action</th>
+            <th>Object</th>
+            <th>Details</th>
             <th class="nowrap">IP</th>
         </tr>
         </thead>
@@ -44,7 +44,7 @@
                 <td class="nowrap mono small muted">{{ e.ip or '—' }}</td>
             </tr>
         {% else %}
-            <tr><td colspan="6" class="empty">Записей нет</td></tr>
+            <tr><td colspan="6" class="empty">No records</td></tr>
         {% endfor %}
         </tbody>
     </table>

@@ -98,7 +98,7 @@ def save_channel(data: dict[str, Any]) -> int:
     kind = "telegram"
     address = str(data.get("address") or "").strip()
     if not address:
-        raise ValueError("Нужен идентификатор чата")
+        raise ValueError("A chat id is required")
 
     secret = str(data.get("secret") or "").strip()
     channel_id = int(data.get("id") or 0)
@@ -121,7 +121,7 @@ def save_channel(data: dict[str, Any]) -> int:
         return channel_id
 
     if not secret:
-        raise ValueError("Нужен токен бота")
+        raise ValueError("A bot token is required")
 
     execute(
         "INSERT INTO notify_channels (kind, address, secret_enc, enabled,"
@@ -203,7 +203,7 @@ def _recently_sent(event: dict[str, Any], minutes: int) -> bool:
     return bool(row and row["c"])
 
 
-def compose(events: list[dict[str, Any]], lang: str = "ru") -> str:
+def compose(events: list[dict[str, Any]], lang: str = "en") -> str:
     """Собрать текст сводки. Одна строка на событие, сначала загоревшиеся."""
     from . import alerts, i18n
 
@@ -212,22 +212,23 @@ def compose(events: list[dict[str, Any]], lang: str = "ru") -> str:
 
     lines: list[str] = []
     if fired:
-        lines.append(i18n.translate_text("Вышло за порог", lang) + f" ({len(fired)}):")
+        lines.append(i18n.translate_text("Crossed the threshold", lang)
+                      + f" ({len(fired)}):")
         for event in fired[:MAX_LINES]:
             lines.append("  " + alerts.describe(event, lang))
         if len(fired) > MAX_LINES:
-            lines.append("  " + i18n.translate_text("и ещё", lang)
-                         + f" {len(fired) - MAX_LINES}")
+            lines.append("  " + i18n.translate_text(
+                f"and {len(fired) - MAX_LINES} more", lang))
     if resolved:
         if lines:
             lines.append("")
-        lines.append(i18n.translate_text("Вернулось в норму", lang)
+        lines.append(i18n.translate_text("Back to normal", lang)
                      + f" ({len(resolved)}):")
         for event in resolved[:MAX_LINES]:
             lines.append("  " + alerts.describe(event, lang))
         if len(resolved) > MAX_LINES:
-            lines.append("  " + i18n.translate_text("и ещё", lang)
-                         + f" {len(resolved) - MAX_LINES}")
+            lines.append("  " + i18n.translate_text(
+                f"and {len(resolved) - MAX_LINES} more", lang))
 
     return "\n".join(lines)
 
@@ -248,14 +249,14 @@ def due(now: datetime | None = None) -> bool:
 #: Почему сводка не ушла. Строки короткие и переводятся: они попадают
 #: и в ответ кнопки, и в подпись на странице.
 REASONS = {
-    "off": "Отправка выключена в настройках панели",
-    "quiet": "Идут тихие часы, события копятся",
-    "waiting": "Интервал сводки ещё не истёк",
-    "no_channels": "Не задан ни один чат",
-    "nothing": "Отправлять нечего",
-    "cooldown": "Всё накопившееся уже отправляли недавно",
-    "sent": "Отправлено",
-    "failed": "Не отправилось",
+    "off": "Sending is switched off in the panel settings",
+    "quiet": "Quiet hours are on, events are piling up",
+    "waiting": "The digest interval has not passed yet",
+    "no_channels": "No chat is set up",
+    "nothing": "There is nothing to send",
+    "cooldown": "Everything that piled up was already sent recently",
+    "sent": "Sent",
+    "failed": "Sending failed",
 }
 
 
@@ -312,7 +313,7 @@ def dispatch(force: bool = False) -> dict[str, Any]:
         except Exception as exc:  # noqa: BLE001 - причину показываем человеку
             failed += 1
             error = str(exc)[:200]
-            log.warning("Уведомление не ушло в %s: %s", channel["kind"], exc)
+            log.warning("Could not send notification via %s: %s", channel["kind"], exc)
         # Запись в журнал попыток отдельно и молча: она полезна, но если
         # база откажет, это не повод считать отправку неудавшейся. Иначе
         # выходит худшее из возможного - сообщение человек получил,
@@ -362,7 +363,7 @@ def _log_quietly(channel: dict[str, Any], ok: bool, error: str) -> None:
     try:
         _log(channel, ok, error)
     except Exception as exc:  # noqa: BLE001 - журнал попыток не важнее самой отправки
-        log.warning("Попытка отправки не записалась в журнал: %s", exc)
+        log.warning("Could not save the delivery attempt to the log: %s", exc)
 
 
 def _log(channel: dict[str, Any], ok: bool, error: str) -> None:
@@ -409,7 +410,7 @@ def heartbeat() -> bool:
             answer.read()
     except Exception as exc:  # noqa: BLE001 - молчащий сторож это не авария панели
         _log(channel, False, str(exc)[:200])
-        log.debug("Сигнал живости не ушёл: %s", exc)
+        log.debug("Could not send the liveness signal: %s", exc)
         return False
 
     _log(channel, True, "")
@@ -422,7 +423,7 @@ def history(limit: int = 20) -> list[dict[str, Any]]:
         "SELECT * FROM notify_log ORDER BY id DESC LIMIT ?", (limit,))]
 
 
-def test_send(channel_id: int, lang: str = "ru") -> None:
+def test_send(channel_id: int, lang: str = "en") -> None:
     """
     Отправить проверочное сообщение. Ошибку поднимает наверх.
 
@@ -433,10 +434,10 @@ def test_send(channel_id: int, lang: str = "ru") -> None:
 
     row = query_one("SELECT * FROM notify_channels WHERE id = ?", (channel_id,))
     if row is None:
-        raise ValueError("Канал не найден")
+        raise ValueError("Notification channel not found")
     channel = dict(row)
     text = i18n.translate_text(
-        "Проверка связи из Tikpilot. Если вы это читаете, уведомления настроены.",
+        "Test message from Tikpilot². If you are reading this, notifications are set up.",
         lang)
     try:
         send(channel, text)

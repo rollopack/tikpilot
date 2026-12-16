@@ -31,11 +31,11 @@ def _scope_label(rule: dict) -> str:
     """Человеческое описание области: весь парк, группа или точка."""
     if rule["scope_kind"] == "group":
         row = query_one("SELECT name FROM groups WHERE id = ?", (rule["scope_id"],))
-        return str(row["name"]) if row else "группа удалена"
+        return str(row["name"]) if row else "Group deleted"
     if rule["scope_kind"] == "device":
         row = query_one("SELECT name FROM devices WHERE id = ?", (rule["scope_id"],))
-        return str(row["name"]) if row else "точка удалена"
-    return "весь парк"
+        return str(row["name"]) if row else "Device deleted"
+    return "All devices"
 
 
 def live_context(lang: str) -> dict:
@@ -116,7 +116,7 @@ async def save_channel(request: Request, user=Depends(current_user)):
         return JSONResponse({"error": str(exc)}, status_code=400)
 
     # В журнал идёт вид канала и адрес, но никогда не токен
-    log_audit(user["username"], "Сохранён канал уведомлений",
+    log_audit(user["username"], "Notification channel saved",
               str(data.get("kind") or ""), str(data.get("address") or ""),
               client_ip(request))
     return {"ok": True, "id": channel_id}
@@ -130,10 +130,10 @@ async def delete_channel(request: Request, channel_id: int, user=Depends(current
 
     row = query_one("SELECT * FROM notify_channels WHERE id = ?", (channel_id,))
     if row is None:
-        return JSONResponse({"error": "Канал не найден"}, status_code=404)
+        return JSONResponse({"error": "Notification channel not found"}, status_code=404)
 
     notify.delete_channel(channel_id)
-    log_audit(user["username"], "Удалён канал уведомлений", str(row["kind"]),
+    log_audit(user["username"], "Notification channel deleted", str(row["kind"]),
               str(row["address"]), client_ip(request))
     return {"ok": True}
 
@@ -156,7 +156,7 @@ def test_channel(request: Request, channel_id: int, user=Depends(current_user)):
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=404)
     except Exception as exc:  # noqa: BLE001 - причину показываем человеку
-        return JSONResponse({"error": f"Не отправилось: {exc}"}, status_code=502)
+        return JSONResponse({"error": f"Test message could not be sent: {exc}"}, status_code=502)
     return {"ok": True}
 
 
@@ -194,7 +194,7 @@ async def save_rule(request: Request, user=Depends(current_user)):
         return JSONResponse({"error": str(exc)}, status_code=400)
 
     rule = query_one("SELECT * FROM alert_rules WHERE id = ?", (rule_id,))
-    log_audit(user["username"], "Сохранён порог", str(rule["name"] if rule else rule_id),
+    log_audit(user["username"], "Alert rule saved", str(rule["name"] if rule else rule_id),
               "", client_ip(request))
     return {"ok": True, "id": rule_id}
 
@@ -207,11 +207,11 @@ async def toggle_rule(request: Request, rule_id: int, user=Depends(current_user)
 
     rule = query_one("SELECT * FROM alert_rules WHERE id = ?", (rule_id,))
     if rule is None:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
 
     on = not bool(rule["enabled"])
     alerts.toggle_rule(rule_id, on)
-    log_audit(user["username"], "Порог включён" if on else "Порог выключен",
+    log_audit(user["username"], "Alert rule enabled" if on else "Alert rule disabled",
               str(rule["name"]), "", client_ip(request))
     return {"ok": True, "enabled": on}
 
@@ -224,10 +224,10 @@ async def delete_rule(request: Request, rule_id: int, user=Depends(current_user)
 
     rule = query_one("SELECT * FROM alert_rules WHERE id = ?", (rule_id,))
     if rule is None:
-        return JSONResponse({"error": "Правило не найдено"}, status_code=404)
+        return JSONResponse({"error": "Rule not found"}, status_code=404)
 
     alerts.delete_rule(rule_id)
-    log_audit(user["username"], "Удалён порог", str(rule["name"]), "", client_ip(request))
+    log_audit(user["username"], "Alert rule deleted", str(rule["name"]), "", client_ip(request))
     return {"ok": True}
 
 

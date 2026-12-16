@@ -74,21 +74,21 @@ _BOTS = (
     ("whatsapp", "WhatsApp"),
     ("viber", "Viber"),
     ("facebookexternalhit", "Facebook"),
-    ("vkshare", "ВКонтакте"),
+    ("vkshare", "VK"),
     ("twitterbot", "Twitter"),
     ("discordbot", "Discord"),
     ("slackbot", "Slack"),
     ("skypeuripreview", "Skype"),
     ("bingbot", "Bing"),
     ("googlebot", "Google"),
-    ("yandexbot", "Яндекс"),
+    ("yandexbot", "Yandex"),
     ("duckduckbot", "DuckDuckGo"),
     ("curl", "curl"),
     ("wget", "wget"),
     ("python-requests", "python"),
     ("go-http-client", "Go"),
     ("okhttp", "okhttp"),
-    ("headlesschrome", "Chrome без окна"),
+    ("headlesschrome", "Headless Chrome"),
 )
 
 #: Браузеры: что искать, как назвать, откуда брать версию. Порядок важен:
@@ -99,7 +99,7 @@ _BOTS = (
 #: у Яндекс Браузера в строке стоит и Chrome/137, и YaBrowser/25, причём
 #: чужая версия идёт раньше собственной.
 _BROWSERS = (
-    ("YaBrowser", "Яндекс Браузер", "YaBrowser"),
+    ("YaBrowser", "Yandex Browser", "YaBrowser"),
     ("Edg", "Edge", "Edg"),
     ("OPR", "Opera", "OPR"),
     ("Opera", "Opera", "Opera"),

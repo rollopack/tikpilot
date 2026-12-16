@@ -1,25 +1,18 @@
-"""
-Переводы интерфейса.
+"""Translate application-owned interface text.
 
-Устройство слоя намеренно необычное, поэтому объясню зачем.
+The Jinja extension automatically wraps English source copy in templates, so
+new visible text does not silently miss translation because its author forgot
+an explicit `_()` call. Message keys are the source text itself; when a
+translation is absent, the source remains visible instead of an empty string or
+an internal identifier.
 
-Обычный путь — обернуть каждую надпись в шаблоне вызовом `_("...")`. В этом
-проекте таких надписей около шестисот, и рано или поздно кто-то добавит новую
-кнопку, забыв про обёртку: строка молча останется русской. Вместо этого
-шаблоны остаются как есть, а расширение Jinja2 `TranslateExtension`
-оборачивает русский текст само, на этапе компиляции шаблона. Компиляция
-происходит один раз, дальше работает кэш — на скорость отрисовки это не влияет.
+Template substitutions are preserved as named parameters. For example,
+“Checked every {{ n }} s” becomes “Checked every %(p0)s s”, which lets Italian
+translations place the value where it reads naturally.
 
-Ключом перевода служит сам русский текст. Так делает gettext, и у подхода два
-приятных следствия: шаблоны остаются читаемыми, а если перевода нет, надпись
-показывается по-русски, а не пустотой или служебным идентификатором.
-
-Подстановки внутри фразы сохраняются: текст
-«Проверка каждые {{ n }} с» превращается в ключ «Проверка каждые %(p0)s с».
-Переводчик волен переставить подстановку куда угодно — в английском порядок
-слов другой.
-
-Добавить язык: положить `app/locales/<код>.json` рядом с `en.json`.
+Italian translations live in `app/locales/it.json`. Known Russian messages
+persisted by older installations are handled separately by the non-selectable
+compatibility map.
 """
 
 from __future__ import annotations
@@ -38,19 +31,54 @@ from .config import BASE_DIR
 log = logging.getLogger(__name__)
 
 LOCALES_DIR = BASE_DIR / "app" / "locales"
+LEGACY_MESSAGES_PATH = BASE_DIR / "app" / "legacy_messages.json"
 
-#: Язык исходных строк. Для него перевод не нужен по определению.
-SOURCE_LANG = "ru"
+#: Source language for current application-authored messages.
+SOURCE_LANG = "en"
 
-#: Подписи для переключателя. Ключ — код языка, значение — как он называет сам себя.
-LANGUAGE_NAMES = {"ru": "Русский", "en": "English", "it": "Italiano"}
+#: Supported language labels. Legacy Russian message mappings are not a locale.
+LANGUAGE_NAMES = {"en": "English", "it": "Italiano"}
 
 _catalogs: dict[str, dict[str, str]] = {}
 _patterns: dict[str, list[tuple[re.Pattern[str], str]]] = {}
+_legacy_catalogs: dict[str, dict[str, str]] = {}
+_legacy_patterns: dict[str, list[tuple[re.Pattern[str], str]]] = {}
 
 #: Ключ в файле перевода со списком шаблонов для строк с переменной частью.
 #: Формат: [["^Не ответило за (\\d+) с$", "No answer within \\1 s"], ...]
 PATTERNS_KEY = "__patterns__"
+
+
+def _load_legacy_messages() -> None:
+    """Load non-selectable translations for system messages saved by older versions."""
+    _legacy_catalogs.clear()
+    _legacy_patterns.clear()
+    try:
+        data = json.loads(LEGACY_MESSAGES_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        log.error("Не удалось прочитать совместимость старых сообщений: %s", exc)
+        return
+    if not isinstance(data, dict):
+        log.error("Некорректный формат совместимости старых сообщений")
+        return
+
+    for language, catalog in data.items():
+        if not isinstance(catalog, dict):
+            log.error("Некорректный перевод старых сообщений для %s", language)
+            continue
+        _legacy_catalogs[language] = {
+            key: value
+            for key, value in catalog.items()
+            if isinstance(value, str) and key != PATTERNS_KEY
+        }
+        rules: list[tuple[re.Pattern[str], str]] = []
+        for entry in catalog.get(PATTERNS_KEY, []) or []:
+            try:
+                rules.append((re.compile(entry[0]), entry[1]))
+            except (re.error, IndexError, TypeError) as exc:
+                log.error("Плохое правило в совместимости старых сообщений %s: %s",
+                          language, exc)
+        _legacy_patterns[language] = rules
 
 
 # --------------------------------------------------------------- каталоги
@@ -85,13 +113,17 @@ def load_catalogs() -> dict[str, dict[str, str]]:
                 "Загружен перевод %s: %s строк, %s правил",
                 code, len(_catalogs[code]), len(rules),
             )
+    _load_legacy_messages()
     return _catalogs
 
 
 def available_languages() -> list[tuple[str, str]]:
     """Языки, доступные в переключателе: [(код, название), ...]."""
-    codes = [SOURCE_LANG] + [c for c in sorted(_catalogs) if c != SOURCE_LANG]
-    return [(c, LANGUAGE_NAMES.get(c, c.upper())) for c in codes]
+    codes = [SOURCE_LANG] + [
+        code for code in sorted(_catalogs)
+        if code != SOURCE_LANG and code in LANGUAGE_NAMES
+    ]
+    return [(code, LANGUAGE_NAMES[code]) for code in codes if code in LANGUAGE_NAMES]
 
 
 def browser_lang(header: Any) -> str | None:
@@ -124,9 +156,12 @@ def normalize_lang(value: Any) -> str:
     from .config import settings
 
     code = str(value or "").strip().lower().replace("_", "-").split("-")[0]
-    if code == SOURCE_LANG or code in _catalogs:
+    supported = dict(available_languages())
+    if code in supported:
         return code
-    return settings.default_lang if settings.default_lang in dict(available_languages()) else SOURCE_LANG
+    if not code and settings.default_lang in supported:
+        return settings.default_lang
+    return SOURCE_LANG if SOURCE_LANG in supported else "en"
 
 
 # ------------------------------------------------------------- перевод
@@ -134,11 +169,13 @@ def translate(msgid: str, lang: str = SOURCE_LANG, **params: Any) -> str:
     """
     Перевести строку и подставить значения.
 
-    Отсутствие перевода — не ошибка: показываем исходный русский текст.
+    Отсутствие перевода — не ошибка: показываем исходный текст.
     Полноту каталога проверяет отдельный тест, а не рантайм.
     """
-    text = msgid
-    if lang != SOURCE_LANG:
+    text = _legacy_catalogs.get(lang, {}).get(msgid)
+    if text is None:
+        text = msgid
+    if text == msgid and lang != SOURCE_LANG:
         text = _catalogs.get(lang, {}).get(msgid, msgid)
 
     if params:
@@ -186,15 +223,33 @@ def translate_text(value: str, lang: str = SOURCE_LANG) -> str:
     Перевести строку, пришедшую из Python или из базы.
 
     Отличается от `translate` тем, что умеет строки с переменной частью:
-    «Устройство не ответило на команду /system/script/run за 120 с» —
-    имя команды и число подставлены заранее, точного ключа для такой строки
-    быть не может. Для них в файле перевода есть список регулярных правил.
+    точного ключа для готового сообщения с динамическими значениями может не
+    быть, поэтому каталог содержит регулярные правила для таких строк.
 
     Строки, которых нет ни в каталоге, ни в правилах, возвращаются как есть.
     Для имён устройств, версий RouterOS и прочих данных это ровно то,
     что нужно.
     """
-    if lang == SOURCE_LANG or not value:
+    if not value:
+        return value
+
+    # Старые записи могут содержать русские system-authored messages.
+    # Этот map не участвует в списке языков и нужен только при их отображении.
+    legacy_exact = _legacy_catalogs.get(lang, {}).get(value)
+    if legacy_exact is not None:
+        return legacy_exact
+
+    for rule, replacement in _legacy_patterns.get(lang, []):
+        match = rule.search(value)
+        if not match:
+            continue
+        result = replacement
+        for index, group in enumerate(match.groups(), start=1):
+            piece = translate_text(group, lang) if group else (group or "")
+            result = result.replace("\\%d" % index, piece)
+        return result
+
+    if lang == SOURCE_LANG:
         return value
 
     exact = _catalogs.get(lang, {}).get(value)
@@ -214,6 +269,25 @@ def translate_text(value: str, lang: str = SOURCE_LANG) -> str:
             piece = translate_text(group, lang) if group else (group or "")
             result = result.replace("\\%d" % index, piece)
         return result
+
+    upgrade_prefix = "Upgrade complete: "
+    if value.startswith(upgrade_prefix):
+        parts = value[len(upgrade_prefix):].split("; ")
+        version = re.compile(r"[0-9A-Za-z(). _-]+ → [0-9A-Za-z(). _-]+")
+        generated_parts = (
+            re.compile(r"backup: .+"),
+            re.compile(r"packages downloaded in \d+ s"),
+            re.compile(r"reboot started after \d+ s"),
+            re.compile(r"reboot command sent \(return not checked\)"),
+            re.compile(r"back online after \d+ s, version .+"),
+            re.compile(r"RouterBOOT: .+"),
+        )
+        if parts and version.fullmatch(parts[0]) and all(
+            any(pattern.fullmatch(part) for pattern in generated_parts)
+            for part in parts[1:]
+        ):
+            translated = [translate_text(part, lang) for part in parts]
+            return f"{translate_text('Upgrade complete', lang)}: " + "; ".join(translated)
 
     # Audit-log lines start with the username, while the action itself is a
     # catalog entry: "admin: Вход в систему · 10.0.0.1". Translate only that
@@ -245,10 +319,11 @@ def plural(count: Any, forms: Iterable[str], lang: str = SOURCE_LANG) -> str:
         return ""
 
     key = "|".join(forms)
-    if lang != SOURCE_LANG:
+    translated = _legacy_catalogs.get(lang, {}).get(key)
+    if translated is None and lang != SOURCE_LANG:
         translated = _catalogs.get(lang, {}).get(key)
-        if translated:
-            forms = translated.split("|")
+    if translated:
+        forms = translated.split("|")
 
     try:
         number = abs(int(count))
@@ -269,8 +344,24 @@ def plural(count: Any, forms: Iterable[str], lang: str = SOURCE_LANG) -> str:
     return forms[min(index, len(forms) - 1)]
 
 
-# ------------------------------------- автоматическая пометка строк в шаблонах
+# ------------------------------------- automatic template string marking
 CYRILLIC = re.compile(r"[Ѐ-ӿ]")
+ENGLISH_SOURCE_TEXT = re.compile(r"[A-Za-z]")
+_JINJA_SOURCE = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.S)
+_HTML_SOURCE_TAG = re.compile(r"</?[A-Za-z][A-Za-z0-9-]*\b[^>]*>")
+_HTML_SOURCE_ENTITY = re.compile(r"&(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);")
+_MESSAGE_PARAMETER = re.compile(r"%\(p\d+\)s")
+
+
+def _contains_source_text(value: str) -> bool:
+    """Recognize literal text for the configured source language."""
+    visible = _JINJA_SOURCE.sub("", value)
+    visible = _HTML_SOURCE_TAG.sub("", visible)
+    visible = _HTML_SOURCE_ENTITY.sub("", visible)
+    visible = _MESSAGE_PARAMETER.sub("", visible)
+    if SOURCE_LANG == "en":
+        return bool(ENGLISH_SOURCE_TEXT.search(visible) or CYRILLIC.search(visible))
+    return bool(CYRILLIC.search(visible))
 
 #: Куски шаблона, которые разбираем отдельно. Порядок важен: комментарии и
 #: теги Jinja должны опознаваться раньше HTML.
@@ -280,7 +371,7 @@ _TOKEN = re.compile(
     | (?P<stmt>\{%.*?%\})
     | (?P<expr>\{\{.*?\}\})
     | (?P<raw><(?P<rawtag>script|style|pre)\b[^>]*>.*?</(?P=rawtag)\s*>)
-    | (?P<tag><[^>]*>)
+    | (?P<tag><(?:[^>"']|"[^"]*"|'[^']*')*>)
     """,
     re.S | re.X | re.I,
 )
@@ -328,7 +419,7 @@ def _build_call(parts: list[tuple[str, str]]) -> tuple[str, str] | None:
     # Пробелы и переносы строк внутри фразы схлопываем: в HTML они всё равно
     # равны одному пробелу, а ключ должен быть стабильным при переносе строк.
     msgid = re.sub(r"\s+", " ", msgid).strip()
-    if not msgid or not CYRILLIC.search(msgid):
+    if not msgid or not _contains_source_text(msgid):
         return None
 
     call = "_(%s" % _quote(msgid)
@@ -340,10 +431,18 @@ def _build_call(parts: list[tuple[str, str]]) -> tuple[str, str] | None:
 
 def _wrap_attributes(tag: str, found: set[str]) -> str:
     """Перевести пользовательские атрибуты внутри одного HTML-тега."""
+    tag_match = _TAG_NAME.match(tag)
+    stable_value_tag = bool(
+        tag_match and tag_match.group(1).lower() in ("input", "option")
+    )
 
     def replace(match: re.Match[str]) -> str:
+        if stable_value_tag and match.group("name").lower() == "value":
+            # Form control values are submitted as machine-readable codes.
+            # Translate the visible label, never the value used by the server.
+            return match.group(0)
         value = match.group("value")
-        if not CYRILLIC.search(value) or "{%" in value:
+        if not _contains_source_text(value) or "{%" in value:
             # Условия внутри атрибута разбирать не беремся — таких мест мало,
             # и они всё равно собираются из уже переведённых кусков.
             return match.group(0)
@@ -368,11 +467,10 @@ def _wrap_attributes(tag: str, found: set[str]) -> str:
 
 def mark_translatable(source: str, found: set[str] | None = None) -> str:
     """
-    Обернуть русский текст шаблона вызовами `_()`.
+    Wrap source-language copy in templates with `_()` calls.
 
-    Выполняется один раз при компиляции шаблона. `found` — необязательное
-    множество, куда складываются найденные ключи: этим пользуется тест
-    полноты перевода и скрипт выгрузки строк.
+    This runs once while a template is compiled. `found` optionally collects
+    message keys for translation-coverage checks and catalog tooling.
     """
     found = found if found is not None else set()
     out: list[str] = []
@@ -470,7 +568,11 @@ def js_strings() -> list[str]:
 def js_catalog(lang: str) -> dict[str, str]:
     """Словарь для `window.I18N`: только то, что реально нужно браузеру."""
     if lang == SOURCE_LANG:
-        return {}
+        return {
+            text: translated
+            for text in js_strings()
+            if (translated := translate_text(text, lang)) != text
+        }
     return {text: translate(text, lang) for text in js_strings()}
 
 
@@ -485,4 +587,12 @@ def template_msgids(templates_dir: Path) -> set[str]:
 def missing_translations(lang: str, templates_dir: Path) -> list[str]:
     """Ключи, для которых нет перевода на указанный язык."""
     catalog = _catalogs.get(lang, {})
-    return sorted(k for k in template_msgids(templates_dir) if k not in catalog)
+    legacy = _legacy_catalogs.get(lang, {})
+    missing = []
+    for key in template_msgids(templates_dir):
+        if lang == SOURCE_LANG and not CYRILLIC.search(key):
+            # English source text is already complete in its source language.
+            continue
+        if key not in catalog and key not in legacy:
+            missing.append(key)
+    return sorted(missing)

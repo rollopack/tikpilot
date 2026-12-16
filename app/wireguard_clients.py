@@ -95,25 +95,25 @@ def resolve_public_endpoint(value: str, listen_port: int) -> str:
     """Validate an IP/hostname with an optional port, defaulting to RouterOS."""
     raw = str(value or "").strip()
     if not raw:
-        raise ValueError("Публичный endpoint не указан.")
+        raise ValueError("No public endpoint was provided.")
 
     host = raw
     port: int | None = None
     if raw.startswith("["):
         closing = raw.find("]")
         if closing < 0:
-            raise ValueError("Некорректный формат IPv6.")
+            raise ValueError("The IPv6 format is invalid.")
         host = raw[1:closing]
         suffix = raw[closing + 1:]
         try:
             address = ipaddress.ip_address(host)
         except ValueError as exc:
-            raise ValueError("Квадратные скобки допустимы только для адреса IPv6.") from exc
+            raise ValueError("Square brackets are only allowed around an IPv6 address.") from exc
         if address.version != 6:
-            raise ValueError("Квадратные скобки допустимы только для адреса IPv6.")
+            raise ValueError("Square brackets are only allowed around an IPv6 address.")
         if suffix:
             if not suffix.startswith(":") or not suffix[1:].isdigit():
-                raise ValueError("Некорректный порт endpoint.")
+                raise ValueError("The endpoint port is invalid.")
             port = int(suffix[1:])
     else:
         try:
@@ -122,20 +122,20 @@ def resolve_public_endpoint(value: str, listen_port: int) -> str:
             if raw.count(":") == 1:
                 host, raw_port = raw.rsplit(":", 1)
                 if not raw_port.isdigit():
-                    raise ValueError("Некорректный порт endpoint.")
+                    raise ValueError("The endpoint port is invalid.")
                 port = int(raw_port)
             elif ":" in raw:
-                raise ValueError("Для IPv6 с портом используйте формат [адрес]:порт.")
+                raise ValueError("For IPv6 with a port, use the format [address]:port.")
 
     if port is None:
         try:
             port = int(listen_port)
         except (TypeError, ValueError) as exc:
-            raise ValueError("Порт WireGuard роутера недоступен.") from exc
+            raise ValueError("The router's WireGuard port is unavailable.") from exc
 
     formatted = endpoint(host, port)
     if not formatted:
-        raise ValueError("Неверный публичный endpoint или порт.")
+        raise ValueError("Invalid public endpoint or port.")
     return formatted
 
 
@@ -158,19 +158,19 @@ def build_routeros_script(*, client_ip: str, prefix: int, server_ip: str,
                           preshared_key: str = "") -> str:
     """Create a minimal client setup and mark the server IP as MANAGEMENT."""
     if not private_key or not server_public_key or not server_endpoint or not allowed_ips:
-        raise ValueError("Недостаточно данных WireGuard для создания скрипта.")
+        raise ValueError("There is not enough WireGuard data to create the script.")
     if not 0 <= int(prefix) <= 128:
-        raise ValueError("Некорректный префикс туннеля.")
+        raise ValueError("The tunnel prefix is invalid.")
     try:
         server_address = ipaddress.ip_address(server_ip)
     except ValueError as exc:
-        raise ValueError("Некорректный адрес туннеля сервера.") from exc
+        raise ValueError("The server tunnel address is invalid.") from exc
     try:
         client_address = ipaddress.ip_address(client_ip)
     except ValueError as exc:
-        raise ValueError("Некорректный адрес клиента.") from exc
+        raise ValueError("The client address is invalid.") from exc
     if client_address.version != server_address.version:
-        raise ValueError("Адреса клиента и сервера должны принадлежать одной IP-семье.")
+        raise ValueError("The client and server addresses must use the same IP family.")
 
     interface = client_interface_name(interface_name)
     address = routeros_quote(f"{client_ip}/{prefix}")

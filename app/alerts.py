@@ -138,23 +138,23 @@ def _backup_age_hours(device: dict[str, Any]) -> float | None:
 
 
 METRICS: tuple[Metric, ...] = (
-    Metric("offline", "Точка не отвечает", "мин", "above", _offline_minutes),
-    Metric("cpu", "Загрузка CPU", "%", "above",
+    Metric("offline", "Site not answering", "min", "above", _offline_minutes),
+    Metric("cpu", "CPU load", "%", "above",
            lambda d: _latest_metric(int(d["id"]), "cpu_load")),
-    Metric("free_memory", "Свободная память", "МиБ", "below",
+    Metric("free_memory", "Free memory", "MiB", "below",
            lambda d: (lambda v: v / 1048576 if v is not None else None)(
-               _latest_metric(int(d["id"]), "free_memory"))),
-    Metric("temperature", "Температура", "°C", "above",
+                _latest_metric(int(d["id"]), "free_memory"))),
+    Metric("temperature", "Temperature", "°C", "above",
            lambda d: _float(d.get("temperature"))),
-    Metric("loss", "Потери пакетов", "%", "above",
+    Metric("loss", "Packet loss", "%", "above",
            lambda d: _latest_latency(int(d["id"]), "loss")),
-    Metric("rtt", "Задержка", "мс", "above",
+    Metric("rtt", "Latency", "ms", "above",
            lambda d: _latest_latency(int(d["id"]), "rtt_avg")),
-    Metric("rx", "Приём на интерфейсе", "Мбит/с", "above",
+    Metric("rx", "Interface download", "Mbit/s", "above",
            lambda d: _latest_traffic(int(d["id"]), "rx_bps")),
-    Metric("tx", "Передача на интерфейсе", "Мбит/с", "above",
+    Metric("tx", "Interface upload", "Mbit/s", "above",
            lambda d: _latest_traffic(int(d["id"]), "tx_bps")),
-    Metric("backup_age", "Возраст последнего бэкапа", "ч", "above", _backup_age_hours),
+    Metric("backup_age", "Age of the last backup", "h", "above", _backup_age_hours),
 )
 
 BY_KEY = {m.key: m for m in METRICS}
@@ -163,7 +163,7 @@ BY_KEY = {m.key: m for m in METRICS}
 #: это не свойство точки, и правило «весь парк» размножило бы одно
 #: событие на полсотни одинаковых. Проверка своя, ниже, а здесь запись
 #: нужна только чтобы событие красиво называлось и считалось в процентах.
-PANEL_DISK = Metric("panel_disk", "Свободно на диске панели", "%", "below",
+PANEL_DISK = Metric("panel_disk", "Free space on the panel disk", "%", "below",
                     lambda device: None)
 BY_KEY[PANEL_DISK.key] = PANEL_DISK
 
@@ -198,12 +198,12 @@ def save_rule(data: dict[str, Any], username: str = "") -> int:
     # Именно METRICS, а не BY_KEY: в последнем есть ещё диск самой панели,
     # и правило по нему завести нельзя - он не свойство точки
     if metric not in {item.key for item in METRICS}:
-        raise ValueError("Неизвестная метрика")
+        raise ValueError("Unknown metric")
 
     comparison = "below" if str(data.get("comparison")) == "below" else "above"
     value = _float(data.get("value"))
     if value is None:
-        raise ValueError("Нужно пороговое значение")
+        raise ValueError("A threshold value is required")
 
     hold = max(0, min(1440, int(_float(data.get("hold_minutes")) or 0)))
     scope_kind = str(data.get("scope_kind") or "all")
@@ -242,7 +242,7 @@ def save_rule(data: dict[str, Any], username: str = "") -> int:
 def _default_name(metric: str, comparison: str, value: float) -> str:
     """Имя по умолчанию: «Загрузка CPU выше 80 %»."""
     m = BY_KEY[metric]
-    sign = "выше" if comparison == "above" else "ниже"
+    sign = "above" if comparison == "above" else "below"
     number = f"{value:g}"
     return f"{m.label} {sign} {number} {m.unit}".strip()
 
@@ -303,7 +303,7 @@ def evaluate() -> dict[str, int]:
             try:
                 value = metric.read(device)
             except Exception as exc:  # noqa: BLE001 - одна метрика не роняет остальные
-                log.debug("Метрика %s не прочиталась для %s: %s",
+                log.debug("Metric %s could not be read for %s: %s",
                           metric.key, device.get("name"), exc)
                 continue
 
@@ -356,7 +356,7 @@ def evaluate() -> dict[str, int]:
                 fired += 1
 
     if fired or resolved:
-        log.info("Пороги: сработало %d, погасло %d", fired, resolved)
+        log.info("Alerts: %d fired, %d resolved", fired, resolved)
     return {"fired": fired, "resolved": resolved}
 
 
@@ -400,13 +400,13 @@ def check_panel_disk() -> str:
     execute(
         "INSERT INTO alert_events (rule_id, rule_name, device_id, device_name,"
         " metric, kind, value, ts, started_at, sent) VALUES (?,?,?,?,?,?,?,?,?,0)",
-        (None, "Место на диске", None, "Панель", PANEL_DISK.key,
+        (None, "Disk space", None, "The panel", PANEL_DISK.key,
          "fired" if low else "resolved", percent, now, now),
     )
     if low:
-        log.warning("Мало места на диске панели: свободно %.1f%%", percent)
+        log.warning("Low panel disk space: %.1f%% free", percent)
     else:
-        log.info("Место на диске панели вернулось в норму: свободно %.1f%%", percent)
+        log.info("Panel disk space recovered: %.1f%% free", percent)
     return "fired" if low else "resolved"
 
 
@@ -504,7 +504,7 @@ def mark_sent(ids: list[int]) -> None:
     execute_changes(f"UPDATE alert_events SET sent = 1 WHERE id IN ({marks})", ids)
 
 
-def format_value(metric_key: Any, value: Any, lang: str = "ru") -> str:
+def format_value(metric_key: Any, value: Any, lang: str = "en") -> str:
     """
     Значение с единицей, в читаемом виде.
 
@@ -524,11 +524,11 @@ def format_value(metric_key: Any, value: Any, lang: str = "ru") -> str:
         hours, mins = divmod(rest, 60)
         parts = []
         if days:
-            parts.append(f"{days} " + i18n.translate_text("д", lang))
+            parts.append(f"{days} " + i18n.translate_text("d", lang))
         if hours:
-            parts.append(f"{hours} " + i18n.translate_text("ч", lang))
+            parts.append(f"{hours} " + i18n.translate_text("h", lang))
         if mins or not parts:
-            parts.append(f"{mins} " + i18n.translate_text("мин", lang))
+            parts.append(f"{mins} " + i18n.translate_text("min", lang))
         return " ".join(parts)
 
     unit = i18n.translate_text(metric.unit, lang) if metric else ""
@@ -553,7 +553,7 @@ def clock(value: Any) -> str:
     return local.strftime("%d.%m %H:%M")
 
 
-def lasted(event: dict[str, Any], lang: str = "ru") -> str:
+def lasted(event: dict[str, Any], lang: str = "en") -> str:
     """
     Сколько длилось событие: от начала до возвращения в норму.
 
@@ -569,7 +569,7 @@ def lasted(event: dict[str, Any], lang: str = "ru") -> str:
                         lang)
 
 
-def describe(event: dict[str, Any], lang: str = "ru") -> str:
+def describe(event: dict[str, Any], lang: str = "en") -> str:
     """
     Человеческая строка события со временем.
 
@@ -593,14 +593,14 @@ def describe(event: dict[str, Any], lang: str = "ru") -> str:
         if began and moment:
             minutes = max(0, int((moment - began).total_seconds() // 60))
             return line + ", " + i18n.translate(
-                "с %(p0)s до %(p1)s, %(p2)s", lang, p0=clock(began), p1=clock(moment),
+                "from %(p0)s to %(p1)s, %(p2)s", lang, p0=clock(began), p1=clock(moment),
                 p2=format_value("offline", minutes, lang))
         if moment:
-            return line + ", " + i18n.translate("в %(p0)s", lang, p0=clock(moment))
+            return line + ", " + i18n.translate("at %(p0)s", lang, p0=clock(moment))
         return line
 
     value = format_value(event.get("metric"), event.get("value"), lang)
     line = f"{name}: {label} {value}".strip()
     if began:
-        return line + ", " + i18n.translate("с %(p0)s", lang, p0=clock(began))
+        return line + ", " + i18n.translate("since %(p0)s", lang, p0=clock(began))
     return line

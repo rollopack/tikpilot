@@ -1,76 +1,75 @@
 {% extends "base.html" %}
-{% block title %}Логи с устройств · Tikpilot{% endblock %}
+{% block title %}Device log · Tikpilot²{% endblock %}
 
 {% block content %}
 {% include "partials/log_tabs.html" %}
 
 <div class="page-head">
     <div>
-        <h1>Логи с устройств</h1>
+        <h1>Device log</h1>
         <div class="sub">
             {% if state.enabled %}
-                приём работает ·
-                {% if state.udp_port %}UDP {{ state.udp_port }}{% endif %}
-                {% if state.udp_port and state.tcp_port %}·{% endif %}
-                {% if state.tcp_port %}TCP {{ state.tcp_port }}{% endif %} ·
-                принято строк: {{ state.received }}
-                {% if state.dropped %} · отброшено: {{ state.dropped }}{% endif %}
-                {% if state.ignored %} · не сохранено по правилу: {{ state.ignored }}{% endif %}
+                Receiving
+                {% if state.udp_port %} · UDP {{ state.udp_port }}{% endif %}
+                {% if state.tcp_port %} · TCP {{ state.tcp_port }}{% endif %}
+                · lines received: {{ state.received }}
+                {% if state.dropped %} · dropped: {{ state.dropped }}{% endif %}
+                {% if state.ignored %} · not stored by a rule: {{ state.ignored }}{% endif %}
                 {# Число открытых соединений показывает, не копятся ли они:
                    их должно быть примерно столько же, сколько точек шлёт
                    журнал по TCP, а не сотни #}
-                {% if state.tcp_clients %} · соединений TCP: {{ state.tcp_clients }}{% endif %}
-                {% if state.refused %} · отклонено соединений: {{ state.refused }}{% endif %}
-                · хранится {{ total }}
-                {% if skipped %} · скрыто правилами в этом окне: {{ skipped }}{% endif %}
-                {% if state.last_at %} · последняя строка {{ state.last_at | dt_short }}{% endif %}
+                {% if state.tcp_clients %} · TCP connections: {{ state.tcp_clients }}{% endif %}
+                {% if state.refused %} · connections refused: {{ state.refused }}{% endif %}
+                · kept: {{ total }}
+                {% if skipped %} · hidden by rules in this window: {{ skipped }}{% endif %}
+                {% if state.last_at %} · last line {{ state.last_at | dt_short }}{% endif %}
             {% elif state.error %}
-                <span class="badge offline">приём не поднялся</span>
+                <span class="badge offline">the listener did not start</span>
                 <span class="mono small">{{ state.error }}</span>
             {% else %}
-                <span class="badge unknown">приём выключен</span>
-                чтобы включить, добавьте <span class="mono">SYSLOG_ENABLED=1</span> в файл .env
+                <span class="badge unknown">receiving is off</span>
+                add <span class="mono">SYSLOG_ENABLED=1</span> to .env to turn it on
             {% endif %}
         </div>
     </div>
     <div class="btn-row">
         <label class="check">
             <input type="checkbox" id="sl-follow" checked>
-            <span>Следить за концом</span>
+            <span>Follow the tail</span>
         </label>
-        <a class="btn" id="sl-export" href="/syslog/export">Выгрузить текстом</a>
-        <button class="btn danger" onclick="clearSyslog()">Очистить</button>
+        <a class="btn" id="sl-export" href="/syslog/export">Export as text</a>
+        <button class="btn danger" onclick="clearSyslog()">Clear</button>
     </div>
 </div>
 
 <form class="filters" method="get" action="/syslog">
     <div class="field grow">
-        <label for="sl-q">Содержит текст</label>
+        <label for="sl-q">Contains text</label>
         <input type="search" id="sl-q" name="q" value="{{ f_q }}"
-               placeholder="часть сообщения, темы или имени точки">
+               placeholder="part of a message, topic or site name">
     </div>
     <div class="field">
-        <label for="sl-device">Точка</label>
+        <label for="sl-device">Site</label>
         <select id="sl-device" name="device_id">
-            <option value="">Все точки</option>
+            <option value="">All sites</option>
             {% for d in devices %}
                 <option value="{{ d.id }}" {% if f_device == d.id|string %}selected{% endif %}>{{ d.name }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="sl-severity">Важность</label>
+        <label for="sl-severity">Severity</label>
         <select id="sl-severity" name="severity">
-            <option value="">Любая</option>
+            <option value="">Any</option>
             {% for s in severities %}
                 <option value="{{ s }}" {% if f_severity == s %}selected{% endif %}>
-                    {{ severity_labels.get(s, s) | t }} и выше
+                    {{ severity_labels.get(s, s) | t }} and above
                 </option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="sl-topics">Тема</label>
+        <label for="sl-topics">Topic</label>
         <input type="search" id="sl-topics" name="topics" value="{{ f_topics }}"
                placeholder="system, dhcp, wireless">
     </div>
@@ -79,18 +78,18 @@
         <label>&nbsp;</label>
         <label class="check" style="margin-top:6px">
             <input type="checkbox" name="hidden" value="1" {% if show_hidden %}checked{% endif %}>
-            <span>Показать скрытые правилами</span>
+            <span>Show lines hidden by rules</span>
         </label>
     </div>
     {% endif %}
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn primary" type="submit">Найти</button>
+        <button class="btn primary" type="submit">Search</button>
     </div>
     {% if f_q or f_device or f_severity or f_topics or f_hidden %}
     <div class="field">
         <label>&nbsp;</label>
-        <a class="btn" href="/syslog">Сбросить</a>
+        <a class="btn" href="/syslog">Reset</a>
     </div>
     {% endif %}
 </form>
@@ -106,7 +105,7 @@
                нужна, чтобы человек знал, что выше что-то есть: пустой верх
                ленты выглядит как её начало. #}
             <div class="c-line c-info" id="sl-older">
-                выше ещё {{ total - (entries | length) }}, прокрутите вверх
+                {{ total - (entries | length) }} more above, scroll up
             </div>
         {% endif %}
         {% for e in entries %}
@@ -119,8 +118,8 @@
             </div>
         {% else %}
             <div class="c-line c-info c-empty">
-                {% if f_q or f_device or f_severity or f_topics %}По этому запросу ничего не найдено
-                {% else %}Строк пока нет. Настройте на роутерах отправку журнала на адрес панели{% endif %}
+                {% if f_q or f_device or f_severity or f_topics %}Nothing matches this query
+                {% else %}No lines yet. Point the routers at this panel to send their log here{% endif %}
             </div>
         {% endfor %}
     </div>
@@ -128,19 +127,19 @@
 
 <!-- ---------------------------------------------------------- правила журнала -->
 <div class="panel" data-fold="syslog-rules">
-    <h2>Правила
-        <span class="h2-extra muted">правил: {{ rules | length }} · побеждает первое подошедшее</span>
+    <h2>Rules
+        <span class="h2-extra muted">rules: {{ rules | length }} · the first match wins</span>
     </h2>
     {% if rules %}
     <div class="table-wrap">
         <table>
             <thead>
             <tr>
-                <th class="nowrap">Порядок</th>
-                <th>Образец</th>
-                <th class="nowrap">Как искать</th>
-                <th class="nowrap">Что делать</th>
-                <th>Пояснение</th>
+                <th class="nowrap">Order</th>
+                <th>Pattern</th>
+                <th class="nowrap">How to match</th>
+                <th class="nowrap">What to do</th>
+                <th>Note</th>
                 <th class="no-sort"></th>
             </tr>
             </thead>
@@ -152,12 +151,12 @@
                         <button class="btn sm" onclick="moveRule({{ r.id }}, 'down')">↓</button>
                     </td>
                     <td class="mono small">{{ r.pattern }}</td>
-                    <td class="nowrap small muted">{% if r.is_regex %}выражение{% else %}просто текст{% endif %}</td>
+                    <td class="nowrap small muted">{% if r.is_regex %}expression{% else %}plain text{% endif %}</td>
                     <td class="nowrap">
                         {% if r.action == 'hide' %}
-                            <span class="badge unknown">не показывать</span>
+                            <span class="badge unknown">hide</span>
                         {% elif r.action == 'drop' %}
-                            <span class="badge offline">не сохранять</span>
+                            <span class="badge offline">do not store</span>
                         {% else %}
                             <span class="badge sl-{{ r.color }}">{{ colors.get(r.color, r.color) | t }}</span>
                         {% endif %}
@@ -165,7 +164,7 @@
                     <td class="small muted">{{ r.note }}</td>
                     <td class="nowrap">
                         <button class="btn sm" onclick="toggleRule2({{ r.id }})">
-                            {% if r.enabled %}Выключить{% else %}Включить{% endif %}
+                            {% if r.enabled %}Disable{% else %}Enable{% endif %}
                         </button>
                         <button class="btn sm danger" onclick="deleteRule2({{ r.id }})">×</button>
                     </td>
@@ -175,17 +174,17 @@
         </table>
     </div>
     {% else %}
-    <div class="empty">Правил пока нет, все строки показываются обычным цветом</div>
+    <div class="empty">No rules yet, every line is shown in the usual colour</div>
     {% endif %}
 
     <div class="panel-body">
         <div class="grid cols-5">
             <div class="field">
-                <label for="rule-pattern">Образец</label>
+                <label for="rule-pattern">Pattern</label>
                 <input type="text" id="rule-pattern" placeholder="login failure">
             </div>
             <div class="field">
-                <label for="rule-action">Что делать</label>
+                <label for="rule-action">What to do</label>
                 <select id="rule-action" onchange="ruleActionChanged()">
                     {% for key, name in actions.items() %}
                         <option value="{{ key }}">{{ name | t }}</option>
@@ -193,7 +192,7 @@
                 </select>
             </div>
             <div class="field" id="rule-color-field">
-                <label for="rule-color">Цвет</label>
+                <label for="rule-color">Colour</label>
                 <select id="rule-color">
                     {% for key, name in colors.items() %}
                         <option value="{{ key }}">{{ name | t }}</option>
@@ -201,23 +200,23 @@
                 </select>
             </div>
             <div class="field">
-                <label for="rule-note">Пояснение</label>
-                <input type="text" id="rule-note" placeholder="зачем это правило">
+                <label for="rule-note">Note</label>
+                <input type="text" id="rule-note" placeholder="what this rule is for">
             </div>
             <div class="field">
                 <label>&nbsp;</label>
-                <button class="btn primary" onclick="addRule()">Добавить</button>
+                <button class="btn primary" onclick="addRule()">Add</button>
             </div>
         </div>
         <label class="check">
             <input type="checkbox" id="rule-regex">
-            <span>Это регулярное выражение, а не просто текст</span>
+            <span>This is a regular expression, not plain text</span>
         </label>
         <div class="hint" style="margin-top:8px">
-            «Не показывать» убирает строки из ленты, но они остаются в базе
-            и в выгрузке: правило можно выключить и увидеть всё обратно.
-            «Не сохранять» отбрасывает их на приёме, и это уже навсегда,
-            зато шум не занимает место и не съедает потолок хранения.
+            "Hide" removes lines from the feed, but they stay in the database and in the text
+            export: turn the rule off and everything is back. "Do not store" throws them away
+            on arrival, and that is permanent, but the noise then takes no space and does not
+            eat into the storage ceiling.
         </div>
     </div>
 </div>
@@ -230,17 +229,17 @@
     <div class="panel-body">
         <div class="alert warn">
             {% if state.write_errors %}
-                Пачек, которые не записались: {{ state.write_errors }}.
+                Batches that failed to save: {{ state.write_errors }}.
                 <span class="mono small">{{ state.last_error }}</span>
             {% endif %}
             {% if state.restarts %}
-                Приём поднимался заново сторожем: {{ state.restarts }} раз.
+                The watchdog restarted reception {{ state.restarts }} time(s).
             {% endif %}
             {% if state.dropped %}
-                Строк отброшено: {{ state.dropped }}. Это либо чужой адрес,
-                либо очередь записи не успевала.
+                Lines dropped: {{ state.dropped }}. Either an address that may not write,
+                or the write queue could not keep up.
             {% endif %}
-            Счётчики считаются с запуска панели.
+            The counters are since the panel started.
         </div>
     </div>
 </div>
@@ -248,16 +247,16 @@
 
 {% if state.rejected %}
 <div class="alert warn">
-    Строки приходят с адресов, которых панель не знает, и поэтому отбрасываются.
-    Обычно это туннельный адрес точки: роутер выбирает отправителя по маршруту
-    до панели, а панель знает его по адресу управления. Проверьте, чья это
-    точка, и разрешите приём.
+    Lines are arriving from addresses the panel does not know, so they are dropped.
+    Usually this is the tunnel address of a site: the router picks the sender by the
+    route to the panel, while the panel knows it by its management address. Check
+    which site it is and allow it.
     <div class="table-wrap" style="margin-top:9px">
         <table>
             <thead><tr>
-                <th class="nowrap">Адрес</th>
-                <th>Подписывается как</th>
-                <th class="nowrap">Строк отброшено</th>
+                <th class="nowrap">Address</th>
+                <th>Signs itself as</th>
+                <th class="nowrap">Lines dropped</th>
                 <th class="no-sort"></th>
             </tr></thead>
             <tbody>
@@ -269,12 +268,12 @@
                     <td class="nowrap">
                         <button class="btn sm primary"
                                 onclick="allowSource('{{ address }}', '{{ item.host }}')">
-                            Принимать
+                            Accept
                         </button>
                         <button class="btn sm"
-                                title="Разрешить всю сеть /24, к которой принадлежит адрес"
+                                title="Allow the whole /24 network the address belongs to"
                                 onclick="allowNetwork('{{ address }}')">
-                            И всю сеть
+                            And the whole network
                         </button>
                     </td>
                 </tr>
@@ -287,15 +286,15 @@
 
 {% if sources %}
 <div class="panel" data-fold="syslog-sources">
-    <h2>Разрешённые адреса
-        <span class="h2-extra muted">сверх адресов управления · {{ sources | length }}</span>
+    <h2>Allowed addresses
+        <span class="h2-extra muted">beyond the management addresses · {{ sources | length }}</span>
     </h2>
     <div class="table-wrap">
         <table>
             <thead><tr>
-                <th class="nowrap">Адрес</th>
-                <th>Точка</th>
-                <th class="nowrap">Добавлен</th>
+                <th class="nowrap">Address</th>
+                <th>Site</th>
+                <th class="nowrap">Added</th>
                 <th class="no-sort"></th>
             </tr></thead>
             <tbody>
@@ -304,7 +303,7 @@
                     <td class="mono nowrap">{{ s.address }}</td>
                     <td>
                         {% if s.device_id %}<a href="/devices/{{ s.device_id }}">{{ s.device_name }}</a>
-                        {% else %}<span class="muted small">не привязан</span>{% endif %}
+                        {% else %}<span class="muted small">not bound</span>{% endif %}
                     </td>
                     <td class="nowrap small muted">{{ s.created_at | dt_short }}</td>
                     <td class="nowrap">
@@ -319,24 +318,25 @@
 {% endif %}
 
 <div class="hint">
-    Строки принимаются только с адресов заведённых устройств: syslog ничем
-    не подписан, и открытый для всех приёмник это приглашение забить диск.
-    Чтобы принимать с ещё не заведённых точек, перечислите их сети
-    в <span class="mono">SYSLOG_NETWORKS</span>.
+    Lines are accepted only from the addresses of known devices: syslog is not signed in
+    any way, and a listener open to everyone is an invitation to fill the disk. To accept
+    from sites that are not in the panel yet, list their networks in <span class="mono">SYSLOG_NETWORKS</span>.
     <br>
-    На роутере отправка включается двумя строками, где 10.0.0.1 это адрес панели,
-    а 10.10.0.9 адрес самой точки, по которому её знает панель:
+    On a router the sending is turned on with two lines, where 10.0.0.1 is the
+    address of the panel and 10.10.0.9 is the address of the site itself, the one
+    the panel knows it by:
     <span class="mono">/system logging action add name=tikpilot target=remote
     remote=10.0.0.1 remote-port={{ state.udp_port or 5514 }} remote-log-format=cef
-    src-address=10.10.0.9</span> и
+    src-address=10.10.0.9</span> and
     <span class="mono">/system logging add action=tikpilot topics=info</span>.
-    Тем можно указать несколько правил: отдельно ошибки, отдельно нужные темы.
-    Формат именно CEF: с форматом по умолчанию строки на практике до панели
-    не доходили. Действие «Слать журнал в панель» ставит всё это само.
+    You can add several rules with different topics: errors separately, the topics
+    you care about separately. The format is CEF on purpose: with the default one
+    the lines did not reach the panel in practice. The “Send the log to the panel”
+    action sets all of this for you.
     <br>
-    Хранится {{ retention_days }} дней, но не больше потолка по числу строк:
-    срок отвечает на вопрос «сколько помним», а потолок спасает диск, когда
-    одна точка за ночь пишет миллион строк об одной и той же ошибке.
+    Kept for {{ retention_days }} days but no more than the row ceiling: the term
+    answers how long we remember, the ceiling saves the disk when one site writes
+    a million lines about the same error overnight.
 </div>
 {% endblock %}
 
@@ -436,8 +436,8 @@
     async function allowSource(address, host) {
         try {
             const data = await api('/api/syslog/sources', { json: { address: address, host: host } });
-            toast(data.device_id ? T('Адрес разрешён и привязан к точке')
-                                 : T('Адрес разрешён, точка не опознана'), 'ok');
+            toast(data.device_id ? T('Address allowed and linked to a device')
+                                 : T('Address allowed; no device was matched'), 'ok');
             setTimeout(() => window.location.reload(), 900);
         } catch (err) { toast(err.message, 'error'); }
     }
@@ -446,7 +446,7 @@
         // Резервный туннель даёт своей адрес каждой точке, и разрешать их
         // по одному значит полсотни нажатий. Сеть целиком честнее.
         const network = address.replace(/\.\d+$/, '.0/24');
-        if (!confirm(T('Принимать журнал со всей сети %s?').replace('%s', network))) { return; }
+        if (!confirm(T('Allow syslog from the entire network %s?').replace('%s', network))) { return; }
         try {
             await api('/api/syslog/sources', { json: { address: network } });
             window.location.reload();
@@ -461,10 +461,10 @@
     }
 
     async function clearSyslog() {
-        if (!confirm(T('Удалить все строки журнала? Отменить это будет нельзя.'))) { return; }
+        if (!confirm(T('Delete all log lines? This cannot be undone.'))) { return; }
         try {
             const data = await api('/api/syslog/clear', { json: {} });
-            toast(T('Удалено строк: %s').replace('%s', data.removed), 'ok');
+            toast(T('Log lines deleted: %s').replace('%s', data.removed), 'ok');
             setTimeout(() => window.location.reload(), 900);
         } catch (err) { toast(err.message, 'error'); }
     }
@@ -478,7 +478,7 @@
 
     async function addRule() {
         const pattern = document.getElementById('rule-pattern').value.trim();
-        if (!pattern) { toast(T('Введите образец'), 'error'); return; }
+        if (!pattern) { toast(T('Enter a pattern'), 'error'); return; }
         try {
             await api('/api/syslog/rules', { json: {
                 pattern: pattern,

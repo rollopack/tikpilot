@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
 # Install Tikpilot on Ubuntu as a system service.
-# Установка Tikpilot на Ubuntu как системной службы.
+# Install Tikpilot² on Ubuntu as a system service.
 #
 #   sudo bash install-ubuntu.sh
 #
@@ -24,20 +24,48 @@ APP_DIR="/opt/tikpilot"
 APP_USER="tikpilot"
 SERVICE="tikpilot"
 
-# Порт берём из уже существующего .env: при обновлении файл остаётся как был,
-# и если человек однажды сменил порт, проверка в конце стучалась бы в 8080
-# и объявляла здоровую панель неотвечающей.
-PORT="${PORT:-}"
-if [ -z "$PORT" ] && [ -f "$APP_DIR/.env" ]; then
-    PORT="$(grep -E "^PORT=" "$APP_DIR/.env" 2>/dev/null | tail -1 | cut -d= -f2 | tr -d '[:space:]')"
-fi
-PORT="${PORT:-8080}"
+resolve_install_port() {
+    local requested_port="${1:-}"
+    local app_env="${2:-}"
+    local source_env="${3:-}"
+    local env_file="$app_env"
+    local configured_port=""
+
+    if [ -n "$requested_port" ]; then
+        printf '%s\n' "$requested_port"
+        return 0
+    fi
+
+    # Read the source configuration only when it will be copied to APP_DIR.
+    if [ ! -f "$env_file" ]; then
+        env_file="$source_env"
+    fi
+
+    if [ -f "$env_file" ]; then
+        configured_port="$(
+            awk -F= '
+                {
+                    key = $1
+                    gsub(/^[[:space:]]+|[[:space:]]+$/, "", key)
+                    if (key == "PORT") {
+                        value = substr($0, index($0, "=") + 1)
+                        sub(/[[:space:]]+#.*/, "", value)
+                        gsub(/^[[:space:]]+|[[:space:]]+$/, "", value)
+                    }
+                }
+                END { print value }
+            ' "$env_file"
+        )"
+    fi
+
+    printf '%s\n' "${configured_port:-8080}"
+}
 
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PORT="$(resolve_install_port "${PORT:-}" "$APP_DIR/.env" "$SRC_DIR/.env")"
 
-# --- Язык сообщений ---------------------------------------------------------
-# Русская локаль на сервере значит, что администратору привычнее по-русски.
-# Во всех прочих случаях английский: проект международный.
+# --- Installer message language --------------------------------------------
+# A Russian server locale selects Russian installer messages; otherwise use English.
 UI_LANG="${TIKPILOT_LANG:-}"
 if [ -z "$UI_LANG" ]; then
     case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
@@ -46,7 +74,7 @@ if [ -z "$UI_LANG" ]; then
     esac
 fi
 
-# t "english text" "русский текст"
+# t "English text" "Russian text"
 t() { if [ "$UI_LANG" = "ru" ]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
 
 say()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
@@ -84,7 +112,7 @@ say "$(t "Copying application files" "Копирую файлы приложен
 mkdir -p "$APP_DIR"
 # Data, the virtualenv and .env are left alone: they survive an update
 for item in app templates static requirements.txt requirements-dev.txt tests \
-            README.md README.ru.md CHANGELOG.md LICENSE .env.example \
+            README.md CHANGELOG.md LICENSE LICENSE-MIT .env.example \
             run.sh check-data.sh restore-data.sh migrate-from-rosmanager.sh; do
     [ -e "$SRC_DIR/$item" ] && cp -r "$SRC_DIR/$item" "$APP_DIR/" || true
 done
@@ -115,8 +143,8 @@ ADMIN_PASSWORD=$ADMIN_PASS
 HOST=0.0.0.0
 PORT=$PORT
 
-# $(t "Interface language: en or ru" "Язык интерфейса: en или ru")
-DEFAULT_LANG=$UI_LANG
+# $(t "Interface language: en or it" "Язык интерфейса: en или it")
+DEFAULT_LANG=en
 
 # $(t "Ping targets: address=label, comma-separated" \
      "Цели пинга: адрес=подпись, через запятую")
@@ -165,9 +193,8 @@ ExecStart=$APP_DIR/.venv/bin/uvicorn app.main:app --no-proxy-headers --host 0.0.
 Restart=always
 RestartSec=5
 
-# Полсотни постоянных сессий к роутерам, приём журнала, бэкапы и веб.
-# Стандартной тысячи хватает, но запас стоит копейки, а упереться
-# в предел означает «Too many open files» и панель в отказе
+# The service keeps many router sessions open while handling syslog, backups,
+# and web requests. Raise the default file limit to avoid resource exhaustion.
 LimitNOFILE=8192
 
 # The service only needs its own directory and the network
@@ -190,7 +217,7 @@ if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "^Status: 
     ufw allow "$PORT/tcp" >/dev/null 2>&1 || warn "$(t \
         "Could not add the ufw rule, open the port manually" \
         "Не удалось добавить правило ufw, откройте порт вручную")"
-    # Приём журнала с роутеров. Порт высокий, особых прав не требует.
+    # Router syslog uses high ports that do not require special privileges.
     SYSLOG_PORT="$(grep -E "^SYSLOG_UDP_PORT=" "$APP_DIR/.env" 2>/dev/null | cut -d= -f2)"
     SYSLOG_PORT="${SYSLOG_PORT:-5514}"
     ufw allow "$SYSLOG_PORT/udp" >/dev/null 2>&1 || true
@@ -212,14 +239,12 @@ if ! systemctl is-active --quiet "$SERVICE"; then
              "Разберитесь с ошибкой выше и запустите скрипт заново.")"
 fi
 
-# Спрашиваем /healthz, а не страницу входа. Две причины, обе выяснились
-# на живой установке. Первая: при заданном ADMIN_NETWORKS панель отвечает
-# страннику с 127.0.0.1 отказом 403, и `curl -f` считал это поломкой,
-# хотя панель работала. Вторая: страница входа рисуется и тогда, когда
-# база не читается, а /healthz в этом случае честно отвечает 503.
+# Check /healthz rather than the login page. With ADMIN_NETWORKS enabled, a
+# localhost request may receive 403 even while the service is healthy. The
+# login page can also render when the database is unavailable; /healthz returns
+# 503 in that case.
 #
-# Полминуты вместо десяти секунд: на большой базе первый запуск дольше,
-# и человек получал предупреждение просто за то, что база выросла.
+# Allow up to 30 seconds because startup may take longer with a large database.
 for _ in $(seq 1 30); do
     if curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
         OK=1; break

@@ -8,11 +8,11 @@
     <table>
         <thead>
         <tr>
-            <th>Группа</th>
-            <th class="nowrap">Адрес</th>
-            <th>Устройство</th>
-            <th class="nowrap">Открыл</th>
-            <th class="num nowrap">Обновлений</th>
+            <th>Group</th>
+            <th class="nowrap">Address</th>
+            <th>Device</th>
+            <th class="nowrap">Opened</th>
+            <th class="num nowrap">Refreshes</th>
         </tr>
         </thead>
         <tbody>
@@ -20,13 +20,13 @@
             <tr>
                 <td><span class="dot-live"></span>{{ w.group_name }}</td>
                 <td class="nowrap mono small">{{ w.ip }}</td>
-                <td class="small">{{ w.device or ('неизвестное устройство' | t) }}</td>
-                <td class="nowrap small muted" title="{{ w.started_at | dt }}">{{ w.started_at | since }} назад</td>
+                <td class="small">{{ w.device or ('Unknown device' | t) }}</td>
+                <td class="nowrap small muted" title="{{ w.started_at | dt }}">{{ w.started_at | since }} {{ _("ago") }}</td>
                 <td class="num small muted">{{ w.hits }}</td>
             </tr>
         {% endfor %}
         </tbody>
     </table>
 {% else %}
-    <div class="empty">Сейчас публичные страницы никто не смотрит</div>
+    <div class="empty">No one is viewing public pages right now</div>
 {% endif %}

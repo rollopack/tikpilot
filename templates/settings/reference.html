@@ -4,24 +4,24 @@
    Меняются редко и сами по себе, поэтому живут отдельно от параметров. #}
 {% if can("users.manage") %}
 <div class="panel">
-    <h2>Производители по MAC</h2>
+    <h2>Vendors by MAC</h2>
     <div class="panel-body">
         <div class="hint">
-            Панель знает {{ vendors.total }} префиксов.
+            The panel knows {{ vendors.total }} prefixes.
             {% if vendors.downloaded_at %}
-            Реестры IEEE скачаны {{ vendors.downloaded_at | dt }}.
+            IEEE registries downloaded {{ vendors.downloaded_at | dt }}.
             {% else %}
-            Пока только встроенный короткий список: частое железо узнаётся,
-            мелкие производители нет.
+            Only the built-in short list is available: common hardware is
+            recognized, but small vendors are not.
             {% endif %}
         </div>
         <div class="hint">
-            Обновление идёт на standards-oui.ieee.org и занимает до минуты.
-            Скачанное лежит рядом с базой данных и переживает обновление панели.
+            Updates run from standards-oui.ieee.org and take up to a minute.
+            Downloaded data is stored next to the database and survives panel updates.
         </div>
         <form method="post" action="/settings/vendors">
             <button class="btn{% if vendors.stale %} primary{% endif %}" type="submit">
-                Обновить базу вендоров
+                Update the vendor database
             </button>
         </form>
     </div>
@@ -30,20 +30,20 @@
 
 {% if can("devices.edit") %}
 <div class="panel" data-fold="model-aliases">
-    <h2>Псевдонимы моделей
+    <h2>Model aliases
         <span class="badge tag-slate">{{ local_models | length }}</span>
     </h2>
     <div class="panel-body">
         <div class="hint">
-            Исходное название RouterOS остаётся в базе. Псевдоним меняет только отображение;
-            пустое имя удаляет локальное правило.
+            The original RouterOS name stays in the database. An alias only changes
+            how it is displayed; an empty name removes the local rule.
         </div>
         {% if local_models %}
         <table class="table">
             <thead>
                 <tr>
-                    <th scope="col">Название из RouterOS</th>
-                    <th scope="col">Читаемое имя</th>
+                    <th scope="col">RouterOS name</th>
+                    <th scope="col">Display name</th>
                     <th scope="col"></th>
                 </tr>
             </thead>
@@ -60,17 +60,17 @@
                     <td>
                         <input form="{{ form_id }}" type="text" name="alias"
                                value="{{ row.alias }}" maxlength="80"
-                                aria-label="{{ 'Читаемое имя для' | t }} {{ row.model }}">
+                                aria-label="{{ 'Display name for' | t }} {{ row.model }}">
                     </td>
                     <td>
                         <button form="{{ form_id }}" class="btn" type="submit"
-                                aria-label="{{ 'Сохранить псевдоним' | t }} {{ row.model }}">
-                            Сохранить
+                                aria-label="{{ 'Save model alias' | t }} {{ row.model }}">
+                            Save
                         </button>
                         <button form="{{ form_id }}" class="btn" type="submit"
                                 name="remove" value="1"
-                                aria-label="{{ 'Удалить псевдоним' | t }} {{ row.model }}">
-                            Удалить
+                                aria-label="{{ 'Delete model alias' | t }} {{ row.model }}">
+                            Delete
                         </button>
                     </td>
                 </tr>
@@ -81,24 +81,24 @@
 
         <form method="post" action="/settings/models">
             <label>
-                Название из RouterOS
+                RouterOS name
                 <input type="text" name="model" maxlength="200" required>
             </label>
             <label>
-                Читаемое имя
+                Display name
                 <input type="text" name="alias" maxlength="80" required>
             </label>
-            <button class="btn" type="submit">Добавить псевдоним</button>
+            <button class="btn" type="submit">Add alias</button>
         </form>
 
         {% if unknown_models %}
-        <h3>Модели без псевдонима</h3>
+        <h3>Models without an alias</h3>
         <table class="table">
             <thead>
                 <tr>
-                    <th scope="col">Название из RouterOS</th>
-                    <th scope="col">Устройств</th>
-                    <th scope="col">Читаемое имя</th>
+                    <th scope="col">RouterOS name</th>
+                    <th scope="col">Devices</th>
+                    <th scope="col">Display name</th>
                     <th scope="col"></th>
                 </tr>
             </thead>
@@ -115,9 +115,9 @@
                     <td>{{ row.devices }}</td>
                     <td>
                         <input form="{{ form_id }}" type="text" name="alias" maxlength="80"
-                               required aria-label="{{ 'Читаемое имя для' | t }} {{ row.model }}">
+                                required aria-label="{{ 'Display name for' | t }} {{ row.model }}">
                     </td>
-                    <td><button form="{{ form_id }}" class="btn" type="submit">Назначить</button></td>
+                        <td><button form="{{ form_id }}" class="btn" type="submit">Assign</button></td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -129,20 +129,20 @@
 
 {% if local_operators and can("devices.edit") %}
 <div class="panel" data-fold="local-operators">
-    <h2>Свои операторы
+    <h2>Local operator names
         <span class="badge tag-slate">{{ local_operators | length }}</span>
     </h2>
     <div class="panel-body">
         <div class="hint">
-            Изменения применяются к локальным соответствиям и сохраняются
-            отдельно от встроенного справочника.
+            Changes apply to local mappings and are stored separately from
+            the built-in reference list.
         </div>
         <table class="table">
             <thead>
                 <tr>
-                    <th scope="col">Строка соответствия</th>
-                    <th scope="col">Имя</th>
-                    <th scope="col">Цвет</th>
+                    <th scope="col">Match pattern</th>
+                    <th scope="col">Name</th>
+                    <th scope="col">Colour</th>
                     <th scope="col"></th>
                 </tr>
             </thead>
@@ -159,11 +159,11 @@
                     <td>
                         <input form="{{ form_id }}" type="text" name="name"
                                value="{{ row.name }}" maxlength="60" required
-                               aria-label="Имя оператора {{ row.needle }}">
+                                aria-label="Operator name {{ row.needle }}">
                     </td>
                     <td>
                         <select form="{{ form_id }}" name="color"
-                                aria-label="Цвет оператора {{ row.needle }}">
+                                aria-label="Operator colour {{ row.needle }}">
                             {% for c in operator_colors %}
                             <option value="{{ c }}" {% if c == row.color %}selected{% endif %}>
                                 {{ c }}
@@ -173,8 +173,8 @@
                     </td>
                     <td>
                         <button form="{{ form_id }}" class="btn" type="submit"
-                                aria-label="Сохранить настройки оператора {{ row.name }}">
-                            Сохранить
+                                aria-label="Save operator settings {{ row.name }}">
+                            Save
                         </button>
                     </td>
                 </tr>
@@ -187,19 +187,19 @@
 
 {% if unknown_operators and can("devices.edit") %}
 <div class="panel" data-fold="operators">
-    <h2>Имена операторов
+    <h2>Operator names
         <span class="badge tag-slate">{{ unknown_operators | length }}</span>
     </h2>
     <div class="panel-body">
         <div class="hint">
-            Реестр адресов отдаёт служебные строки вроде <span class="mono">RU-DANCER-20120101</span>.
-            Знакомые панель называет сама, а вот эти не узнала. Впишите имя один раз,
-            и все точки этого провайдера будут подписаны им.
-            Правило хранится в данных панели, обновление его не затирает.
+            The address registry returns technical strings such as <span class="mono">RU-DANCER-20120101</span>.
+            The panel names familiar providers automatically, but it did not recognize these.
+            Enter a name once and all sites using this provider will display it.
+            The rule is stored in panel data and is not overwritten by updates.
         </div>
         <table class="table">
             <thead>
-                <tr><th>Строка реестра</th><th>Точек</th><th>Имя</th><th>Цвет</th><th></th></tr>
+                <tr><th>Registry string</th><th>Sites</th><th>Name</th><th>Colour</th><th></th></tr>
             </thead>
             <tbody>
                 {% for row in unknown_operators %}
@@ -209,7 +209,7 @@
                         <td>{{ row.devices }}</td>
                         <td>
                             <input type="hidden" name="needle" value="{{ row.name }}">
-                            <input type="text" name="name" placeholder="например, Данцер" required>
+                            <input type="text" name="name" placeholder="for example, Dancer" required>
                         </td>
                         <td>
                             <select name="color">
@@ -218,7 +218,7 @@
                                 {% endfor %}
                             </select>
                         </td>
-                        <td><button class="btn" type="submit">Назвать</button></td>
+                        <td><button class="btn" type="submit">Name it</button></td>
                     </form>
                 </tr>
                 {% endfor %}

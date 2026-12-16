@@ -1,35 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Скрипты · Tikpilot{% endblock %}
+{% block title %}Scripts · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Скрипты</h1>
+        <h1>Scripts</h1>
         <div class="sub">
-            Заготовки команд и то, что реально лежит на точках
+            Saved commands and what actually sits on the sites
         </div>
     </div>
     <div class="btn-row">
         {% if can_edit %}
-            <button class="btn primary" onclick="editSnippet(0)">Добавить</button>
+            <button class="btn primary" onclick="editSnippet(0)">Add</button>
         {% endif %}
     </div>
 </div>
 
 <!-- --------------------------------------------------------------- библиотека -->
 <div class="panel">
-    <h2>Библиотека
-        <span class="h2-extra muted">записей: {{ snippets | length }}</span>
+    <h2>{{ _("Library") }}
+        <span class="h2-extra muted">{{ _("records: %(p0)s", p0=snippets | length) }}</span>
     </h2>
     {% if snippets %}
     <div class="table-wrap">
         <table>
             <thead>
             <tr>
-                <th>Название</th>
-                <th>Что создаёт</th>
-                <th class="nowrap">Где стоит</th>
-                <th class="nowrap">Где нет</th>
+                <th>Name</th>
+                <th>What it creates</th>
+                <th class="nowrap">{{ _("Deployed on") }}</th>
+                <th class="nowrap">{{ _("Missing from") }}</th>
                 <th class="no-sort"></th>
             </tr>
             </thead>
@@ -39,7 +39,7 @@
                     <td>
                         <strong>{{ s.name }}</strong>
                         {% if s.note %}<div class="small muted">{{ s.note }}</div>{% endif %}
-                        <div class="small muted">изменено {{ s.updated_at | dt_short }}</div>
+                        <div class="small muted">{{ _("updated %(p0)s", p0=s.updated_at | dt_short) }}</div>
                     </td>
                     <td class="mono small">
                         {# Имён обычно два: скрипт и расписание, которое его
@@ -48,7 +48,7 @@
                         {% for m in s.marker.split(',') if m.strip() %}
                             <div>{{ m.strip() }}</div>
                         {% else %}
-                            <span class="muted">имя не задано</span>
+                            <span class="muted">no name set</span>
                         {% endfor %}
                     </td>
                     <td>
@@ -56,11 +56,11 @@
                            и путать их нельзя: второе означает, что счётчик
                            просто не настроен. #}
                         {% if not s.marker %}
-                            <span class="muted small">неизвестно</span>
+                            <span class="muted small">unknown</span>
                         {% elif s.devices %}
                             <a href="#" onclick="showSnippetDevices({{ s.id }}, 'devices');return false">
                                 {{ s.devices | length }}
-                                {{ s.devices | length | plural('точка', 'точки', 'точек') }}
+                                {{ s.devices | length | plural('site', 'sites', 'sites') }}
                             </a>
                             {# Имена сразу, а не только счётчик: список по клику
                                годится для парка целиком, но не для вопроса
@@ -79,11 +79,11 @@
                                     </span>
                                     <a href="#" id="sn-more-{{ s.id }}" class="muted"
                                        onclick="showRest('sn', {{ s.id }});return false">
-                                        и ещё {{ s.devices | length - 5 }}</a>
+                                        and {{ s.devices | length - 5 }} more</a>
                                 {% endif %}
                             </div>
                         {% else %}
-                            <span class="badge unknown">нигде</span>
+                            <span class="badge unknown">nowhere</span>
                         {% endif %}
                     </td>
                     <td class="nowrap">
@@ -93,10 +93,10 @@
                                     <span class="badge pending">{{ s.missing | length }}</span>
                                 </a>
                             {% else %}
-                                <span class="muted small">везде стоит</span>
+                                <span class="muted small">everywhere</span>
                             {% endif %}
                         {% else %}
-                            <span class="muted small">неизвестно</span>
+                            <span class="muted small">unknown</span>
                         {% endif %}
                     </td>
                     <td class="nowrap">
@@ -104,8 +104,8 @@
                            и расписание, а работает он потом сам. Кнопка с именем
                            «Запустить» читалась как «выполнить прямо сейчас». #}
                         {% if can_edit %}
-                            <button class="btn sm primary" onclick="deploySnippet({{ s.id }})">Раскатать</button>
-                            <button class="btn sm" onclick="editSnippet({{ s.id }})">Изменить</button>
+                            <button class="btn sm primary" onclick="deploySnippet({{ s.id }})">Deploy</button>
+                            <button class="btn sm" onclick="editSnippet({{ s.id }})">Edit</button>
                             <button class="btn sm danger" onclick="deleteSnippet({{ s.id }})">×</button>
                         {% endif %}
                     </td>
@@ -116,8 +116,7 @@
     </div>
     {% else %}
     <div class="empty">
-        Библиотека пуста. Сохраните сюда команду, которую придётся повторять:
-        watchdog, настройку журнала, список разрешённых сетей.
+        {{ _("The library is empty. Save commands you need to repeat here, such as a watchdog, a logging rule, or a list of allowed networks.") }}
     </div>
     {% endif %}
 </div>
@@ -127,16 +126,15 @@
     {# Дата сбора обязательна. Раздел это снимок последнего обхода, и без
        даты снятый руками скрипт выглядит не как устаревшая запись,
        а как ошибка панели: человек удалил, а список показывает прежнее #}
-    <h2>Что стоит на точках
+    <h2>{{ _("What is on the sites") }}
         <span class="h2-extra muted">
             {% if passports.newest %}
-                по паспортам, собранным с {{ passports.oldest | dt_short }}
-                до {{ passports.newest | dt_short }}
+                {{ _("from inventories collected %(p0)s through %(p1)s", p0=passports.oldest | dt_short, p1=passports.newest | dt_short) }}
             {% else %}
-                паспорта ещё не собирались
+                {{ _("inventories have not been collected yet") }}
             {% endif %}
             {% if passports.never %}
-                · без паспорта точек: {{ passports.never }}
+                · {{ _("sites without an inventory: %(p0)s", p0=passports.never) }}
             {% endif %}
         </span>
     </h2>
@@ -144,19 +142,19 @@
     {# Фильтр ищет и по имени скрипта, и по именам точек: вопрос обычно
        звучит как «что стоит на этой точке», а не только «где стоит это» #}
     <div class="field">
-        <input type="text" id="fleet-filter" placeholder="фильтр по имени скрипта или точки"
+        <input type="text" id="fleet-filter" placeholder="filter by script or site name"
                oninput="filterFleet()">
     </div>
     <div class="table-wrap">
         <table class="sortable" id="fleet-table">
             <thead>
             <tr>
-                <th>Имя</th>
-                <th class="nowrap">Вид</th>
-                <th class="num nowrap">Точек</th>
-                <th class="no-sort">На каких точках</th>
-                <th class="num nowrap">Выключено</th>
-                <th>В библиотеке</th>
+                <th>Name</th>
+                <th class="nowrap">Kind</th>
+                <th class="num nowrap">Sites</th>
+                <th class="no-sort">On which sites</th>
+                <th class="num nowrap">Disabled</th>
+                <th>{{ _("In library") }}</th>
                 {% if can_remove %}<th class="no-sort"></th>{% endif %}
             </tr>
             </thead>
@@ -165,7 +163,7 @@
                 <tr>
                     <td class="mono">{{ f.name }}</td>
                     <td class="nowrap small muted">
-                        {% if f.kind == 'scheduler' %}расписание{% else %}скрипт{% endif %}
+                        {% if f.kind == 'scheduler' %}{{ _('scheduler') }}{% else %}{{ _('script') }}{% endif %}
                     </td>
                     <td class="num">{{ f.devices | length }}</td>
                     <td class="small">
@@ -177,33 +175,33 @@
                            сортировке, а окно приходится открывать. #}
                         {% for d in f.devices[:6] %}
                             <a href="/devices/{{ d.id }}">{{ d.name }}</a>{%
-                                if d.disabled %} <span class="muted">выкл</span>{% endif %}{%
+                                if d.disabled %} <span class="muted">{{ _('disabled') }}</span>{% endif %}{%
                                 if not loop.last %}, {% endif %}
                         {% endfor %}
                         {% if f.devices | length > 6 %}
                             <span id="fl-rest-{{ loop.index0 }}" style="display:none">,
                                 {% for d in f.devices[6:] %}
                                     <a href="/devices/{{ d.id }}">{{ d.name }}</a>{%
-                                        if d.disabled %} <span class="muted">выкл</span>{% endif %}{%
+                                        if d.disabled %} <span class="muted">{{ _('disabled') }}</span>{% endif %}{%
                                         if not loop.last %}, {% endif %}
                                 {% endfor %}
                             </span>
                             <a href="#" id="fl-more-{{ loop.index0 }}" class="muted"
                                onclick="showRest('fl', {{ loop.index0 }});return false">
-                                и ещё {{ f.devices | length - 6 }}</a>
+                                and {{ f.devices | length - 6 }} more</a>
                         {% endif %}
                     </td>
                     <td class="num {% if f.off %}muted{% endif %}">{{ f.off or '' }}</td>
                     <td class="small">
-                        {% if f.known %}<span class="badge online">есть</span>
-                        {% else %}<span class="muted">нет, заведено вне панели</span>{% endif %}
+                        {% if f.known %}<span class="badge online">{{ _("present") }}</span>
+                        {% else %}<span class="muted">no, added outside the panel</span>{% endif %}
                     </td>
                     {% if can_remove %}
                     <td class="nowrap">
                         {# Удаление идёт ровно по тем точкам, где запись нашлась
                            при обходе, поэтому выбирать их руками не нужно #}
                         <button class="btn sm danger"
-                                onclick="removeFleet({{ loop.index0 }})">Удалить</button>
+                                onclick="removeFleet({{ loop.index0 }})">Delete</button>
                     </td>
                     {% endif %}
                 </tr>
@@ -213,8 +211,8 @@
     </div>
     {% else %}
     <div class="empty">
-        Паспорта устройств ещё не собраны. Скрипты появятся здесь после
-        полного опроса или после кнопки «Собрать сейчас» в карточке точки.
+        Device inventories have not been collected yet. Scripts will appear
+        here after a full poll or after clicking "Collect now" on a site's page.
     </div>
     {% endif %}
 </div>
@@ -226,21 +224,21 @@
 <div class="modal-backdrop" id="devices-modal">
     <div class="modal">
         <header>
-            <h3 id="dv-title">Где стоит</h3>
+            <h3 id="dv-title">{{ _("Deployed on") }}</h3>
             <button type="button" class="close-x" onclick="closeModal('devices-modal')">&times;</button>
         </header>
         <div class="body">
             <div class="field">
-                <input type="text" id="dv-filter" placeholder="поиск по имени точки"
+                <input type="text" id="dv-filter" placeholder="search by site name"
                        oninput="renderDeviceList()">
             </div>
             <div id="dv-list" class="dv-list"></div>
         </div>
         <footer>
             <span class="muted small" id="dv-count"></span>
-            <button type="button" class="btn" onclick="closeModal('devices-modal')">Закрыть</button>
+            <button type="button" class="btn" onclick="closeModal('devices-modal')">Close</button>
             <button type="button" class="btn primary" id="dv-deploy"
-                    onclick="deployFromList()">Раскатать сюда</button>
+                    onclick="deployFromList()">Deploy to these</button>
         </footer>
     </div>
 </div>
@@ -249,7 +247,7 @@
 <div class="modal-backdrop" id="deploy-modal">
     <div class="modal">
         <header>
-            <h3 id="deploy-title">Куда раскатать</h3>
+            <h3 id="deploy-title">Where to deploy</h3>
             <button type="button" class="close-x" onclick="closeModal('deploy-modal')">&times;</button>
         </header>
         <div class="body">
@@ -260,24 +258,24 @@
                 <label class="check">
                     <input type="radio" name="dep-mode" value="missing" checked
                            onchange="deployModeChanged()">
-                    <span>Где ещё нет <span id="dep-missing-count" class="muted"></span></span>
+                    <span>Where it is missing <span id="dep-missing-count" class="muted"></span></span>
                 </label>
                 <label class="check">
                     <input type="radio" name="dep-mode" value="all" onchange="deployModeChanged()">
-                    <span>На все точки <span id="dep-all-count" class="muted"></span></span>
+                    <span>To all sites <span id="dep-all-count" class="muted"></span></span>
                 </label>
                 <label class="check">
                     <input type="radio" name="dep-mode" value="group" onchange="deployModeChanged()">
-                    <span>На группу</span>
+                    <span>To a group</span>
                 </label>
                 <label class="check">
                     <input type="radio" name="dep-mode" value="pick" onchange="deployModeChanged()">
-                    <span>Выбрать точки вручную</span>
+                    <span>Pick sites manually</span>
                 </label>
             </div>
 
             <div class="field" id="dep-group-box" style="display:none">
-                <label for="dep-group">Группа</label>
+                <label for="dep-group">Group</label>
                 <select id="dep-group">
                     {% for g in groups %}
                         <option value="{{ g.id }}">{{ g.name | t }}</option>
@@ -286,7 +284,7 @@
             </div>
 
             <div class="field" id="dep-pick-box" style="display:none">
-                <label>Точки</label>
+                <label>Sites</label>
                 <div style="max-height:260px;overflow:auto;border:1px solid var(--border);
                             border-radius:var(--radius);padding:8px">
                     {% for d in all_devices %}
@@ -303,8 +301,8 @@
             <div class="hint" id="dep-hint"></div>
         </div>
         <footer>
-            <button type="button" class="btn" onclick="closeModal('deploy-modal')">Отмена</button>
-            <button type="button" class="btn primary" onclick="startDeploy()">Дальше</button>
+            <button type="button" class="btn" onclick="closeModal('deploy-modal')">Cancel</button>
+            <button type="button" class="btn primary" onclick="startDeploy()">Next</button>
         </footer>
     </div>
 </div>
@@ -313,37 +311,34 @@
 <div class="modal-backdrop" id="snippet-modal">
     <div class="modal">
         <header>
-            <h3 id="snippet-title">Команда</h3>
+            <h3 id="snippet-title">Command</h3>
             <button type="button" class="close-x" onclick="closeModal('snippet-modal')">&times;</button>
         </header>
         <div class="body">
             <input type="hidden" id="sn-id">
             <div class="field">
-                <label for="sn-name">Название</label>
-                <input type="text" id="sn-name" placeholder="Сторож LTE">
+                <label for="sn-name">Name</label>
+                <input type="text" id="sn-name" placeholder="LTE watchdog">
             </div>
             <div class="field">
-                <label for="sn-note">Пояснение</label>
-                <input type="text" id="sn-note" placeholder="зачем это нужно и где применять">
+                <label for="sn-note">Note</label>
+                <input type="text" id="sn-note" placeholder="what it is for and where to apply it">
             </div>
             <div class="field">
-                <label for="sn-body">Команды</label>
+                <label for="sn-body">Commands</label>
                 <textarea id="sn-body" rows="12" placeholder="/system script&#10;add name=..."></textarea>
             </div>
             <div class="field">
-                <label for="sn-marker">Имена на устройстве, через запятую</label>
-                <input type="text" id="sn-marker" placeholder="определятся сами">
+                <label for="sn-marker">Names on the device, comma separated</label>
+                <input type="text" id="sn-marker" placeholder="{{ _('detected automatically') }}">
                 <div class="hint">
-                    По ним панель считает, где запись раскатана: сверяется
-                    с тем, что лежит на точках, а не с журналом запусков.
-                    Скрипт могли удалить руками, и знать об этом надо.
-                    Имён обычно два, скрипт и его расписание.
+                    {{ _("The panel uses these names to check where an entry is deployed: it compares them with what is on the sites, not with the job log. A script may have been removed by hand, and the panel needs to know. There are usually two names: the script and its scheduler.") }}
                 </div>
             </div>
         </div>
         <footer>
-            <button type="button" class="btn" onclick="closeModal('snippet-modal')">Отмена</button>
-            <button type="button" class="btn primary" onclick="saveSnippet()">Сохранить</button>
+            <button type="button" class="btn" onclick="closeModal('snippet-modal')">Cancel</button>
+            <button type="button" class="btn primary" onclick="saveSnippet()">Save</button>
         </footer>
     </div>
 </div>
@@ -385,7 +380,7 @@
         const names = item.devices.map((d) => d.name);
         const label = names.length <= 3
             ? names.join(', ')
-            : names.length + ' ' + T('точек');
+            : names.length + ' ' + T('sites');
         openActionModal(
             {device_ids: item.devices.map((d) => d.id)},
             label, 'remove_script',
@@ -452,7 +447,7 @@
             if (d.disabled) {
                 const mark = document.createElement('span');
                 mark.className = 'muted small';
-                mark.textContent = ' ' + T('выключено');
+                 mark.textContent = ' ' + T('disabled');
                 line.appendChild(mark);
             }
 
@@ -461,7 +456,7 @@
         if (!shown.length) {
             const empty = document.createElement('div');
             empty.className = 'muted small';
-            empty.textContent = T('Ничего не найдено');
+            empty.textContent = T('Nothing found');
             box.appendChild(empty);
         }
         document.getElementById('dv-count').textContent =
@@ -474,7 +469,7 @@
         if (!data) { return; }
         const missing = which === 'missing';
         showDeviceList(
-            (missing ? T('Где ещё нет: ') : T('Где стоит: ')) + data.name,
+            (missing ? T('Where it is missing: ') : T('Deployed on: ')) + data.name,
             missing ? data.missing : data.devices,
             missing ? id : 0);
     }
@@ -483,7 +478,7 @@
     function showFleetDevices(index) {
         const item = FLEET_DATA[index];
         if (!item) { return; }
-        showDeviceList(T('Где стоит: ') + item.name, item.devices, 0);
+        showDeviceList(T('Deployed on: ') + item.name, item.devices, 0);
     }
 
     /** Из окна «где ещё нет» сразу в диалог раскатки на эти точки. */
@@ -492,7 +487,7 @@
         const ids = DEVICE_LIST.map((d) => d.id);
         if (!data || !ids.length) { return; }
         closeModal('devices-modal');
-        openActionModal({device_ids: ids}, ids.length + ' ' + T('точек'),
+        openActionModal({device_ids: ids}, ids.length + ' ' + T('sites'),
                         'cli', {script: data.body});
     }
 
@@ -504,7 +499,7 @@
         document.getElementById('sn-body').value = data.body;
         document.getElementById('sn-marker').value = data.marker;
         document.getElementById('snippet-title').textContent =
-            id ? T('Изменить команду') : T('Новая команда');
+            id ? T('Edit command') : T('New command');
         openModal('snippet-modal');
     }
 
@@ -523,7 +518,7 @@
 
     async function deleteSnippet(id) {
         const data = SNIPPET_DATA[id] || {name: ''};
-        if (!confirm(T('Удалить из библиотеки? На устройствах ничего не изменится.'))) {
+        if (!confirm(T('Remove from the library? Nothing changes on the devices.'))) {
             return;
         }
         try {
@@ -540,9 +535,9 @@
         if (!data) { return; }
         DEPLOY_ID = id;
         document.getElementById('deploy-title').textContent =
-            T('Куда раскатать: ') + data.name;
+            T('Where to deploy: ') + data.name;
         document.getElementById('dep-missing-count').textContent =
-            data.marker ? '(' + data.missing.length + ')' : T('(имя не задано)');
+            data.marker ? '(' + data.missing.length + ')' : T('(no name set)');
         document.getElementById('dep-all-count').textContent = '(' + ALL_DEVICES + ')';
 
         const missingMode = document.querySelector('[name="dep-mode"][value="missing"]');
@@ -565,7 +560,7 @@
             mode === 'pick' ? '' : 'none';
         const data = SNIPPET_DATA[DEPLOY_ID] || {missing: []};
         document.getElementById('dep-hint').textContent = mode === 'missing'
-            ? T('Точки, где скрипта нет: ') +
+            ? T('Sites without the script: ') +
               data.missing.map((d) => d.name).join(', ')
             : '';
     }
@@ -586,18 +581,18 @@
         let label = '';
         if (mode === 'all') {
             target = {all: true};
-            label = T('все точки');
+            label = T('all sites');
         } else if (mode === 'group') {
             const select = document.getElementById('dep-group');
             target = {group_id: parseInt(select.value, 10)};
-            label = T('группа ') + select.selectedOptions[0].textContent;
+            label = T('group ') + select.selectedOptions[0].textContent;
         } else {
             const ids = mode === 'missing'
                 ? data.missing.map((d) => d.id)
                 : $$('.dep-device:checked').map((box) => parseInt(box.value, 10));
-            if (!ids.length) { toast(T('Не выбрано ни одной точки'), 'error'); return; }
+            if (!ids.length) { toast(T('No sites selected'), 'error'); return; }
             target = {device_ids: ids};
-            label = ids.length + ' ' + T('точек');
+            label = ids.length + ' ' + T('sites');
         }
 
         closeModal('deploy-modal');

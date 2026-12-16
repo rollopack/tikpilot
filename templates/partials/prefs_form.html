@@ -44,8 +44,8 @@
                 {{ item.hint | t }}
                 <span class="mono">{{ item.key }}</span>
                 {% if not item.from_env %}
-                · <span class="badge tag-amber">задано в панели</span>
-                в файле: <span class="mono">{{ item.default }}</span>
+                · <span class="badge tag-amber">set in the panel</span>
+                in the file: <span class="mono">{{ item.default }}</span>
                 {% endif %}
             </div>
         </div>
@@ -53,5 +53,5 @@
     </div>
     {% endfor %}
     </div>
-    <button class="btn primary" type="submit">Сохранить параметры</button>
+    <button class="btn primary" type="submit">Save settings</button>
 </form>

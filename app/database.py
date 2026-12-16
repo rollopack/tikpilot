@@ -980,7 +980,7 @@ def init_db() -> None:
         (utcnow(),),
     )
     execute(
-        "UPDATE job_items SET status='error', result='Прервано при перезапуске сервиса', "
+        "UPDATE job_items SET status='error', result='Job interrupted by service restart', "
         "finished_at=? WHERE status IN ('running')",
         (utcnow(),),
     )
@@ -1232,7 +1232,7 @@ def cleanup_old_jobs() -> None:
 
     orphans = cleanup_orphan_rows()
     if orphans:
-        _audit_log.info("Убрано строк от удалённых устройств: %s", orphans)
+        _audit_log.info("Removed rows belonging to deleted devices: %s", orphans)
 
     # Строка про место на диске раз в сутки. Рост видно заранее, а не
     # по факту падения: место кончается неделями, и запись «свободно

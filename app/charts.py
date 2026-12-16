@@ -55,7 +55,7 @@ def line_chart(
     width: int = WIDTH,
     y_min: float | None = None,
     y_max: float | None = None,
-    empty_text: str = "данных пока нет",
+    empty_text: str = "No data yet",
     fill: bool = False,
     peak: bool = False,
 ) -> str:
@@ -453,7 +453,7 @@ def _time_label(value: Any) -> str:
     return moment.astimezone().strftime("%d.%m %H:%M")
 
 
-def _empty(width: int, height: int, text: str = "данных пока нет") -> str:
+def _empty(width: int, height: int, text: str = "No data yet") -> str:
     """
     Заглушка, когда данных ещё нет.
 

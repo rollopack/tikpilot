@@ -1,19 +1,20 @@
-# Сторонние файлы
+# Vendored browser assets
 
-Здесь лежат зависимости браузера, скачанные заранее и положенные в репозиторий.
+This directory contains browser dependencies downloaded in advance and stored
+in the repository.
 
-Панель обязана работать в сети без интернета, поэтому обращений к внешним CDN
-в шаблонах нет ни одного. Всё, что нужно странице, лежит рядом.
+The panel must work without internet access, so templates do not load assets
+from external CDNs. Every browser dependency is served locally.
 
 ## xterm.js 5.5.0
 
-Эмулятор терминала для страницы «Терминал». Написать свой было бы неразумно:
-RouterOS в интерактивном режиме шлёт управляющие последовательности VT100
-на каждое нажатие, и разбирать их вручную значит переписать чужую библиотеку
-хуже, чем она есть.
+Terminal emulator used by the Terminal page. Reimplementing it would be
+unreasonable: RouterOS sends VT100 control sequences interactively, and parsing
+them by hand would amount to rewriting an existing library poorly.
 
-* `xterm.js` и `xterm.css` взяты из пакета `@xterm/xterm@5.5.0`
-* лицензия MIT, текст в `xterm.LICENSE`
-* обновление: `npm pack @xterm/xterm@<версия>`, распаковать, заменить оба файла
+- `xterm.js` and `xterm.css` come from the `@xterm/xterm@5.5.0` package.
+- The MIT license text is in `xterm.LICENSE`.
+- To update: run `npm pack @xterm/xterm@<version>`, extract the package, and
+  replace both files.
 
-Сборщик для этого не нужен: файл самодостаточный и подключается тегом script.
+No bundler is needed: the file is self-contained and loaded with a script tag.

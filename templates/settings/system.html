@@ -3,7 +3,7 @@
 {# Система: то, куда заходят раз в полгода. Витрина, версия, советы. #}
 {% if can("users.manage") %}
 <div class="panel">
-    <h2>Интерфейс панели</h2>
+    <h2>Panel interface</h2>
     <div class="panel-body">
         {% include "partials/prefs_form.html" %}
 
@@ -11,10 +11,10 @@
            заданное в панели разом, по всем вкладкам, и такому месту
            положено быть одно. #}
         <form method="post" action="/settings/prefs/reset" style="margin-top:14px">
-            <button class="btn" type="submit">Вернуть все параметры из .env</button>
+            <button class="btn" type="submit">Take all settings back from .env</button>
             <div class="hint">
-                Снимает всё, что задано в панели, на всех вкладках. Значения
-                снова берутся из файла.
+                Clears all settings made in the panel across every tab. Values
+                are read from the file again.
             </div>
         </form>
     </div>
@@ -23,28 +23,28 @@
 
 {% if can("users.manage") %}
 <div class="panel">
-    <h2>Режим витрины</h2>
+    <h2>Showcase mode</h2>
     <div class="panel-body">
         <div class="hint">
-            Для скриншотов и показа панели на экране. Названия точек и групп,
-            адреса, имена устройств за роутером, MAC и учётные записи заменяются
-            вымышленными, база при этом не меняется.
-            Режим включается для вашего браузера и держится {{ demo_hours }} ч:
-            остальные в это время видят настоящие данные.
+            For screenshots and demonstrations. Site and group names, addresses,
+            device names behind routers, MAC addresses, and accounts are replaced
+            with fictional values; the database is not changed.
+            This mode is enabled for your browser for {{ demo_hours }} h; everyone
+            else continues to see real data.
         </div>
         <div class="hint">
-            Это удобство, а не защита. Тот, кто уже вошёл в панель,
-            видит настоящие данные в любой момент.
+            This is a convenience, not a security feature. Anyone signed in to
+            the panel can still see real data.
         </div>
         {% if demo_on %}
         <form method="post" action="/demo/off">
             <input type="hidden" name="next" value="/settings">
-            <button class="btn" type="submit">Выключить режим витрины</button>
+            <button class="btn" type="submit">Turn off showcase mode</button>
         </form>
         {% else %}
         <form method="post" action="/demo/on">
             <input type="hidden" name="next" value="/settings">
-            <button class="btn" type="submit">Включить режим витрины</button>
+            <button class="btn" type="submit">Turn on showcase mode</button>
         </form>
         {% endif %}
     </div>
@@ -52,78 +52,82 @@
 {% endif %}
 
 <div class="panel">
-    <h2>О программе</h2>
+    <h2>About</h2>
     <div class="panel-body">
     {% if diag.missing_methods %}
     <div class="alert error">
-        <strong>Запущен несогласованный код.</strong>
-        В загруженном модуле нет методов: <span class="mono">{{ diag.missing_methods | join(', ') }}</span>.
-        Почти всегда это означает, что сервер поднят из старой папки или не был перезапущен
-        после обновления файлов. Остановите его (Ctrl+C) и запустите заново из каталога,
-        указанного ниже.
+        <strong>Inconsistent code is running.</strong>
+        The loaded module is missing methods: <span class="mono">{{ diag.missing_methods | join(', ') }}</span>.
+        This usually means the server was started from an old directory or was not restarted
+        after files were updated. Stop it with Ctrl+C and start it again from the directory below.
     </div>
     {% endif %}
 
     <div class="table-wrap">
         <table>
             <tbody>
-            <tr><td class="muted" style="width:220px">Версия Tikpilot</td><td class="mono">{{ diag.version }}</td></tr>
-            <tr><td class="muted">Каталог программы</td><td class="mono">{{ diag.base_dir }}</td></tr>
-            <tr><td class="muted">Файл базы данных</td><td class="mono">{{ diag.db_path }}</td></tr>
+            <tr><td class="muted" style="width:220px">Tikpilot² version</td><td class="mono">{{ diag.version }}</td></tr>
+            <tr><td class="muted">Program directory</td><td class="mono">{{ diag.base_dir }}</td></tr>
+            <tr><td class="muted">Database file</td><td class="mono">{{ diag.db_path }}</td></tr>
             {# Место на диске видно всегда, а не только когда его мало:
                плашка на дашборде это тревога, а здесь просто факт,
                по которому видно, как оно расходуется. #}
             <tr>
-                <td class="muted">Диск панели</td>
+                <td class="muted">Panel disk</td>
                 <td>
                     <span class="mono {% if diag.disk.low %}text-bad{% endif %}">
-                        свободно {{ diag.disk.free }} из {{ diag.disk.total }}
-                        ({{ diag.disk.percent }}%)
+                        {{ _("free %(p0)s of %(p1)s (%(p2)s%%)", p0=diag.disk.free, p1=diag.disk.total, p2=diag.disk.percent) }}
                     </span>
                     <span class="small muted">
-                        · база {{ diag.disk.db }} · бэкапы {{ diag.disk.backups }}
+                        {{ _("· database %(p0)s · backups %(p1)s", p0=diag.disk.db, p1=diag.disk.backups) }}
                     </span>
                 </td>
             </tr>
             <tr><td class="muted">Python</td><td class="mono small">{{ diag.python }}</td></tr>
             <tr>
-                <td class="muted">Доступные действия</td>
+                <td class="muted">Available actions</td>
                 <td class="small">{% for a in diag.actions %}{{ a | t }}{% if not loop.last %} · {% endif %}{% endfor %}</td>
             </tr>
             </tbody>
         </table>
     </div>
     <div class="hint">
-        Если каталог программы не тот, из которого вы ожидаете работу, значит сервер запущен
-        не из той папки. Именно там он читает код и хранит базу.
+        If this is not the program directory you expected, the server was started from the wrong
+        folder. That is where it reads the code and stores the database.
     </div>
+    <hr>
+    <p class="hint">
+        <a href="https://github.com/rollopack/tikpilot2">Tikpilot²</a> is an independent project derived from
+        <a href="https://github.com/maximdr86/tikpilot">Tikpilot by maximdr86</a>.<br>
+        The WireGuard client-peer manager is derived from
+        <a href="https://github.com/rollopack/mikrotik-wireguard">MikroTik WireGuard Peer Manager</a>.
+    </p>
     </div>
 </div>
 
 <div class="panel">
-    <h2>Рекомендации по безопасности</h2>
+    <h2>Security recommendations</h2>
     <div class="panel-body">
     <div class="hint" style="margin-bottom:9px">
-        Доступ к панели:
+        Panel access:
         {% if diag.admin_networks %}
-            только из сетей <span class="mono">{{ diag.admin_networks }}</span>.
-            Публичный лист состояния при этом открыт всем, как и задумано.
+            only from networks <span class="mono">{{ diag.admin_networks }}</span>.
+            The public status page remains open to everyone.
         {% else %}
-            <strong>откуда угодно</strong>. Если порт проброшен наружу ради
-            публичной ссылки, укажите свои сети в
-            <span class="mono">ADMIN_NETWORKS</span>: тогда снаружи останется
-            доступен только лист состояния.
+            <strong>from anywhere</strong>. If the port is exposed for a public
+            link, set your networks in <span class="mono">ADMIN_NETWORKS</span>;
+            only the status page will remain accessible from outside.
         {% endif %}
     </div>
     <ul class="muted small" style="margin:0;padding-left:18px;line-height:1.9">
-        <li>Заведите на MikroTik отдельного пользователя для Tikpilot с минимальными политиками
-            (<span class="mono">api, read, write, test, ftp</span>, плюс <span class="mono">reboot</span>,
-            если нужны перезагрузки) и ограничьте ему <span class="mono">allowed-address</span> адресом сервера.</li>
-        <li>Пароли устройств хранятся в базе зашифрованными (Fernet). Ключ лежит в
-            <span class="mono">data/fernet.key</span>, сделайте его резервную копию и ограничьте доступ.</li>
-        <li>Публикуйте интерфейс только через HTTPS-реверс-прокси и включите
-            <span class="mono">COOKIE_SECURE=1</span> в <span class="mono">.env</span>.</li>
-        <li>Смените пароль администратора по умолчанию сразу после первого входа.</li>
+        <li>Create a dedicated Tikpilot² user on each MikroTik with only the required policies
+            (<span class="mono">api, read, write, test, ftp</span>, plus <span class="mono">reboot</span>
+            if reboots are needed) and restrict its <span class="mono">allowed-address</span> to the server IP.</li>
+        <li>Device passwords are encrypted in the database (Fernet). The key is stored in
+            <span class="mono">data/fernet.key</span>; back it up and restrict access to it.</li>
+        <li>Expose the interface only through an HTTPS reverse proxy and set
+            <span class="mono">COOKIE_SECURE=1</span> in <span class="mono">.env</span>.</li>
+        <li>Change the default administrator password immediately after the first sign-in.</li>
     </ul>
     </div>
 </div>

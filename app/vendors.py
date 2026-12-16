@@ -102,7 +102,7 @@ def load() -> dict[str, str]:
     try:
         table.update(json.loads(BUNDLED_PATH.read_text(encoding="utf-8")))
     except (OSError, ValueError):
-        log.warning("Не удалось прочитать %s, останутся только скачанные имена",
+        log.warning("Could not read bundled vendor data at %s; using downloaded names only",
                     BUNDLED_PATH)
 
     table.update(_read_local())
@@ -132,7 +132,7 @@ def _read_local() -> dict[str, str]:
     except (OSError, EOFError, gzip.BadGzipFile) as exc:
         # Оборванная закачка оставляет обрезанный файл. Это повод
         # обойтись встроенным списком, а не поводом не открыть страницу
-        log.warning("Не удалось прочитать базу вендоров: %s", exc)
+        log.warning("Could not read downloaded vendor database: %s", exc)
         return {}
     return found
 
@@ -219,15 +219,15 @@ def update(timeout: float = 60.0) -> int:
         try:
             collected.update(parse(_fetch(url, timeout), length))
         except Exception as exc:  # noqa: BLE001 - причину показываем человеку
-            log.warning("Реестр %s не скачался: %s", name, exc)
+            log.warning("Could not download IEEE registry %s: %s", name, exc)
 
     if not collected:
-        raise RuntimeError("ни один реестр IEEE не ответил")
+        raise RuntimeError("No IEEE registry responded")
 
     LOCAL_PATH.parent.mkdir(parents=True, exist_ok=True)
     with gzip.open(LOCAL_PATH, "wt", encoding="utf-8") as out:
-        out.write("# Реестры IEEE, скачаны панелью. Файл можно удалить:\n")
-        out.write("# останется встроенный короткий список.\n")
+        out.write("# IEEE registry data downloaded by Tikpilot². This file can be deleted;\n")
+        out.write("# the bundled short list will remain.\n")
         for prefix, name in sorted(collected.items()):
             out.write(f"{prefix}\t{name}\n")
 
@@ -274,9 +274,9 @@ def refresh_if_stale() -> int:
     try:
         count = update()
     except Exception as exc:  # noqa: BLE001
-        log.info("База вендоров не обновилась: %s", exc)
+        log.info("Vendor database update failed: %s", exc)
         return 0
-    log.info("База вендоров обновлена сама: записей %s", count)
+    log.info("Vendor database refreshed automatically: %s records", count)
     return count
 
 

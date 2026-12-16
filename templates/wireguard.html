@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block title %}WireGuard · Tikpilot{% endblock %}
+{% block title %}WireGuard · Tikpilot²{% endblock %}
 
 {% block content %}
 <div class="page-head">
     <div>
         <h1>WireGuard</h1>
-        <div class="sub">Связи роутер-роутер через хаб</div>
+        <div class="sub">Router-to-router links through a hub</div>
     </div>
     <form class="btn-row" method="get" action="/wireguard">
         <select name="device_id" onchange="this.form.submit()" style="width:auto">
-            <option value="0">выберите хаб</option>
+            <option value="0">choose a hub</option>
             {% for d in devices %}
                 <option value="{{ d.id }}" {% if d.id == hub_id %}selected{% endif %}>
                     {{ d.name }} ({{ d.host }})
@@ -23,8 +23,8 @@
 <div class="panel">
     <div class="panel-body">
         <div class="hint">
-            Выберите роутер, который будет <strong>хабом</strong>: к нему подключаются
-            остальные площадки. Обычно это тот, у которого есть постоянный внешний адрес.
+            Pick the router that will be the <strong>hub</strong>: the other sites connect
+            to it. Usually the one with a permanent public address.
         </div>
     </div>
 </div>
@@ -32,10 +32,10 @@
 {% elif error %}
 <div class="panel">
     <div class="panel-body">
-        <div class="alert error">Не удалось прочитать конфигурацию хаба: {{ error | t }}</div>
+        <div class="alert error">Could not read the hub configuration: {{ error | t }}</div>
         <div class="hint">
-            Проверьте, что устройство на связи и у пользователя API есть политика
-            <span class="mono">write</span>: без неё видно только чтение.
+            Check that the device is reachable and that the API user has the
+            <span class="mono">write</span> policy: without it only reading works.
         </div>
     </div>
 </div>
@@ -44,12 +44,12 @@
 
 <!-- ------------------------------------------------------------- настройки -->
 <div class="panel">
-    <h2>Хаб
+    <h2>Hub
         <span class="h2-extra muted">
             {% if hub.interface %}
-                интерфейс {{ hub.interface }}{% if hub.public_key %} · ключ есть{% endif %}
+                interface {{ hub.interface }}{% if hub.public_key %} · has a key{% endif %}
             {% else %}
-                интерфейс не выбран
+                no interface chosen
             {% endif %}
         </span>
     </h2>
@@ -57,61 +57,61 @@
         <div class="grid cols-2">
             <div>
                 <div class="field">
-                    <label for="wg-iface">Интерфейс WireGuard</label>
+                    <label for="wg-iface">WireGuard interface</label>
                     <select id="wg-iface">
-                        <option value="">выберите</option>
+                        <option value="">choose</option>
                         {% for i in state.interfaces %}
                             <option value="{{ i.name }}"
                                 {% if i.name == hub.interface %}selected{% endif %}>
-                                {{ i.name }}{% if i['listen-port'] %} · порт {{ i['listen-port'] }}{% endif %}
+                                {{ i.name }}{% if i['listen-port'] %} · port {{ i['listen-port'] }}{% endif %}
                             </option>
                         {% endfor %}
                     </select>
                     <div class="hint">
-                        Интерфейс создаётся на роутере: <span class="mono">/interface/wireguard add name=wg-hub listen-port=13231</span>
+                        The interface is created on the router: <span class="mono">/interface/wireguard add name=wg-hub listen-port=13231</span>
                     </div>
                 </div>
 
                 <div class="field">
-                    <label for="wg-host">Публичный адрес хаба</label>
+                    <label for="wg-host">Public address of the hub</label>
                     <input type="text" id="wg-host" value="{{ settings.public_host or hub.public_host }}"
-                           placeholder="vpn.example.com или внешний IP">
-                    <div class="hint">Этот адрес попадёт в конфигурацию споуков как endpoint.</div>
+                           placeholder="vpn.example.com or a public IP">
+                    <div class="hint">This address goes into the spoke configuration as the endpoint.</div>
                 </div>
 
                 <div class="field">
-                    <label for="wg-port">Порт</label>
+                    <label for="wg-port">Port</label>
                     <input type="text" id="wg-port" value="{{ hub.listen_port }}">
                 </div>
             </div>
 
             <div>
                 <div class="field">
-                    <label for="wg-tunnel">Туннельный адрес хаба</label>
+                    <label for="wg-tunnel">Hub tunnel address</label>
                     <input type="text" id="wg-tunnel" value="{{ hub.tunnel_address }}"
                            placeholder="10.20.0.1/24">
                     <div class="hint">
                         {% if hub.tunnel_address %}
-                            Прочитан с интерфейса роутера.
+                            Read from the interface on the router.
                         {% else %}
-                            На интерфейсе адреса нет: впишите его и нажмите
-                            «Записать туннельный адрес».
+                            The interface has no address: type one in and press
+                            "Write the tunnel address".
                         {% endif %}
-                        Из этой подсети выдаются адреса споукам. Маска обязательна:
-                        из <span class="mono">/32</span> выдать нечего.
+                        Spoke addresses are handed out from this subnet. The mask is required:
+                        there is nothing to hand out from a <span class="mono">/32</span>.
                     </div>
                 </div>
 
                 <div class="field">
-                    <label for="wg-lans">LAN-подсети хаба</label>
+                    <label for="wg-lans">Hub LAN subnets</label>
                     <textarea id="wg-lans" rows="2"
                               placeholder="192.168.10.0/24, 192.168.20.0/24">{{ lan_value }}</textarea>
                     <div class="hint">
-                        Сети за хабом, которые должны видеть споуки. Попадают в их
-                        конфигурацию и маршруты.
+                        Networks behind the hub that the spokes should see. They go into
+                        the spoke config and its routes.
                         {% if lan_guessed %}
-                            Список определён по адресам роутера: вычеркните лишнее,
-                            например сеть провайдера, и сохраните.
+                            The list was detected from the addresses on the router: remove
+                            what does not belong, an upstream network for example, and save.
                         {% endif %}
                     </div>
                 </div>
@@ -119,17 +119,17 @@
         </div>
 
         <div class="btn-row">
-            <button class="btn primary" onclick="wgSaveHub({{ hub_id }})">Сохранить настройки хаба</button>
-            <button class="btn" onclick="wgSetTunnel({{ hub_id }})">Записать туннельный адрес</button>
+            <button class="btn primary" onclick="wgSaveHub({{ hub_id }})">Save hub settings</button>
+            <button class="btn" onclick="wgSetTunnel({{ hub_id }})">Write the tunnel address</button>
             <button class="btn {% if not firewall_ready %}danger{% endif %}"
                     onclick="wgFirewall({{ hub_id }})">
-                {% if firewall_ready %}Правила firewall на месте{% else %}Настроить firewall{% endif %}
+                {% if firewall_ready %}Firewall rules are in place{% else %}Set up the firewall{% endif %}
             </button>
         </div>
         {% if not firewall_ready %}
         <div class="hint" style="margin-top:8px">
-            Правила ставятся перед первым запрещающим правилом в цепочке. Добавленные
-            после него они бы просто не сработали, и туннель молча не поехал бы.
+            The rules go before the first blocking rule in the chain. Added after it
+            they would never match, and the tunnel would quietly fail.
         </div>
         {% endif %}
     </div>
@@ -137,19 +137,19 @@
 
 <!-- ----------------------------------------------------------------- линки -->
 <div class="panel">
-    <h2>Линки
-        <span class="h2-extra muted">{{ links | length }} на интерфейсе {{ hub.interface or '—' }}</span>
+    <h2>Links
+        <span class="h2-extra muted">{{ links | length }} on interface {{ hub.interface or '—' }}</span>
     </h2>
     {% if links %}
     <div class="table-wrap">
         <table class="sortable">
             <thead>
             <tr>
-                <th>Линк</th>
-                <th class="nowrap">Туннель</th>
-                <th>Удалённые сети</th>
-                <th class="nowrap" title="Сколько прошло с последнего обмена. Сверху самые свежие">Рукопожатие</th>
-                <th class="nowrap">Трафик</th>
+                <th>Link</th>
+                <th class="nowrap">Tunnel</th>
+                <th>Remote networks</th>
+                <th class="nowrap" title="Time since the last exchange. Freshest on top">Handshake</th>
+                <th class="nowrap">Traffic</th>
                 <th class="no-sort"></th>
             </tr>
             </thead>
@@ -158,7 +158,7 @@
                 <tr>
                     <td>
                         <strong>{{ l.name }}</strong>
-                        {% if not l.ours %}<span class="badge unknown">не наш</span>{% endif %}
+                        {% if not l.ours %}<span class="badge unknown">not ours</span>{% endif %}
                     </td>
                     <td class="mono nowrap" data-sort="{{ l.tunnel_key }}">{{ l.tunnel_ip or '—' }}</td>
                     <td class="mono small">{{ l.subnets | join(', ') or '—' }}</td>
@@ -166,14 +166,14 @@
                         {% if l.handshake %}
                             <span class="badge online"><span class="led"></span>{{ l.handshake }}</span>
                         {% else %}
-                            <span class="badge unknown">нет связи</span>
+                            <span class="badge unknown">no contact</span>
                         {% endif %}
                     </td>
                     <td class="nowrap small muted" data-sort="{{ l.traffic_key }}">↓ {{ l.rx | size }} · ↑ {{ l.tx | size }}</td>
                     <td class="nowrap">
                         {% if l.ours %}
-                        <button class="btn sm" data-wg-script="{{ l.name }}">Конфиг</button>
-                        <button class="btn sm danger" data-wg-remove="{{ l.name }}">Удалить</button>
+                        <button class="btn sm" data-wg-script="{{ l.name }}">Config</button>
+                        <button class="btn sm danger" data-wg-remove="{{ l.name }}">Delete</button>
                         {% endif %}
                     </td>
                 </tr>
@@ -182,62 +182,62 @@
         </table>
     </div>
     {% else %}
-    <div class="empty">Линков пока нет. Создайте первый ниже</div>
+    <div class="empty">No links yet. Create the first one below</div>
     {% endif %}
 </div>
 
 <!-- ------------------------------------------------------------ новый линк -->
 <div class="panel">
-    <h2>Новый линк</h2>
+    <h2>New link</h2>
     <div class="panel-body">
         <div class="grid cols-2">
             <div>
                 <div class="field">
-                    <label for="wg-name">Название площадки</label>
-                    <input type="text" id="wg-name" placeholder="Кедр 73">
+                    <label for="wg-name">Site name</label>
+                    <input type="text" id="wg-name" placeholder="Site 73">
                 </div>
                 <div class="field">
-                    <label for="wg-ip">Адрес споука в туннеле</label>
+                    <label for="wg-ip">Spoke address in the tunnel</label>
                     <input type="text" id="wg-ip" value="{{ suggested_ip }}">
-                    <div class="hint">Подставлен первый свободный в подсети туннеля.</div>
+                    <div class="hint">The first free address in the tunnel subnet is filled in.</div>
                 </div>
             </div>
             <div>
                 <div class="field">
-                    <label for="wg-subnets">Сети за споуком</label>
+                    <label for="wg-subnets">Networks behind the spoke</label>
                     <textarea id="wg-subnets" rows="2" placeholder="192.168.55.0/24"></textarea>
                     <div class="hint">
-                        Здесь указываются сети <strong>дальней</strong> стороны, а не хаба.
-                        Панель предупредит, если перепутать.
+                        List the networks of the <strong>far</strong> side here, not the hub.
+                        The panel warns if they are mixed up.
                     </div>
                 </div>
                 <label class="perm">
                     <input type="checkbox" id="wg-psk" checked>
-                    <span>Дополнительный общий ключ (PSK)
-                        <span class="small muted">Второй слой шифрования, поддерживается обеими сторонами.</span>
+                    <span>Additional pre-shared key (PSK)
+                        <span class="small muted">A second layer of encryption, supported by both sides.</span>
                     </span>
                 </label>
             </div>
         </div>
         <div class="btn-row">
-            <button class="btn primary" onclick="wgCreate({{ hub_id }})">Создать линк</button>
+            <button class="btn primary" onclick="wgCreate({{ hub_id }})">Create link</button>
         </div>
         <div class="hint" style="margin-top:8px">
-            Приватный ключ споука показывается один раз и нигде не сохраняется.
-            Потеряли скрипт: пересоздайте линк.
+            The spoke private key is shown once and stored nowhere. If the script is lost,
+            recreate the link.
         </div>
     </div>
 </div>
 
 <!-- -------------------------------------------------------------- маршруты -->
 <div class="panel">
-    <h2>Маршруты
-        <span class="h2-extra muted">через интерфейс туннеля, с меткой панели</span>
+    <h2>Routes
+        <span class="h2-extra muted">through the tunnel interface, tagged by the panel</span>
     </h2>
     {% if routes %}
     <div class="table-wrap">
         <table class="sortable">
-            <thead><tr><th>Подсеть</th><th>Шлюз</th><th>Метка</th><th class="no-sort"></th></tr></thead>
+            <thead><tr><th>Subnet</th><th>Gateway</th><th>Tag</th><th class="no-sort"></th></tr></thead>
             <tbody>
             {% for r in routes %}
                 <tr>
@@ -253,22 +253,22 @@
         </table>
     </div>
     {% else %}
-    <div class="empty">Маршрутов с меткой панели нет</div>
+    <div class="empty">No routes tagged by the panel</div>
     {% endif %}
     <div class="panel-body">
         {% if legacy_routes %}
         <div class="alert warn">
-            Маршрутов через имя интерфейса: {{ legacy_routes }}. Пока пир на интерфейсе
-            один, они работают, но с несколькими роутер отдаёт пакеты не тому.
+            Routes pointing at the interface name: {{ legacy_routes }}. With a single
+            peer they work, but with several the router hands packets to the wrong one.
             <button class="btn sm" onclick="wgFixGateways({{ hub_id }})">
-                Перевести на туннельные адреса
+                Switch them to tunnel addresses
             </button>
         </div>
         {% endif %}
         <div class="btn-row">
             <input type="text" id="wg-route" placeholder="10.30.0.0/24" style="width:190px">
             <select id="wg-route-gw" style="width:auto">
-                <option value="">шлюз</option>
+                <option value="">gateway</option>
                 {# По адресу, а не по свежести связи: в списке адресов ищут
                    глазами нужный, и порядок должен быть предсказуемым.
                    Сортировка по числу, иначе 10.8.0.9 встанет после .10 #}
@@ -277,14 +277,14 @@
                     <option value="{{ l.tunnel_ip }}">{{ l.tunnel_ip }} · {{ l.name }}</option>
                 {% endfor %}
             </select>
-            <button class="btn" onclick="wgAddRoute({{ hub_id }})">Добавить маршрут</button>
+            <button class="btn" onclick="wgAddRoute({{ hub_id }})">Add route</button>
         </div>
         {# Было объяснение, почему allowed-address не заменяет маршрут и почему
            шлюзом ставится адрес споука. Это защита нашего решения перед тем,
            кто ни в чём нас не обвинял #}
         <div class="hint" style="margin-top:8px">
-            Маршруты к сетям за туннелем панель создаёт сама при создании линка.
-            Здесь их добавляют вручную, если сеть появилась позже.
+            The panel creates routes to the networks behind the tunnel itself when a link
+            is made. Add one by hand here if a network appeared later.
         </div>
     </div>
 </div>
@@ -293,43 +293,42 @@
 <div class="modal-backdrop" id="wg-config-modal">
     <div class="modal wide">
         <header>
-            <h3>Конфигурация для дальней стороны</h3>
+        <h3>Configuration for the far side</h3>
             <button class="close-x" onclick="closeModal('wg-config-modal')">&times;</button>
         </header>
         <div class="body">
             <div class="btn-row" style="margin-bottom:9px">
                 <button class="btn active" id="wg-tab-rsc" onclick="wgShowTab('rsc')">RouterOS .rsc</button>
-                <button class="btn" id="wg-tab-conf" onclick="wgShowTab('conf')">Обычный клиент</button>
+                <button class="btn" id="wg-tab-conf" onclick="wgShowTab('conf')">Plain client</button>
                 <span class="muted">|</span>
-                <button class="btn" onclick="wgCopyConfig()">Скопировать</button>
-                <button class="btn" onclick="wgDownloadConfig()">Скачать файлом</button>
+                <button class="btn" onclick="wgCopyConfig()">Copy</button>
+                <button class="btn" onclick="wgDownloadConfig()">Download as file</button>
                 <select id="wg-spoke" style="width:auto">
-                    <option value="">применить на устройстве</option>
+                    <option value="">apply on a device</option>
                     {% for d in devices %}
                         {% if d.id != hub_id %}<option value="{{ d.id }}">{{ d.name }}</option>{% endif %}
                     {% endfor %}
                 </select>
-                <button class="btn danger" onclick="wgApplySpoke()">Применить</button>
+                <button class="btn danger" onclick="wgApplySpoke()">Apply</button>
             </div>
             <div class="hint" style="margin-bottom:9px">
-                Кнопка «Применить» выполнит этот скрипт на выбранном роутере как обычную
-                задачу: ход виден в разделе «Задачи». Ошибка в подсетях может отрезать
-                удалённую точку, поэтому сначала убедитесь, что сети указаны верно.
+                “Apply” runs this script on the chosen router as a normal job; progress is
+                visible under Jobs. A mistake in the subnets can cut off the remote site,
+                so make sure the networks are right first.
             </div>
             <div class="wg-config">
                 <textarea id="wg-config-text" rows="20" class="mono" readonly></textarea>
                 <div class="wg-qr" id="wg-qr-box" hidden>
                     <div id="wg-qr"></div>
                     <div class="hint">
-                        Отсканируйте приложением WireGuard на телефоне.
-                        Код содержит приватный ключ, поэтому показывать
-                        экран посторонним не стоит.
+                        Scan it with the WireGuard app on the phone. The code carries
+                        the private key, so do not show the screen to anyone else.
                     </div>
                 </div>
             </div>
         </div>
         <footer>
-            <button class="btn" onclick="closeModal('wg-config-modal')">Закрыть</button>
+            <button class="btn" onclick="closeModal('wg-config-modal')">Close</button>
         </footer>
     </div>
 </div>

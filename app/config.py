@@ -324,7 +324,7 @@ class Settings:
                 source.rename(self.db_path.with_name(self.db_path.name + suffix))
 
         logging.getLogger("tikpilot").info(
-            "База от прежнего имени проекта перенесена: %s -> %s",
+            "Migrated database from previous project name: %s -> %s",
             legacy.name, self.db_path.name,
         )
 

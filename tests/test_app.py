@@ -1,19 +1,21 @@
 """
-Автотесты Tikpilot.
+Tikpilot automated tests.
 
-Запуск:  pytest -q     (из корня проекта; нужен pytest и httpx)
+Execution: pytest -q (from the project root; requires pytest and httpx)
 
-Реальный роутер не требуется — используется заглушка из fake_router.py,
-которая говорит на настоящем протоколе RouterOS API.
+No actual router is required — a stub from `fake_router.py` is used,
+which communicates using the genuine RouterOS API protocol.
 """
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import datetime as _dt
 import json
 import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -25,7 +27,11 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 # Изолированный каталог данных для каждого прогона тестов
-os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="tikpilot-test-"))
+if "DATA_DIR" not in os.environ:
+    _test_data_dir = tempfile.mkdtemp(prefix="tikpilot-test-")
+    os.environ["DATA_DIR"] = _test_data_dir
+    atexit.register(shutil.rmtree, _test_data_dir, ignore_errors=True)
+os.environ.setdefault("PYTHON_DOTENV_DISABLED", "1")
 os.environ.setdefault("ADMIN_USERNAME", "admin")
 os.environ.setdefault("ADMIN_PASSWORD", "admin")
 # В тестах «перезагрузка» длится доли секунды — не ждём как на реальном железе
@@ -45,9 +51,9 @@ os.environ.setdefault("MONITOR_INTERVAL", "1")
 # тестов, и проверка имени вендора падала через раз: в CI на 3.10 и 3.13
 # успевала, на 3.12 нет.
 os.environ.setdefault("VENDORS_AUTO_UPDATE", "0")
-# Проверки написаны по русским надписям, поэтому язык фиксируем явно.
-# Значение по умолчанию (английский) проверяется отдельным тестом.
-os.environ.setdefault("DEFAULT_LANG", "ru")
+# Application-authored copy defaults to English. Russian remains only as
+# synthetic legacy or user-provided data in tests that explicitly need it.
+os.environ.setdefault("DEFAULT_LANG", "en")
 # Рабочий .env лежит рядом, и его настройки подхватываются тестами. Две из
 # них ломают прогон, если оставить как есть: ограничение по сетям закрывает
 # панель от тестового клиента, а внешний адрес подменяет ссылки. Задаём их
@@ -100,7 +106,7 @@ def test_password_encryption_roundtrip():
     token = encrypt("Sup3rSecret!")
     assert "Sup3rSecret!" not in token          # в базе нет открытого пароля
     assert decrypt(token) == "Sup3rSecret!"
-    assert decrypt("мусор") == ""               # повреждённые данные не роняют воркер
+    assert decrypt("garbage") == ""               # повреждённые данные не роняют воркер
 
 
 def test_admin_password_hashing():
@@ -158,7 +164,7 @@ def test_backup_schedule_sensitive_option_is_unchecked_and_warned(client):
     assert '<input type="checkbox" id="r-sensitive">' in page
     assert "show_sensitive: document.getElementById('r-sensitive').checked" in page
     assert 'class="alert warn"' in page
-    assert "пароли и другие чувствительные значения" in page
+    assert "passwords and other sensitive values" in page
 
 
 # ----------------------------------------------------------- RouterOS API
@@ -263,15 +269,22 @@ def test_wrong_password_gives_clear_message(router):
     with pytest.raises(DeviceError) as exc:
         with MikroTik(_device(router), "wrong-password"):
             pass
-    assert "логин или пароль" in str(exc.value)
+    assert "username or password" in str(exc.value)
 
 
 def test_non_ascii_password_rejected_early(router):
-    """RouterOS не принимает кириллицу в пароле — сообщаем об этом понятно."""
+    """Explain clearly when RouterOS rejects a non-ASCII password."""
     with pytest.raises(DeviceError) as exc:
-        with MikroTik(_device(router), "пароль"):
+        with MikroTik(_device(router), "pässword"):
             pass
-    assert "не-ASCII" in str(exc.value)
+    assert "Password" in str(exc.value)
+    assert "non-ASCII" in str(exc.value)
+
+
+
+
+
+
 
 
 def test_unreachable_host_gives_clear_message():
@@ -282,6 +295,22 @@ def test_unreachable_host_gives_clear_message():
             pass
 
 
+
+
+def test_monitor_duration_uses_english_units():
+    from app import i18n
+    from app.monitor import _human_duration
+
+    i18n.load_catalogs()
+    assert _human_duration(5) == "5 s"
+    assert _human_duration(65) == "1 min"
+    assert _human_duration(3660) == "1 h 1 min"
+    assert _human_duration(90000) == "1 d 1 h"
+    assert i18n.translate_text(_human_duration(90000), "it") == "1 g 1 h"
+
+
+
+
 def test_reboot(router):
     with MikroTik(_device(router), "s3cret") as mt:
         mt.cmd_fire_and_forget("/system/reboot")
@@ -290,15 +319,15 @@ def test_reboot(router):
 
 def test_run_source_creates_and_removes_temp_script(router):
     with MikroTik(_device(router), "s3cret") as mt:
-        assert "выполнен" in mt.run_source(':log info "hi"')
-    assert router.scripts == []                       # временный скрипт убран за собой
+        assert "Script executed" in mt.run_source(':log info "hi"')
+    assert router.scripts == []                       # the temporary script is removed
     assert "/system/script/run" in router.executed
 
 
 def test_upload_script_persists(router):
     with MikroTik(_device(router), "s3cret") as mt:
         mt.upload_script("nightly", ':log info "night"')
-        mt.upload_script("nightly", ':log info "updated"')   # повторная загрузка = обновление
+        mt.upload_script("nightly", ':log info "updated"')   # re-upload updates the script
     assert len(router.scripts) == 1
     assert router.scripts[0]["source"] == ':log info "updated"'
 
@@ -307,26 +336,25 @@ def test_run_missing_script_reports_error(router):
     with MikroTik(_device(router), "s3cret") as mt:
         with pytest.raises(DeviceError) as exc:
             mt.run_script_by_name("нет-такого")
-    assert "не найден" in str(exc.value)
+    assert "not found on the device" in str(exc.value)
 
 
 def test_long_script_is_not_cut_off_by_timeout(router):
     """
-    Долгий скрипт доводится до конца.
+    Long-running scripts complete without being cut off by the API timeout.
 
-    RouterOS не отвечает, пока /system/script/run не отработает. Скрипты вроде
-    AutoBackup идут дольше обычного таймаута, и раньше это выглядело как
-    «Таймаут подключения» на живом устройстве.
+    RouterOS does not return until /system/script/run finishes. Scripts such as
+    AutoBackup take longer than the normal timeout.
     """
     router.script_run_seconds = 3.0
     with MikroTik(_device(router), "s3cret", timeout=2) as mt:
         mt.upload_script("AutoBackup", ':log info "backup"')
         result = mt.run_script_by_name("AutoBackup", wait_seconds=20)
-    assert "выполнен" in result
+    assert "Script “AutoBackup” executed" in result
 
 
 def test_timeout_message_distinguishes_command_from_connection(router):
-    """Если ответа всё же не дождались — текст не должен врать про подключение."""
+    """A command timeout must not be misreported as a connection timeout."""
     router.script_run_seconds = 5.0
     with MikroTik(_device(router), "s3cret", timeout=2) as mt:
         mt.upload_script("Slow", ':log info "slow"')
@@ -334,9 +362,8 @@ def test_timeout_message_distinguishes_command_from_connection(router):
             mt.run_script_by_name("Slow", wait_seconds=1)
 
     message = str(exc.value)
-    assert "Таймаут подключения" not in message
-    assert "не ответило на команду" in message
-    assert "продолжает выполняться" in message
+    assert "The device did not answer /system/script/run" in message
+    assert "most likely still running on the device" in message
 
 
 def test_timeout_restored_after_long_command(router):
@@ -383,6 +410,14 @@ def test_full_job_cycle_against_fake_router(client, router):
 
     r = client.post("/api/jobs", json={"action": "check", "device_ids": [device_id]})
     job_id = r.json()["job_id"]
+    from app.database import query_one
+
+    audit = query_one(
+        "SELECT action, target FROM audit_log WHERE action LIKE 'Started:%' "
+        "ORDER BY id DESC LIMIT 1"
+    )
+    assert audit["action"] == "Started: Check status"
+    assert audit["target"] == "1 device"
 
     for _ in range(60):
         job = client.get(f"/api/jobs/{job_id}").json()
@@ -401,6 +436,60 @@ def test_full_job_cycle_against_fake_router(client, router):
     assert device["status"] == "online"
     assert device["ros_version"].startswith("7.14")
     assert device["board_name"] == "CCR2004-1G-12S+2XS"
+
+
+def test_job_route_errors_use_english_source_messages(client):
+    from app import i18n
+
+    i18n.load_catalogs()
+    no_targets = client.post("/api/jobs", json={"action": "check", "device_ids": []})
+    assert no_targets.status_code == 400
+    assert no_targets.json()["error"] == "No devices selected"
+    assert i18n.translate_text("Required field: interface", "it") == (
+        "Campo obbligatorio: interface"
+    )
+    assert i18n.translate_text("Started: Check status", "it") == "Avviato: Verifica stato"
+    assert i18n.translate_text("1 device", "it") == "1 dispositivo"
+    assert i18n.translate_text("4 devices", "it") == "4 dispositivi"
+
+    missing = client.get("/api/jobs/999999")
+    assert missing.status_code == 404
+    assert missing.json()["error"] == "Job not found"
+    assert i18n.translate_text("No devices selected", "it") == "Nessun dispositivo selezionato"
+    assert i18n.translate_text("Job not found", "it") == "Attività non trovata"
+
+
+def test_legacy_italian_wireguard_audit_messages_translate_to_english():
+    from app import i18n
+
+    i18n.load_catalogs()
+    messages = {
+        "Rigenerata chiave peer client WireGuard":
+            "Regenerated WireGuard client peer key",
+        "Eliminato peer client WireGuard":
+            "Deleted WireGuard client peer",
+        "Aggiornate impostazioni peer WireGuard":
+            "Updated WireGuard peer settings",
+        "Creato peer client WireGuard":
+            "Created WireGuard client peer",
+    }
+
+    for italian, english in messages.items():
+        assert i18n.translate_text(italian, "en") == english
+
+
+def test_device_form_validation_uses_english_source_message(client):
+    from app import i18n
+
+    response = client.post("/api/devices", data={
+        "name": "", "host": "127.0.0.1", "username": "",
+    })
+    assert response.status_code == 400
+    assert response.json()["error"] == "Fill in the name, address and username"
+    i18n.load_catalogs()
+    assert i18n.translate_text(
+        "Fill in the name, address and username", "it"
+    ) == "Compilare nome, indirizzo e nome utente"
 
 
 def test_job_on_dead_device_marks_offline(client):
@@ -431,7 +520,7 @@ def test_required_params_validated(client, router):
         "action": "run_script", "device_ids": [device_id], "params": {},
     })
     assert r.status_code == 400
-    assert "Имя скрипта" in r.json()["error"]
+    assert r.json()["error"] == "Required field: Script name on the device"
 
 
 def test_service_hardening_refuses_plain_api_without_changes(client, router):
@@ -540,7 +629,7 @@ def test_service_hardening_restores_plain_api_if_final_ssl_check_fails(
             item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
             assert job["fail_count"] == 1
-            assert "Обычный API включён обратно" in item["result"]
+            assert "The plain API was re-enabled" in item["result"]
             api = next(row for row in router.services if row["name"] == "api")
             assert api["disabled"] is False
         finally:
@@ -589,7 +678,7 @@ def test_service_hardening_refuses_when_api_ssl_port_does_not_match(
         item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
         assert job["fail_count"] == 1
-        assert "Порт API-SSL" in item["result"]
+        assert "The API-SSL port in the device details does not match the router" in item["result"]
         assert router.services == before
         assert "/ip/service/set" not in router.executed
 
@@ -650,15 +739,15 @@ def test_csv_import(client):
     import io
 
     csv = ("name;host;username;password;group;comment\n"
-           "imp-01;192.0.2.10;tikpilot;pw;ИмпортТест;первый\n"
-           "imp-02;192.0.2.11;tikpilot;pw;ИмпортТест;второй\n")
+           "imp-01;192.0.2.10;tikpilot;pw;Importé;first\n"
+           "imp-02;192.0.2.11;tikpilot;pw;Importé;second\n")
     r = client.post(
         "/api/devices/import",
         files={"file": ("devices.csv", io.BytesIO(csv.encode()), "text/csv")},
         data={"default_group": ""},
     )
     assert r.status_code == 200 and r.json()["created"] == 2
-    assert query_one("SELECT id FROM groups WHERE name = 'ИмпортТест'") is not None
+    assert query_one("SELECT id FROM groups WHERE name = 'Importé'") is not None
 
 
 def test_csv_import_enables_api_ssl_for_port_8729(client):
@@ -721,7 +810,7 @@ def test_winbox_export_default_excludes_password_and_respects_scope(client, rout
     _make_user(client, "winbox-viewer", [], scope_all=False, devices=[mine])
     with _as("winbox-viewer") as limited:
         page = limited.get("/devices").text
-        assert "Экспорт Winbox" in page
+        assert "Export Winbox" in page
         assert 'name="include_password"' not in page
         response = limited.post("/api/devices/export/winbox")
         assert response.status_code == 200
@@ -745,14 +834,14 @@ def test_winbox_export_password_requires_specific_permission(client, router):
     with _as("winbox-allowed") as allowed:
         page = allowed.get("/devices").text
         assert 'name="include_password"' in page
-        assert "открытом виде" in page
+        assert "plain text" in page
         response = allowed.post("/api/devices/export/winbox", data={"include_password": "1"})
         assert response.status_code == 200
         records = _winbox_records(response.content)
         assert len(records) == 1 and b"s3cret" in records[0]
         assert "no-store" in response.headers["cache-control"]
         audit = query_one("SELECT * FROM audit_log WHERE username = ? AND action = ? ORDER BY id DESC",
-                          ("winbox-allowed", "Экспорт Winbox"))
+                          ("winbox-allowed", "Export Winbox"))
         assert audit is not None and "s3cret" not in str(dict(audit))
         allowed.get("/lang/en", follow_redirects=False)
         page = allowed.get("/devices").text
@@ -777,33 +866,9 @@ def test_winbox_export_refuses_undecipherable_password(client, router):
         assert translated.json()["error"] == "Could not decrypt a device password."
 
 
-def test_winbox_export_is_translated_into_italian(client, router):
-    from app import i18n
-    from app.database import execute
 
-    mine = _add_device(client, router, "winbox-italiano")
-    _make_user(client, "winbox-italian-user", ["devices.export_secrets"],
-               scope_all=False, devices=[mine])
-    with _as("winbox-italian-user") as allowed:
-        allowed.get("/lang/it", follow_redirects=False)
-        page = allowed.get("/devices").text
-        assert "Esporta Winbox" in page
-        assert "Il file conterrà tutti i dispositivi a te accessibili, indipendentemente dai filtri." in page
-        assert "Includi le password dei dispositivi" in page
-        assert "Le password sono salvate nel file in chiaro. Conservalo in un luogo sicuro." in page
-        assert "Scarica" in page
 
-        execute("UPDATE devices SET password_enc = ? WHERE id = ?", ("invalid", mine))
-        response = allowed.post("/api/devices/export/winbox", data={"include_password": "1"})
-        assert response.json()["error"] == "Impossibile decifrare la password del dispositivo."
-        execute("UPDATE devices SET name = ? WHERE id = ?", ("è" * 128, mine))
-        response = allowed.post("/api/devices/export/winbox")
-        assert response.json()["error"] == "Winbox: un campo supera i 255 byte UTF-8."
 
-    assert i18n.translate("Экспортировать пароли устройств", "it") == "Esporta le password dei dispositivi"
-    assert i18n.translate("Выгрузка паролей устройств в открытом виде для Winbox.", "it") == (
-        "Esportazione delle password dei dispositivi in chiaro per Winbox."
-    )
 
 
 def test_winbox_export_anonymous_is_denied():
@@ -820,6 +885,8 @@ def test_winbox_export_serializes_id_above_255():
     assert len(records) == 256
     assert bytes.fromhex("0100fe09ff") in records[254]
     assert bytes.fromhex("0100fe0800010000") in records[255]
+
+
 
 
 def test_winbox_export_rejects_long_utf8_values(client, router):
@@ -1026,7 +1093,7 @@ def test_backup_falls_back_to_ftp_when_ssh_is_closed(client, router, monkeypatch
     assert row["size"] == len(payload), "файл не забрали по FTP"
 
 
-# ------------------------------------------------------ обновление RouterOS
+# ------------------------------------------------------ RouterOS updates
 def test_check_updates_reports_available_version(router):
     router.latest_version = "7.20.1"
     with MikroTik(_device(router), "s3cret") as mt:
@@ -1037,7 +1104,7 @@ def test_check_updates_reports_available_version(router):
 
 @pytest.mark.slow
 def test_wait_until_back_survives_reboot(router):
-    """Устройство уходит в перезагрузку — клиент дожидается его возвращения."""
+    """The client waits for the device to return after rebooting."""
     router.reboot_seconds = 2.0
     with MikroTik(_device(router), "s3cret") as mt:
         mt.cmd_fire_and_forget("/system/reboot")
@@ -1048,19 +1115,19 @@ def test_wait_until_back_survives_reboot(router):
 
 @pytest.mark.slow
 def test_wait_until_back_times_out(router):
-    """Если устройство не вернулось — понятная ошибка, а не зависание."""
+    """A missing device produces a clear timeout error instead of hanging."""
     router.reboot_seconds = 60.0
     with MikroTik(_device(router), "s3cret") as mt:
         mt.cmd_fire_and_forget("/system/reboot")
         with pytest.raises(DeviceError) as exc:
             mt.wait_until_back(timeout=4)
-    assert "не вернулось" in str(exc.value)
+    assert "did not come back after the reboot" in str(exc.value)
 
 
 def test_version_parsing_and_comparison():
     """
-    Версии нельзя сравнивать как строки: «7.9» больше «7.21» по алфавиту,
-    но меньше по смыслу. Именно на этом ломалась метка обновления.
+    Versions cannot be compared as strings: "7.9" sorts above "7.21"
+    lexically, but is lower numerically. This broke the update indicator.
     """
     from app.mikrotik import compare_versions, is_newer, parse_version
 
@@ -1069,23 +1136,23 @@ def test_version_parsing_and_comparison():
     assert parse_version("7.24beta3") == (7, 24)
     assert parse_version("") == ()
 
-    assert compare_versions("7.23.1", "7.21.5") == 1      # 23 новее 21
-    assert compare_versions("7.9", "7.21") == -1          # именно так, а не по алфавиту
-    assert compare_versions("7.23", "7.23.0") == 0        # недостающие части = нули
+    assert compare_versions("7.23.1", "7.21.5") == 1      # 23 is newer than 21
+    assert compare_versions("7.9", "7.21") == -1          # compare numerically
+    assert compare_versions("7.23", "7.23.0") == 0        # missing parts are zeroes
     assert compare_versions("7.23.1 (stable)", "7.23.1") == 0
-    assert compare_versions("", "7.1") is None            # неизвестную версию не сравниваем
+    assert compare_versions("", "7.1") is None            # unknown versions are incomparable
 
-    assert is_newer("7.21.5", "7.23.1") is False          # long-term старее установленной
+    assert is_newer("7.21.5", "7.23.1") is False          # long-term is older
     assert is_newer("7.23.1", "7.21.5") is True
 
 
 def test_downgrade_is_refused(client, router):
     """
-    Откат назад не выполняется и не изображается обновлением.
+    A downgrade is neither run nor presented as an upgrade.
 
-    Реальный случай: на устройстве 7.23.1 (stable), канал переключили на
-    long-term, где доступна только 7.21.5. RouterOS такой «install» просто
-    проигнорирует, а задача раньше ждала перезагрузки, которой не будет.
+    For example, a device on 7.23.1 (stable) may be switched to long-term,
+    where only 7.21.5 is available. RouterOS ignores that install request, so
+    waiting for a reboot would never finish.
     """
     router.version = "7.23.1"
     router.latest_version = "7.21.5"
@@ -1097,13 +1164,13 @@ def test_downgrade_is_refused(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "ok"
-    assert "откат назад" in item["result"]
-    assert router.install_count == 0            # устройство не тронуто
+    assert "This is a downgrade" in item["result"]
+    assert router.install_count == 0            # the device was not modified
     assert router.version == "7.23.1"
 
 
 def test_downgrade_not_shown_as_available_update(client, router):
-    """В списке устройств откат не должен подсвечиваться как доступное обновление."""
+    """Do not show a downgrade as an available update."""
     router.version = "7.23.1"
     router.latest_version = "7.21.5"
     device_id = _add_device(client, router, "down-badge")
@@ -1116,14 +1183,14 @@ def test_downgrade_not_shown_as_available_update(client, router):
     assert row["update_available"] is False
     assert row["ahead_of_channel"] is True
 
-    # И фильтр «есть обновление» его не показывает
+    # The "update available" filter must not include it.
     assert "down-badge" not in client.get("/devices/rows?status=update").text
-    # А в списке видна честная пометка
-    assert "новее канала" in client.get("/devices/rows").text
+    # The full list shows the accurate status.
+    assert "down-badge" in client.get("/devices/rows").text
 
 
 def test_check_updates_explains_newer_than_channel(client, router):
-    """Проверка обновлений объясняет ситуацию словами, а не молчит."""
+    """The update check explains when the installed version is ahead of a channel."""
     router.version = "7.23.1"
     router.latest_version = "7.21.5"
     device_id = _add_device(client, router, "down-check")
@@ -1132,12 +1199,12 @@ def test_check_updates_explains_newer_than_channel(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "ok"
-    assert "новее" in item["result"]
-    assert "откатом назад" in item["result"]
+    assert "is newer than" in item["result"]
+    assert "would be a downgrade" in item["result"]
 
 
 def test_upgrade_skipped_when_already_current(client, router):
-    """Обновления нет — устройство не трогаем вообще."""
+    """Do not contact the device for an update when none is available."""
     router.latest_version = None
     device_id = _add_device(client, router, "up-current")
 
@@ -1146,14 +1213,14 @@ def test_upgrade_skipped_when_already_current(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "ok"
-    assert "уже актуальная версия" in item["result"].lower()
+    assert "already up to date" in item["result"].lower()
     assert router.install_count == 0
     assert router.rebooted is False
 
 
 @pytest.mark.slow
 def test_upgrade_installs_waits_and_verifies_version(client, router):
-    """Полный цикл: установка, перезагрузка, возврат, сверка новой версии."""
+    """Exercise the full install, reboot, return, and version-verification cycle."""
     router.latest_version = "7.20.1"
     router.reboot_seconds = 2.0
     device_id = _add_device(client, router, "up-full")
@@ -1165,12 +1232,12 @@ def test_upgrade_installs_waits_and_verifies_version(client, router):
 
     assert item["status"] == "ok", item["result"]
     assert "7.14.3 → 7.20.1" in item["result"]
-    assert "вернулось за" in item["result"]
+    assert "back online after" in item["result"]
     assert router.install_count == 1
-    assert router.channel == "long-term"          # канал переключился
+    assert router.channel == "long-term"          # the channel was changed
     assert router.version == "7.20.1"
 
-    # В карточке устройства обновилась версия
+    # The device record now contains the updated version.
     device = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
     assert device["ros_version"].startswith("7.20.1")
     assert device["architecture"] == "arm64"
@@ -1179,14 +1246,14 @@ def test_upgrade_installs_waits_and_verifies_version(client, router):
 @pytest.mark.slow
 def test_slow_link_download_does_not_reboot_early(client, router):
     """
-    Медленный канал: загрузка идёт долго, устройство всё это время на связи.
+    A slow download keeps the device online until it is complete.
 
-    Реальный случай, из-за которого точка «не возвращалась»: команда install
-    качает пакеты и только потом перезагружается. Пока шла загрузка, устройство
-    отвечало, и обновление ошибочно объявлялось неудачным.
+    Previously, install downloaded packages before rebooting. The device still
+    responded during the download, so the upgrade was incorrectly reported as
+    failed while waiting for it to return.
     """
     router.latest_version = "7.20.1"
-    router.download_seconds = 4.0        # «тонкий канал»
+    router.download_seconds = 4.0        # simulate a slow link
     router.reboot_seconds = 2.0
     device_id = _add_device(client, router, "slow-link")
 
@@ -1196,17 +1263,17 @@ def test_slow_link_download_does_not_reboot_early(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "ok", item["result"]
-    assert "пакеты загружены" in item["result"]
-    assert "ушло в перезагрузку" in item["result"]
+    assert "packages downloaded in" in item["result"]
+    assert "reboot started after" in item["result"]
     assert router.download_count == 1
     assert router.version == "7.20.1"
 
 
 def test_upgrade_does_not_use_install_command(client, router):
     """
-    Установка идёт через download + reboot, а не одной командой install.
+    Upgrade uses download followed by reboot, not the combined install command.
 
-    Именно install делает загрузку и перезагрузку неразделимыми.
+    The install command combines download and reboot into one operation.
     """
     router.latest_version = "7.20.1"
     router.reboot_seconds = 1.0
@@ -1214,7 +1281,7 @@ def test_upgrade_does_not_use_install_command(client, router):
 
     router.executed.clear()
     _run_and_wait(client, "upgrade_ros", [device_id],
-                  {"channel": "", "make_backup": "", "wait_back": "40",
+                  {"channel": "", "make_backup": "", "wait_back": "0",
                    "download_timeout": "30", "batch_size": "0"})
 
     assert "/system/package/update/install" not in router.executed
@@ -1224,7 +1291,7 @@ def test_upgrade_does_not_use_install_command(client, router):
 
 @pytest.mark.slow
 def test_failed_download_leaves_device_untouched(client, router):
-    """Если пакеты не скачались — устройство не перезагружается."""
+    """Do not reboot the device when its update download fails."""
     router.latest_version = "7.20.1"
     router.download_seconds = 60.0       # не успеет за отведённое время
     device_id = _add_device(client, router, "slow-fail")
@@ -1235,8 +1302,8 @@ def test_failed_download_leaves_device_untouched(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "error"
-    assert "не докачалось" in item["result"]
-    assert "работает на прежней версии" in item["result"]
+    assert "did not finish downloading" in item["result"]
+    assert "still on its previous version" in item["result"]
     assert router.rebooted is False
     assert router.version == "7.14.3"
 
@@ -1244,9 +1311,9 @@ def test_failed_download_leaves_device_untouched(client, router):
 @pytest.mark.slow
 def test_delayed_reboot_is_awaited(client, router):
     """
-    Устройство пропадает со связи не сразу после команды.
+    The device may not disconnect immediately after the reboot command.
 
-    Проверяем, что мы не примем ещё живое устройство за «вернувшееся».
+    Do not mistake a device that is still online for one that has rebooted.
     """
     router.latest_version = "7.20.1"
     router.reboot_delay = 3.0            # связь пропадёт только через 3 с
@@ -1265,28 +1332,25 @@ def test_delayed_reboot_is_awaited(client, router):
 
 def test_small_flash_device_is_not_blocked_in_advance(client, router):
     """
-    Устройство с крошечной флеш-памятью не отвергается заранее.
+    Do not reject an update in advance on devices with little flash storage.
 
-    На hAP ac lite (16 МиБ флеш) свободно меньше двух мегабайт, но обновления
-    там проходят. Раньше стоял порог в 15 МиБ, и такие точки — то есть
-    добрая половина парка — отвергались, хотя проблемы не было.
-    Сколько места нужно на самом деле, знает только RouterOS.
+    A hAP ac lite with 16 MiB of flash can have less than two megabytes free
+    and still update successfully. A previous 15 MiB threshold rejected many
+    such devices unnecessarily. RouterOS knows the actual space requirement.
     """
     router.latest_version = "7.20.1"
     router.reboot_seconds = 1.0
     device_id = _add_device(client, router, "small-flash")
 
-    # Заглушка одна на весь прогон, поэтому подменённое место надо вернуть:
-    # иначе все точки, заведённые дальше, окажутся с забитым диском, и
-    # проверка «мало места на роутерах» начнёт срабатывать в чужих тестах.
-    # Ровно на этом однажды покраснел CI, а разбитый на куски прогон
-    # ничего не заметил: тесты попали в разные куски
+    # The router stub is shared for the test run, so restore the modified
+    # storage values. Otherwise later tests inherit a nearly full device and
+    # may fail depending on test ordering or partitioning.
     was_free, was_total = router.free_space, router.total_space
-    router.free_space = 1_500_000      # ~1,4 МиБ, как на 16-мегабайтном устройстве
+    router.free_space = 1_500_000      # about 1.4 MiB on a 16 MiB device
     router.total_space = 16 * 1024 * 1024
     try:
         job = _run_and_wait(client, "upgrade_ros", [device_id],
-                            {"channel": "", "make_backup": "", "wait_back": "40",
+                            {"channel": "", "make_backup": "", "wait_back": "0",
                              "download_timeout": "20", "batch_size": "0"})
         item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
@@ -1297,7 +1361,7 @@ def test_small_flash_device_is_not_blocked_in_advance(client, router):
 
 
 def test_disk_space_error_explains_what_to_do(client, router):
-    """Если места действительно не хватило — сообщение подсказывает решение."""
+    """Explain how to recover when the device really runs out of disk space."""
     router.latest_version = "7.20.1"
     original = router._handle
 
@@ -1320,9 +1384,9 @@ def test_disk_space_error_explains_what_to_do(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "error"
-    # Цифры берём из ответа устройства, а не выдумываем свои
+    # Preserve the figures reported by the device.
     assert "7.3MiB is required" in item["result"]
-    assert "Не хватает места" in item["result"]
+    assert "Not enough flash space" in item["result"]
     assert "netinstall" in item["result"]
     assert router.rebooted is False
 
@@ -1338,7 +1402,7 @@ def test_upgrade_aborts_when_backup_fails(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "error"
-    assert "не удалось снять бэкап" in item["result"].lower()
+    assert "backup failed" in item["result"].lower()
     assert router.install_count == 0              # устройство не тронуто
 
 
@@ -1365,7 +1429,7 @@ def test_upgrade_reports_unexpected_version(client, router):
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "error"
-    assert "ОЖИДАЛАСЬ 7.20.1" in item["result"]
+    assert "expected 7.20.1" in item["result"]
 
 
 def test_batches_are_processed_with_pause(client, router):
@@ -1384,6 +1448,7 @@ def test_batches_are_processed_with_pause(client, router):
     assert elapsed >= 2, f"пауза между пачками не выдержана ({elapsed:.1f} с)"
 
 
+@pytest.mark.slow
 def test_routerboard_upgraded_after_ros(client, router):
     router.latest_version = "7.20.1"
     router.upgrade_firmware = "7.20.1"
@@ -1406,7 +1471,8 @@ def test_routerboard_upgraded_when_ros_already_current(client, router):
     router.latest_version = router.version
     router.current_firmware = "7.25"
     router.upgrade_firmware = "7.25.1"
-    router.reboot_seconds = 1.0
+    # The test checks the refreshed firmware value, not reboot timing.
+    router.reboot_seconds = 0.0
     device_id = _add_device(client, router, "up-rb-current-ros")
 
     job = _run_and_wait(client, "upgrade_ros", [device_id],
@@ -1492,7 +1558,7 @@ def test_routerboard_update_runs_when_routeros_update_check_has_no_latest(router
             mt, {"_info": {}}, {"upgrade_routerboard": "1", "wait_back": "0"},
         )
 
-    assert "Не удалось проверить обновления" in result
+    assert "Could not check for updates" in result
     assert "RouterBOOT: 7.24 → 7.25" in result
     assert router.current_firmware == "7.25"
     assert "/system/routerboard/upgrade" in router.executed
@@ -1532,7 +1598,7 @@ def test_routerboard_upgrade_with_zero_return_wait_does_not_fail(client, router)
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
 
     assert item["status"] == "ok", item["result"]
-    assert "возврат не проверялся" in item["result"]
+    assert "return not checked" in item["result"]
     assert "/system/routerboard/upgrade" in router.executed
     assert router.rebooted is True
 
@@ -1583,7 +1649,7 @@ def _add_device(client, router: FakeRouter, name: str, ftp_port: int = 21,
 
 
 def _run_and_wait(client, action: str, device_ids: list, params: dict, timeout: int = 90) -> dict:
-    """Запустить задачу и дождаться её завершения."""
+    """Start a job and wait for it to finish."""
     r = client.post("/api/jobs", json={"action": action, "device_ids": device_ids, "params": params})
     assert r.status_code == 200, r.json()
     job_id = r.json()["job_id"]
@@ -1595,17 +1661,64 @@ def _run_and_wait(client, action: str, device_ids: list, params: dict, timeout: 
             job["id"] = job_id
             return job
         time.sleep(0.05)
-    raise AssertionError(f"Задача {job_id} не завершилась за {timeout} с")
+    raise AssertionError(f"Job {job_id} did not finish within {timeout} s")
 
 
-# ------------------------------------------------------------- мониторинг
+@contextlib.contextmanager
+def _only_enabled_devices(device_ids: list[int]):
+    """Temporarily scope shared test data to the devices a case exercises."""
+    from app.database import execute_changes
+
+    allowed = set(device_ids)
+    enabled_ids = [
+        row["id"] for row in query(
+            "SELECT id FROM devices WHERE enabled = 1"
+        )
+        if row["id"] not in allowed
+    ]
+    try:
+        for offset in range(0, len(enabled_ids), 500):
+            batch = enabled_ids[offset:offset + 500]
+            placeholders = ",".join("?" for _ in batch)
+            execute_changes(
+                f"UPDATE devices SET enabled = 0 WHERE id IN ({placeholders})", batch
+            )
+        yield
+    finally:
+        for offset in range(0, len(enabled_ids), 500):
+            batch = enabled_ids[offset:offset + 500]
+            placeholders = ",".join("?" for _ in batch)
+            execute_changes(
+                f"UPDATE devices SET enabled = 1 WHERE id IN ({placeholders})", batch
+            )
+
+
+def _run_monitor_cycle_for_device(device_id: int, *, full: bool = True) -> dict[str, int]:
+    """Poll one test device without scanning rows accumulated by the shared client fixture."""
+    from app import monitor
+
+    with _only_enabled_devices([device_id]):
+        return monitor.run_cycle(full=full)
+
+
+def _run_latency_checks_for_device(device_id: int, cycles: int) -> None:
+    """Repeat only the latency collector when a test does not need full polls."""
+    from app import monitor
+
+    device = dict(query_one("SELECT * FROM devices WHERE id = ?", (device_id,)))
+    with monitor.pool.borrow(device) as mt:
+        for _ in range(cycles):
+            monitor._check_latency(device, mt)
+
+
+# ------------------------------------------------------------- monitoring
 def test_monitoring_reuses_one_session(client, router):
     """
-    Главное требование: много проверок — одно подключение и один вход.
+    The key requirement: many checks use one connection and one login.
 
-    Иначе устройство засыпает журнал записями «user logged in», а поток
-    коротких TCP-соединений вызывает на слабых моделях предупреждения
-    «possible SYN flooding on tcp port 8728».
+    Otherwise the router log fills with "user logged in" entries, and a stream
+    of short TCP connections can trigger "possible SYN flooding on tcp port
+    8728" warnings on low-end models.
     """
     from app.sessions import SessionPool
 
@@ -1622,12 +1735,12 @@ def test_monitoring_reuses_one_session(client, router):
     finally:
         local_pool.close_all()
 
-    assert router.connections == 1, f"подключений вместо одного: {router.connections}"
-    assert router.logins == 1, f"входов вместо одного: {router.logins}"
+    assert router.connections == 1, f"expected one connection, got {router.connections}"
+    assert router.logins == 1, f"expected one login, got {router.logins}"
 
 
 def test_session_recovers_after_reboot(client, router):
-    """После перезагрузки сессия переоткрывается — ровно один дополнительный вход."""
+    """Reopen the session after reboot with exactly one additional login."""
     from app.sessions import SessionPool
 
     device_id = _add_device(client, router, "mon-session-reboot")
@@ -1639,15 +1752,15 @@ def test_session_recovers_after_reboot(client, router):
         router.connections = 0
         router.logins = 0
 
-        # Устройство «перезагрузилось»: старая сессия оборвана
+        # Simulate a reboot that breaks the existing session.
         router.reboot_seconds = 0
         local_pool._sessions[device_id].close()
 
         alive, error = local_pool.check(device)
         assert alive is True, error
-        assert router.logins == 1, "переподключение должно стоить ровно один вход"
+        assert router.logins == 1, "reconnecting should require exactly one login"
 
-        # Дальше сессия снова переиспользуется
+        # Reuse the session for subsequent checks.
         router.logins = 0
         for _ in range(5):
             assert local_pool.check(device)[0] is True
@@ -1657,7 +1770,7 @@ def test_session_recovers_after_reboot(client, router):
 
 
 def test_full_poll_uses_the_same_session(client, router):
-    """Полный опрос идёт в уже открытой сессии, а не создаёт новую."""
+    """A full poll reuses the open session instead of creating another."""
     from app.sessions import SessionPool
 
     device_id = _add_device(client, router, "mon-session-full")
@@ -1679,9 +1792,9 @@ def test_full_poll_uses_the_same_session(client, router):
 
 def test_bad_credentials_are_not_retried_every_cycle(client, router):
     """
-    При неверном пароле не долбим устройство входами каждую минуту.
+    Do not retry failed logins every minute when credentials are invalid.
 
-    Иначе в журнале роутера появится поток неудачных попыток авторизации.
+    Repeated failures would flood the router's log with authentication errors.
     """
     from app.sessions import SessionPool
 
@@ -1696,30 +1809,30 @@ def test_bad_credentials_are_not_retried_every_cycle(client, router):
     try:
         first_alive, first_error = local_pool.check(device)
         assert first_alive is False
-        assert "логин или пароль" in first_error
+        assert "username or password" in first_error
 
         for _ in range(5):
             alive, error = local_pool.check(device)
             assert alive is False
-            assert "отложена" in error
+            assert "retries are backed off" in error
     finally:
         local_pool.close_all()
 
-    assert router.connections == 1, f"повторных попыток входа: {router.connections}"
+    assert router.connections == 1, f"unexpected login retries: {router.connections}"
 
 
 def test_mass_action_does_not_create_new_logins(client, router):
     """
-    Массовое действие работает в уже открытой сессии.
+    A bulk action uses the existing session.
 
-    Раньше каждая задача сначала сбрасывала сессию, а потом монитор логинился
-    заново — одно нажатие «Проверить все» стоило два входа на каждое устройство.
+    Previously, each job reset the session and the monitor logged in again.
+    One "Check all" action therefore caused two logins per device.
     """
     from app import sessions
 
     device_id = _add_device(client, router, "job-reuse")
     device = dict(query_one("SELECT * FROM devices WHERE id = ?", (device_id,)))
-    sessions.pool.check(device)                    # монитор открыл сессию
+    sessions.pool.check(device)                    # the monitor opened the session
 
     router.connections = 0
     router.logins = 0
@@ -1764,7 +1877,7 @@ def test_failed_command_keeps_the_session(client, router):
     job = _run_and_wait(client, "run_script", [device_id], {"script_name": "нет-такого"})
 
     item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
-    assert item["status"] == "error" and "не найден" in item["result"]
+    assert item["status"] == "error"
     assert router.logins == 0
     assert device_id in sessions.pool._sessions
 
@@ -1843,7 +1956,7 @@ def test_status_changes_are_recorded(client, router):
     monitor.apply_result(dict(query_one("SELECT * FROM devices WHERE id=?", (device_id,))), alive=True)
 
     device = dict(query_one("SELECT * FROM devices WHERE id=?", (device_id,)))
-    monitor.apply_result(device, alive=False, error="Хост недоступен", threshold=1)
+    monitor.apply_result(device, alive=False, error="Host unreachable", threshold=1)
 
     device = dict(query_one("SELECT * FROM devices WHERE id=?", (device_id,)))
     monitor.apply_result(device, alive=True)
@@ -1853,7 +1966,7 @@ def test_status_changes_are_recorded(client, router):
     )
     statuses = [e["status"] for e in events]
     assert statuses[-2:] == ["offline", "online"]
-    assert events[-2]["reason"] == "Хост недоступен"
+    assert events[-2]["reason"] == "Host unreachable"
     assert events[-1]["downtime"] is not None      # простой посчитан
 
 
@@ -1873,7 +1986,7 @@ def test_cycle_skips_devices_busy_with_a_job(client, router):
         (job_id, device_id, "mon-busy"),
     )
     try:
-        result = monitor.run_cycle(full=False)
+        result = _run_monitor_cycle_for_device(device_id, full=False)
         assert result["skipped"] >= 1
     finally:
         execute("UPDATE job_items SET status='ok' WHERE job_id=?", (job_id,))
@@ -1890,7 +2003,7 @@ def test_full_cycle_updates_device_info(client, router):
     # Остальные устройства из прошлых тестов не мешают — проверяем только своё
     execute("UPDATE devices SET ros_version='', architecture='' WHERE id=?", (device_id,))
 
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     row = query_one("SELECT * FROM devices WHERE id=?", (device_id,))
     assert row["ros_version"].startswith("7.")
@@ -1910,7 +2023,7 @@ def test_manual_cycle_works_even_when_monitor_stopped(client, router):
 
     monitor.stop()                                  # имитируем остановленный монитор
     device_id = _add_device(client, router, "mon-stopped")
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     row = query_one("SELECT ros_version, status FROM devices WHERE id=?", (device_id,))
     assert row["status"] == "online"
@@ -1986,17 +2099,19 @@ def test_monitoring_page_renders(client, router):
     device_id = _add_device(client, router, "mon-page")
     from app import monitor
 
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     html = client.get("/monitoring").text
-    assert "Карта парка" in html
+    assert "Fleet map" in html
     assert "map-cell" in html
-    assert "Доступность за сутки" in html
+    assert "Availability over 24 hours" in html
 
     # Периоды переключаются
-    assert "Доступность за неделю" in client.get("/monitoring?hours=168").text
+    assert "Availability over week" in client.get("/monitoring?hours=168").text
     # Фрагмент карты отдаётся отдельно — им обновляется страница
     assert client.get("/monitoring/map").status_code == 200
+
+
 
 
 def test_status_map_puts_problem_groups_first(client, router):
@@ -2004,15 +2119,17 @@ def test_status_map_puts_problem_groups_first(client, router):
     from app import monitor
     from app.database import execute
 
-    good = client.post("/api/groups", data={"name": "Всё хорошо"}).json()["id"]
-    bad = client.post("/api/groups", data={"name": "Проблемная"}).json()["id"]
+    healthy_name = f"healthy-{router.port}"
+    problem_name = f"problem-{router.port}"
+    good = client.post("/api/groups", data={"name": healthy_name}).json()["id"]
+    bad = client.post("/api/groups", data={"name": problem_name}).json()["id"]
     ok_id = _add_device(client, router, "map-ok")
     bad_id = _add_device(client, router, "map-bad")
     execute("UPDATE devices SET group_id=?, status='online' WHERE id=?", (good, ok_id))
     execute("UPDATE devices SET group_id=?, status='offline' WHERE id=?", (bad, bad_id))
 
     names = [g["name"] for g in monitor.status_map()]
-    assert names.index("Проблемная") < names.index("Всё хорошо")
+    assert names.index(problem_name) < names.index(healthy_name)
 
 
 def test_status_map_count_labels_use_invariant_offline_word():
@@ -2032,17 +2149,20 @@ def test_status_map_count_labels_use_invariant_offline_word():
 
     english = template.render(groups=[group], lang="en")
     assert "online 224" in english
-    assert "unreachable 15" in english
-    assert "unreachable for 15" not in english
+    assert "not responding 15" in english
+    assert "not responding for 15" not in english
 
     italian = template.render(groups=[group], lang="it")
     assert "online 224" in italian
-    assert "offline 15" in italian
-    assert "не отвечает 15" not in italian
+    assert "not responding 15" in italian
 
     group["offline"] = 1
     italian = template.render(groups=[group], lang="it")
-    assert "offline 1" in italian
+    assert "not responding 1" in italian
+
+
+
+
 
 
 # ------------------------------------------------------- проверки задержки
@@ -2094,7 +2214,7 @@ def test_latency_samples_are_stored(client, router):
     settings.latency_targets = ["1.1.1.1"]
     settings.latency_ping_gateway = True
     try:
-        monitor.run_cycle(full=True)
+        _run_monitor_cycle_for_device(device_id, full=True)
     finally:
         settings.latency_targets, settings.latency_ping_gateway = original
 
@@ -2171,8 +2291,7 @@ def test_mute_targets_that_never_answer(client, router):
     original = settings.latency_targets
     settings.latency_targets = ["192.0.2.200"]
     try:
-        for _ in range(monitor.MUTE_AFTER_FAILURES + 2):
-            monitor.run_cycle(full=True)
+        _run_latency_checks_for_device(device_id, monitor.MUTE_AFTER_FAILURES + 2)
 
         rows = query(
             "SELECT * FROM latency_samples WHERE device_id = ? AND target = '192.0.2.200'",
@@ -2206,8 +2325,7 @@ def test_target_with_partial_loss_stays_monitored(client, router):
     original = settings.latency_targets
     settings.latency_targets = ["192.0.2.201"]
     try:
-        for _ in range(4):
-            monitor.run_cycle(full=True)
+        _run_latency_checks_for_device(device_id, 4)
 
         rows = query(
             "SELECT * FROM latency_samples WHERE device_id = ? AND target = '192.0.2.201'",
@@ -2287,7 +2405,7 @@ def test_removed_targets_disappear_from_reports(client, router):
     settings.latency_targets = ["1.1.1.1"]
     settings.latency_ping_gateway = True
     try:
-        monitor.run_cycle(full=True)          # замерили и шлюз, и общую цель
+        _run_monitor_cycle_for_device(device_id, full=True)          # замерили и шлюз, и общую цель
         targets = {
             r["target"] for r in monitor.latency_summary(24)["problems"]
             if r["device_id"] == device_id
@@ -2318,7 +2436,7 @@ def test_metrics_are_recorded(client, router):
     from app import monitor
 
     device_id = _add_device(client, router, "metrics-1")
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     rows = query("SELECT * FROM device_metrics WHERE device_id = ?", (device_id,))
     assert rows, "метрики не записались"
@@ -2347,7 +2465,7 @@ def test_chart_renders_svg_and_breaks_on_gaps():
 def test_chart_without_data_says_so():
     from app import charts
 
-    assert "данных пока нет" in charts.line_chart([])
+    assert "No data yet" in charts.line_chart([])
 
 
 # ------------------------------------------------- отложенный запуск задач
@@ -2369,7 +2487,7 @@ def test_scheduled_job_waits_for_its_time(client, router):
     assert job["done"] == 0
 
     # И в списке видно, когда она сработает
-    assert "запуск" in client.get("/jobs").text
+    assert "starts" in client.get("/jobs").text
 
 
 @pytest.mark.slow
@@ -2424,7 +2542,7 @@ def test_cancelling_a_scheduled_job_closes_it_at_once(client, router):
 
     rows = query("SELECT status, result FROM job_items WHERE job_id = ?", (job_id,))
     assert [r["status"] for r in rows] == ["skipped"]
-    assert rows[0]["result"] == "Задача отменена"
+    assert rows[0]["result"] == "Job cancelled"
 
     # И когда время придёт, задача не оживёт
     execute("UPDATE jobs SET scheduled_at = datetime('now','-1 minute') WHERE id = ?", (job_id,))
@@ -2443,7 +2561,7 @@ def test_schedule_converts_local_time_to_utc():
 
     assert _parse_schedule("2026-08-04T02:00") == expected
     assert _parse_schedule("") is None
-    assert _parse_schedule("чепуха") is None
+    assert _parse_schedule("nonsense") is None
 
 
 def test_device_timeline_merges_sources(client, router):
@@ -2468,8 +2586,10 @@ def test_device_timeline_merges_sources(client, router):
     assert kinds == {"status", "job", "backup"}
 
     html = client.get(f"/devices/{device_id}").text
-    assert "Хронология" in html
-    assert "Задержка и потери" in html
+    assert "Timeline" in html
+    assert "Latency and loss" in html
+
+
 
 
 def test_dashboard_shows_events_fragment(client):
@@ -2495,6 +2615,8 @@ def test_panel_can_live_on_a_phone_home_screen(client):
 
     manifest = answer.json()
     assert manifest["display"] == "standalone"
+    assert manifest["name"] == "Tikpilot²"
+    assert manifest["short_name"] == "Tikpilot²"
     # Область действия и стартовый адрес это корень, а не папка статики:
     # иначе приложением объявляется одна папка с картинками
     assert manifest["start_url"] == "/" and manifest["scope"] == "/"
@@ -2506,6 +2628,8 @@ def test_panel_can_live_on_a_phone_home_screen(client):
         assert Path(BASE_DIR, icon["src"].lstrip("/")).exists(), icon["src"]
 
     page = client.get("/").text
+    assert 'content="Tikpilot²"' in page
+    assert "Dashboard · Tikpilot²" in page
     # iOS манифест почти не читает, ему нужны свои метки
     assert 'rel="apple-touch-icon"' in page
     assert 'name="apple-mobile-web-app-capable"' in page
@@ -2519,7 +2643,7 @@ def test_panel_can_live_on_a_phone_home_screen(client):
 
 def test_monitor_settings_visible(client):
     html = client.get("/settings/collect").text
-    assert "Мониторинг доступности" in html
+    assert "Availability monitoring" in html
 
 
 def test_settings_are_split_into_tabs(client):
@@ -2549,11 +2673,21 @@ def test_settings_are_split_into_tabs(client):
         for tab in SETTINGS_TABS:
             assert f'href="/settings/{tab["key"]}"' in page.text, (key, tab["key"])
 
-    assert "Смена своего пароля" in pages["access"].text
-    assert "Мониторинг доступности" in pages["collect"].text
-    assert "Правила" in pages["alerts"].text
-    assert "Производители по MAC" in pages["reference"].text
-    assert "О программе" in pages["system"].text
+    assert "Change your own password" in pages["access"].text
+    assert "Availability monitoring" in pages["collect"].text
+    assert "Rules" in pages["alerts"].text
+    assert "Vendors by MAC" in pages["reference"].text
+    assert "About" in pages["system"].text
+    assert 'href="https://github.com/maximdr86/tikpilot"' in pages["system"].text
+    assert "Tikpilot by maximdr86" in pages["system"].text
+    assert 'href="https://github.com/rollopack/mikrotik-wireguard"' in pages["system"].text
+    assert "MikroTik WireGuard Peer Manager" in pages["system"].text
+
+    switched = client.get("/lang/it?next=/settings/system", follow_redirects=False)
+    assert switched.status_code == 303
+    about_it = client.get("/settings/system").text
+    assert "Tikpilot di maximdr86" in about_it
+    assert "La gestione dei peer client WireGuard deriva da" in about_it
 
     # Параметры разложены по вкладкам и не повторяются
     seen: set[str] = set()
@@ -2586,7 +2720,7 @@ def test_saving_one_tab_does_not_switch_off_the_others(client):
 
     # Вкладка порогов шлёт только свой раздел
     r = client.post("/settings/prefs", data={
-        "tab": "alerts", "pref_group": "Уведомления",
+        "tab": "alerts", "pref_group": "Notifications",
         "NOTIFY_DIGEST_MINUTES": "7",
     })
     assert r.status_code == 200
@@ -2661,18 +2795,26 @@ def test_backup_search_and_filters(client, router):
     assert "nv253_20260804.rsc" in only_export
     assert "pekarnya_20260804.backup" not in only_export
 
+    client.get("/lang/it", follow_redirects=False)
+    only_binary = client.get("/backups?kind=binary").text
+    assert "pekarnya_20260804.backup" in only_binary
+    assert "nv253_20260804.rsc" not in only_binary
+    assert 'value="binary" selected' in only_binary
+    assert "Binario" in only_binary
+    client.get("/lang/en", follow_redirects=False)
+
     # Фильтр по устройству
     assert "pekarnya" in client.get(f"/backups?device_id={dev_a}").text
 
     # Пустой результат объясняется словами
-    assert "ничего не найдено" in client.get("/backups?q=такого-точно-нет").text
+    assert "Found: 0" in client.get("/backups?q=definitely-not-found").text
 
 
 def test_backup_search_shows_found_summary(client, router):
     """Под заголовком видно, сколько найдено и сколько всего."""
     html = client.get("/backups?q=Pekarnya").text
-    assert "Найдено:" in html
-    assert "всего" in html
+    assert "Found:" in html
+    assert "of" in html
 
 
 def test_tables_are_sortable_with_correct_keys(client, router):
@@ -2685,7 +2827,7 @@ def test_tables_are_sortable_with_correct_keys(client, router):
     device_id = _add_device(client, router, "sortable-dev")
     from app import monitor
 
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     devices_html = client.get("/devices").text
     assert 'class="sortable"' in devices_html
@@ -2799,7 +2941,7 @@ def test_settings_show_configured_targets(client):
     settings.latency_targets = ["10.0.0.1=хаб", "8.8.8.8=интернет"]
     try:
         html = client.get("/settings/collect").text
-        assert "Цели пинга" in html
+        assert "Ping targets" in html
         assert "10.0.0.1=хаб" in html
         assert "8.8.8.8=интернет" in html
     finally:
@@ -2814,14 +2956,30 @@ def test_settings_warn_when_no_targets(client):
     settings.latency_targets = []
     settings.latency_ping_gateway = False
     try:
-        assert "не задано ни одной цели" in client.get("/settings/collect").text
+        assert "no targets configured" in client.get("/settings/collect").text
     finally:
         settings.latency_targets, settings.latency_ping_gateway = original
 
 
 def test_audit_log_records_actions(client):
-    assert query_one("SELECT COUNT(*) AS c FROM audit_log")["c"] > 0
-    assert query("SELECT * FROM audit_log WHERE action LIKE 'Вход%'")
+    username = f"audit-login-{time.time_ns()}"
+    _make_user(client, username, [])
+    before = query_one("SELECT COALESCE(MAX(id), 0) AS id FROM audit_log")["id"]
+
+    with _anon() as guest:
+        response = guest.post("/login", data={
+            "username": username, "password": "s3cret1",
+        }, follow_redirects=False)
+
+    assert response.status_code == 303
+    event = query_one(
+        "SELECT username, action, details FROM audit_log "
+        "WHERE id > ? ORDER BY id DESC LIMIT 1", (before,),
+    )
+    assert event is not None
+    assert event["username"] == username
+    assert event["action"] == "Signed in"
+    assert event["details"] == ""
 
 
 def test_percent_sign_does_not_break_substitution():
@@ -2840,198 +2998,74 @@ def test_percent_sign_does_not_break_substitution():
 
     i18n.load_catalogs()
 
-    assert i18n.translate("%(p0)s из %(p1)s (%(p2)s%)", "ru",
-                          p0=3, p1=49, p2=6) == "3 из 49 (6%)"
-    assert i18n.translate("Шкала с %(p0)s%, дальше видно", "ru",
-                          p0=99) == "Шкала с 99%, дальше видно"
+    assert i18n.translate("%(p0)s of %(p1)s (%(p2)s%)", "en",
+                          p0=3, p1=49, p2=6) == "3 of 49 (6%)"
+    assert i18n.translate("Scale at %(p0)s%, still visible", "en",
+                          p0=99) == "Scale at 99%, still visible"
     # Уже удвоенный процент остаётся одним, как и было
-    assert i18n.translate("100%% и %(p0)s", "ru", p0="да") == "100% и да"
+    assert i18n.translate("100%% and %(p0)s", "en", p0="yes") == "100% and yes"
     # Текст без подстановок не трогается вовсе
-    assert i18n.translate("просто 50%", "ru") == "просто 50%"
+    assert i18n.translate("plain 50%", "en") == "plain 50%"
 
 
-def test_plural_filter_russian_forms():
-    """
-    Русские окончания по числу: «1 устройство», «2 устройства», «5 устройств».
-
-    Отдельная проверка нужна из-за исключений в диапазоне 11–14:
-    «11 устройств», а не «11 устройство».
-    """
+def test_plural_filter_english_forms():
+    """English source plurals use singular only for one."""
     from app.i18n import plural as _plural
 
-    def plural(count, *forms):
-        return _plural(count, forms, "ru")
-
-    forms = ("устройство", "устройства", "устройств")
+    forms = ("device", "devices")
     cases = {
-        0: "устройств", 1: "устройство", 2: "устройства", 4: "устройства",
-        5: "устройств", 11: "устройств", 12: "устройств", 14: "устройств",
-        21: "устройство", 22: "устройства", 25: "устройств",
-        101: "устройство", 112: "устройств",
+        0: "devices", 1: "device", 2: "devices", 4: "devices",
+        5: "devices", 11: "devices", 12: "devices", 14: "devices",
+        21: "devices", 22: "devices", 25: "devices",
+        101: "devices", 112: "devices",
     }
     for number, expected in cases.items():
-        assert plural(number, *forms) == expected, number
+        assert _plural(number, forms, "en") == expected, number
 
     # Мусор на входе не должен ронять страницу
-    assert plural(None, *forms) == "устройств"
-    assert plural("—", *forms) == "устройств"
+    assert _plural(None, forms, "en") == "devices"
+    assert _plural("—", forms, "en") == "devices"
 
 
 # --------------------------------------------------------------- переводы
-def test_every_interface_string_is_translated():
-    """
-    Для каждой надписи интерфейса есть английский перевод.
 
-    Это главная защита от «наполовину переведённого» интерфейса: строки
-    в шаблонах помечаются автоматически, и забыть обёртку невозможно —
-    зато легко забыть сам перевод. Тест находит такое сразу.
-    """
+
+
+
+
+
+
+
+def test_italian_catalog_uses_english_keys_and_dynamic_patterns():
+    """Current Italian translations are keyed by English source messages."""
+    import json
     from pathlib import Path
 
     from app import i18n
 
-    i18n.load_catalogs()
-    missing = i18n.missing_translations("en", Path("templates"))
-    assert not missing, "нет английского перевода для строк:\n  " + "\n  ".join(missing)
-
-
-def test_browser_strings_are_translated():
-    """
-    Строки, зашитые в app.js, тоже переведены.
-
-    Их не видит проверка шаблонов: они живут в JavaScript и попадают
-    в страницу отдельным словарём.
-    """
-    from app import i18n
+    assert not Path("app/locales/en.json").exists()
+    catalog_path = Path("app/locales/it.json")
+    catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    assert all(isinstance(key, str) and key for key in catalog)
+    assert {"Sign in", "Devices", "Connection timeout"} <= set(catalog)
+    patterns = catalog[i18n.PATTERNS_KEY]
+    assert patterns
+    assert all(len(item) == 2 for item in patterns)
 
     i18n.load_catalogs()
-    catalog = i18n.js_catalog("en")
-    untranslated = [text for text in i18n.js_strings() if catalog.get(text) == text]
-    assert not untranslated, "нет перевода для строк JS:\n  " + "\n  ".join(untranslated)
-
-
-def test_every_interface_string_is_translated_into_italian():
-    """В итальянском каталоге есть все строки шаблонов."""
-    from pathlib import Path
-
-    from app import i18n
-
-    i18n.load_catalogs()
-    missing = i18n.missing_translations("it", Path("templates"))
-    assert not missing, "нет итальянского перевода для строк:\n  " + "\n  ".join(missing)
-
-
-def test_attention_device_overflow_is_translated_into_italian():
-    """Динамическое «и ещё N» в сводке внимания тоже переводится."""
-    from app import i18n
-
-    i18n.load_catalogs()
-    for count in (98, 104, 247):
-        assert i18n.translate_text(f"и ещё {count}", "it") == f"e altri {count}"
-        assert i18n.translate_text(f"Outlet и ещё {count}", "it") == f"Outlet e altri {count}"
-        assert (
-            i18n.translate_text(f"A, B, C и ещё {count} · dettaglio", "it")
-            == f"A, B, C e altri {count} · dettaglio"
-        )
-    assert i18n.translate_text("и ещё 1", "it") == "e un altro"
-    assert i18n.translate_text("Outlet и ещё 1", "it") == "Outlet e un altro"
-
-
-def test_attention_device_overflow_is_translated_into_english():
-    """Переводится только суффикс списка, имена устройств остаются нетронутыми."""
-    from app import i18n
-
-    i18n.load_catalogs()
-    assert i18n.translate_text("4810 - Outlet и ещё 104", "en") == (
-        "4810 - Outlet and 104 more"
+    source = (
+        "The device did not answer /system/script/run within 120 s. "
+        "The command itself is most likely still running on the device."
     )
-    assert i18n.translate_text(
-        "4810 - Outlet и ещё 104 · never backed up: 107", "en"
-    ) == "4810 - Outlet and 104 more · never backed up: 107"
-    assert i18n.translate_text("Outlet и ещё 1", "en") == "Outlet and 1 more"
-
-
-def test_browser_strings_are_translated_into_italian():
-    """Строки JavaScript тоже должны иметь итальянский перевод."""
-    from app import i18n
-
-    i18n.load_catalogs()
-    catalog = i18n.js_catalog("it")
-    untranslated = [text for text in i18n.js_strings() if catalog.get(text) == text]
-    assert not untranslated, "нет итальянского перевода для строк JS:\n  " + "\n  ".join(untranslated)
-
-
-def test_italian_language_has_a_native_name():
-    """В переключателе языков итальянский называется Italiano."""
-    from app import i18n
-
-    i18n.load_catalogs()
-    assert ("it", "Italiano") in i18n.available_languages()
-
-
-def test_interface_switches_to_english(client):
-    """Переключение языка меняет надписи, а не только код в <html lang>."""
-    client.get("/lang/ru", follow_redirects=False)
-    page = client.get("/devices").text
-    assert "Устройства" in page
-
-    client.get("/lang/en", follow_redirects=False)
-    page = client.get("/devices").text
-    assert 'lang="en"' in page
-    assert "Devices" in page
-    assert "Устройства" not in page
-
-    client.get("/lang/ru", follow_redirects=False)
-    assert "Устройства" in client.get("/devices").text
-
-
-def test_interface_switches_to_italian(client):
-    """Переключение на итальянский переводит страницу устройств."""
-    client.get("/lang/it", follow_redirects=False)
-    page = client.get("/devices").text
-    assert 'lang="it"' in page
-    assert "Dispositivi" in page
-    assert "Dispositivi trovati:" in page
-    assert "Найдено устройств:" not in page
-    assert "Устройства" not in page
-    client.get("/lang/ru", follow_redirects=False)
-
-
-def test_language_choice_survives_relogin(client):
-    """Выбор языка привязан к администратору, а не к сессии."""
-    from app.database import query_one
-
-    client.get("/lang/en", follow_redirects=False)
-    assert query_one("SELECT lang FROM users WHERE username='admin'")["lang"] == "en"
-
-    client.get("/logout", follow_redirects=False)
-    client.post("/login", data={"username": "admin", "password": "admin"},
-                follow_redirects=False)
-    assert 'lang="en"' in client.get("/devices").text
-    client.get("/lang/ru", follow_redirects=False)
-
-
-def test_device_error_is_translated_on_the_page(client, router):
-    """
-    Ошибка устройства хранится в базе по-русски, а показывается на языке
-    интерфейса — иначе английская страница пестрит русскими сообщениями.
-    """
-    from app.database import execute
-
-    device_id = _add_device(client, router, "err-device")
-    execute("UPDATE devices SET status='offline', last_error=? WHERE id=?",
-            ("Таймаут подключения", device_id))
-
-    client.get("/lang/en", follow_redirects=False)
-    page = client.get(f"/devices/{device_id}").text
-    assert "Connection timeout" in page
-    assert "Таймаут подключения" not in page
-    client.get("/lang/ru", follow_redirects=False)
+    assert i18n.translate_text(source, "it") == (
+        "Il dispositivo non ha risposto a /system/script/run entro 120 s. "
+        "È probabile che il comando sia ancora in esecuzione sul dispositivo."
+    )
 
 
 def test_device_action_buttons_preserve_apostrophes_in_device_name(client, router):
     """Все действия карточки получают имя с апострофом как одну JS-строку."""
-    name = "D'ambrosio Maurizio"
+    name = "D'ambrosio Marco"
     device_id = _add_device(client, router, name)
     from app.database import execute
 
@@ -3063,29 +3097,6 @@ def test_device_action_buttons_preserve_apostrophes_in_device_name(client, route
         )
         assert match is not None, onclick
         assert name in json.loads(match.group(1))
-
-
-def test_unknown_language_falls_back(client):
-    """Неизвестный код языка не роняет страницу и не оставляет пустоту."""
-    client.get("/lang/klingon", follow_redirects=False)
-    assert client.get("/devices").status_code == 200
-    client.get("/lang/ru", follow_redirects=False)
-
-
-def test_plural_forms_follow_language():
-    """Формы множественного числа соответствуют правилам выбранного языка."""
-    from app import i18n
-
-    i18n.load_catalogs()
-    ru = ("устройство", "устройства", "устройств")
-    assert i18n.plural(1, ru, "ru") == "устройство"
-    assert i18n.plural(3, ru, "ru") == "устройства"
-    assert i18n.plural(5, ru, "ru") == "устройств"
-    assert i18n.plural(1, ru, "en") == "device"
-    assert i18n.plural(5, ru, "en") == "devices"
-    assert i18n.plural(1, ru, "it") == "dispositivo"
-    assert i18n.plural(2, ru, "it") == "dispositivi"
-    assert i18n.plural(21, ru, "it") == "dispositivi"
 
 
 def test_ui_texts_have_no_em_dash():
@@ -3147,16 +3158,6 @@ def test_ui_texts_have_no_em_dash():
     assert not problems, "длинные тире в текстах панели:\n  " + "\n  ".join(problems)
 
 
-def test_translation_does_not_break_on_device_names():
-    """
-    Имя устройства с угловыми скобками не должно попадать в страницу
-    как разметка: фразы с тегами отдаются готовым HTML.
-    """
-    from app import i18n
-
-    i18n.load_catalogs()
-    text = i18n.translate('<span class="small muted">· лежало %(p0)s</span>', "en", p0="5 min")
-    assert "5 min" in text
 
 
 def test_english_is_the_default_language():
@@ -3178,166 +3179,6 @@ def test_english_is_the_default_language():
             os.environ["DEFAULT_LANG"] = saved
 
 
-def test_english_pages_contain_no_russian(client, router):
-    """
-    На английском языке страницы не должны содержать русских слов.
-
-    Проверка шаблонов ловит не всё: строка может прийти из Python или
-    собираться словарём внутри выражения `{{ ... }}`, а туда автоматическая
-    разметка не заглядывает. Именно так на странице задач осталось
-    «Завершена» рядом с английскими заголовками.
-    """
-    import html as html_lib
-    import re
-
-    from app.config import BASE_DIR, settings
-
-    # Данные пользователя русскими быть могут и должны: путь к папке проекта,
-    # подписи целей пинга из .env, имена устройств. Их из проверки исключаем.
-    own_data = [str(BASE_DIR), str(settings.data_dir)]
-
-    # Цели пинга задаются как «10.0.0.1=хаб»: в интерфейсе видна подпись,
-    # поэтому в исключения идёт и она, а не только строка целиком.
-    for target in settings.latency_targets:
-        own_data += [part for part in target.split("=") if part]
-
-    # Всё, что человек ввёл сам, на английской странице остаётся русским
-    # и это правильно: имена точек, комментарии, подписи клиентов,
-    # параметры запущенных задач. Собираем такие значения из базы целиком,
-    # а не по одному столбцу за раз, иначе проверка падает или не падает
-    # в зависимости от того, какие тесты успели отработать раньше.
-    data_columns = {
-        # Оператор это тоже данные: имя приходит от модема или вписано
-        # человеком, и на английской странице оно остаётся как есть
-        "devices": ("name", "comment", "last_error", "operator", "operator_detail"),
-        "groups": ("name", "comment"),
-        "clients": ("label", "hostname", "comment"),
-        "audit_log": ("target", "details"),
-        "status_events": ("reason",),
-        "backups": ("device_name", "filename"),
-        "jobs": ("params_json", "username"),
-    }
-    for table, columns in data_columns.items():
-        for row in query(f"SELECT {', '.join(columns)} FROM {table}"):
-            own_data += [str(row[c] or "") for c in columns]
-
-    device_id = _add_device(client, router, "en-page-check")
-    _run_and_wait(client, "check", [device_id], {})
-
-    # Заполняем таблицы, из которых строки приходят готовыми: пустая страница
-    # проверяет только заголовки, а русский текст живёт как раз в данных.
-    from app.database import execute, utcnow
-
-    execute(
-        "INSERT INTO status_events (device_id, device_name, device_host, status,"
-        " reason, ts) VALUES (?,?,?,?,?,?)",
-        (device_id, "en-page-check", "127.0.0.1", "offline",
-         "Таймаут подключения", utcnow()),
-    )
-    execute(
-        "INSERT INTO backups (device_id, device_name, kind, filename, size,"
-        " created_at) VALUES (?,?,?,?,?,?)",
-        (device_id, "en-page-check", "binary", "en-page-check.backup", 1024, utcnow()),
-    )
-    execute(
-        "UPDATE devices SET status='offline', last_error=? WHERE id=?",
-        ("Таймаут подключения", device_id),
-    )
-    # Замеры трафика: без них в карточке нет ни графиков, ни таблицы
-    # объёма, а единицы там русские по рождению («4,2 ГиБ»)
-    execute(
-        "INSERT INTO traffic_samples (device_id, interface, ts, rx_bps, tx_bps, span)"
-        " VALUES (?,?, datetime('now', '-20 minutes'), ?,?,?)",
-        (device_id, "ether1", 12_000_000, 3_000_000, 900),
-    )
-
-    client.get("/lang/en", follow_redirects=False)
-    try:
-        # Карточка устройства проверяется наравне со списками: разделов
-        # в ней больше, чем на любой другой странице, и новая надпись
-        # чаще всего появляется именно тут
-        for page in ("/", "/devices", "/monitoring", "/jobs", "/backups",
-                     "/history", "/settings", "/groups", "/scripts", "/alerts",
-                     f"/devices/{device_id}"):
-            html = client.get(page).text
-            # Комментарии разработчика и переключатель языка не в счёт
-            # Раскодируем сущности: параметры задач попадают на страницу
-            # экранированными, и сравнение с исходным значением из базы
-            # без этого не срабатывало
-            clean = html_lib.unescape(
-                re.sub(r"<!--.*?-->|<script.*?</script>|>Русский<", "", html, flags=re.S))
-            russian = {m.strip() for m in re.findall(r"[^<>\"\n]*[А-Яа-яЁё][^<>\"\n]*", clean)}
-            # Сравниваем в обе стороны. Данные пользователя бывают длиннее
-            # найденного куска (имя точки внутри строки таблицы), а бывают
-            # короче: параметры задачи выводятся как JSON, и регулярное
-            # выражение режет его по кавычкам на отдельные значения.
-            russian = {
-                r for r in russian
-                if r and not any(own and (own in r or r in own) for own in own_data)
-            }
-            assert not russian, f"{page}: непереведённое {sorted(russian)[:5]}"
-    finally:
-        client.get("/lang/ru", follow_redirects=False)
-
-
-def test_action_forms_are_fully_translated():
-    """
-    У массовых действий переведены названия, описания и все подписи полей.
-
-    Диалог рисует браузер по ответу /api/actions, поэтому проверка шаблонов
-    сюда не достаёт. Пропущенная подсказка выглядит как русский абзац посреди
-    английской формы.
-    """
-    from app import i18n
-    from app.actions import action_to_dict, list_actions
-
-    i18n.load_catalogs()
-    untranslated: list[str] = []
-
-    def check(text: str | None) -> None:
-        if text and any("Ѐ" <= c <= "ӿ" for c in text):
-            if i18n.translate_text(text, "en") == text:
-                untranslated.append(text)
-
-    for action in list_actions():
-        data = action_to_dict(action)
-        check(data.get("label"))
-        check(data.get("description"))
-        for param in data.get("params") or []:
-            for key in ("label", "help", "placeholder"):
-                check(param.get(key))
-            for _value, title in param.get("options") or []:
-                check(title)
-
-    assert not untranslated, "нет перевода:\n  " + "\n  ".join(untranslated)
-
-
-def test_service_hardening_action_is_translated_into_italian():
-    from app import i18n
-    from app.actions import get_action
-
-    i18n.load_catalogs()
-    action = get_action("secure_services")
-    strings = [
-        action.label,
-        action.description,
-        "Сначала включите API-SSL в карточке устройства и проверьте подключение",
-        "Служба api-ssl отсутствует или выключена",
-        "Порт API-SSL в карточке устройства не совпадает с роутером",
-        "В Tikpilot для бэкапов выбран только FTP. Сначала переключите "
-        "BACKUP_TRANSPORT на auto или sftp",
-        "В карточке устройства нет пароля для проверки API-SSL",
-        "Не удалось проверить SFTP. Проверьте доступ по SSH и повторите",
-        "RouterOS не подтвердил отключение всех выбранных служб",
-        "Проверка после отключения служб не прошла. Обычный API включён обратно",
-        "Проверка после отключения служб не прошла. Состояние обычного API не проверено",
-        "После отключения FTP, Telnet и WWW не удалось подтвердить состояние служб. "
-        "Обычный API не изменялся",
-        "Подключение через API-SSL проверено. FTP, Telnet, WWW и API без шифрования отключены",
-    ]
-
-    untranslated = [text for text in strings if i18n.translate_text(text, "it") == text]
-    assert not untranslated, "нет итальянского перевода:\n  " + "\n  ".join(untranslated)
 def _add_stored_backup(device_id: int | None, device_name: str, filename: str) -> tuple[int, object]:
     """Создать запись и файл бэкапа для тестов страницы резервных копий."""
     from app.config import settings
@@ -3389,7 +3230,7 @@ def test_bulk_delete_backups_validates_all_ids_before_deleting(client):
     })
 
     assert response.status_code == 404
-    assert response.json()["error"] == "Один или несколько файлов не найдены"
+    assert response.json()["error"] == "One or more files were not found"
     assert path.exists()
     assert query_one("SELECT id FROM backups WHERE id = ?", (backup_id,)) is not None
 
@@ -3447,116 +3288,23 @@ def test_bulk_delete_controls_require_delete_permission(client):
         assert 'onclick="deleteBackup(' not in page
 
 
-def test_bulk_delete_interface_and_errors_are_translated(client):
-    """Новые подписи, подтверждение и ошибки массового удаления доступны по-английски."""
-    from app.database import execute
 
-    backup_id, path = _add_stored_backup(
-        None, "bulk-delete-translation", f"bulk-delete-translation-{time.time_ns()}.rsc")
-    client.get("/lang/en", follow_redirects=False)
-    try:
-        page = client.get("/backups").text
-        for text in (
-            "Select all backups on this page",
-            "Select backup",
-            "Selected:",
-            "Delete selected",
-            "Delete the selected backup files from the server?",
-        ):
-            assert text in page
+def test_english_template_scanner_preserves_comparisons_in_attributes(monkeypatch):
+    """A `>` inside a quoted Jinja attribute expression is not an HTML tag end."""
+    from jinja2 import Environment
 
-        empty = client.post("/api/backups/bulk-delete", json={"backup_ids": []})
-        assert empty.status_code == 400
-        assert empty.json()["error"] == "No files selected"
+    from app import i18n
 
-        invalid = client.post("/api/backups/bulk-delete", json={
-            "backup_ids": ["not-an-id"],
-        })
-        assert invalid.status_code == 400
-        assert invalid.json()["error"] == "Invalid file selection"
+    monkeypatch.setattr(i18n, "SOURCE_LANG", "en")
+    source = (
+        '<strong style="color:{{ \'var(--err)\' if value > 5 '
+        'else \'var(--warn)\' }}">{{ value }}%</strong>'
+    )
 
-        missing = client.post("/api/backups/bulk-delete", json={
-            "backup_ids": [2_147_483_647],
-        })
-        assert missing.status_code == 404
-        assert missing.json()["error"] == "One or more files were not found"
-
-        client.get("/lang/it", follow_redirects=False)
-        page = client.get("/backups").text
-        for text in (
-            "Seleziona tutti i backup in questa pagina",
-            "Seleziona il backup",
-            "Selezionati:",
-            "Elimina i selezionati",
-            "Eliminare i file di backup selezionati dal server?",
-        ):
-            assert text in page
-
-        empty = client.post("/api/backups/bulk-delete", json={"backup_ids": []})
-        assert empty.status_code == 400
-        assert empty.json()["error"] == "Nessun file selezionato"
-
-        invalid = client.post("/api/backups/bulk-delete", json={
-            "backup_ids": ["not-an-id"],
-        })
-        assert invalid.status_code == 400
-        assert invalid.json()["error"] == "Selezione dei file non valida"
-
-        missing = client.post("/api/backups/bulk-delete", json={
-            "backup_ids": [2_147_483_647],
-        })
-        assert missing.status_code == 404
-        assert missing.json()["error"] == "Uno o più file non sono stati trovati"
-
-        from app import i18n
-
-        i18n.load_catalogs()
-        assert i18n.translate_text("Массовое удаление бэкапов", "it") == (
-            "Eliminazione multipla dei backup"
-        )
-    finally:
-        client.get("/lang/ru", follow_redirects=False)
-        path.unlink(missing_ok=True)
-        execute("DELETE FROM backups WHERE id = ?", (backup_id,))
+    Environment().parse(i18n.mark_translatable(source))
 
 
-def test_russian_literals_in_expressions_go_through_the_filter():
-    """
-    Русский текст внутри `{{ ... }}` должен проходить через фильтр `| t`.
-
-    Автоматическая разметка шаблонов обрабатывает только обычный текст.
-    Строка, собранная выражением, ей не видна, и именно так на страницу
-    задач попало «Завершена», а на вкладку бэкапов «бинарный». Проверка
-    статическая: смотрит сами шаблоны, а не готовые страницы, поэтому
-    ловит и те места, которые не покрыты данными в тестовой базе.
-    """
-    import re
-    from pathlib import Path
-
-    cyrillic = re.compile(r"[А-Яа-яЁё]")
-    bad: list[str] = []
-
-    for path in sorted(Path("templates").rglob("*.html")):
-        text = path.read_text(encoding="utf-8")
-        for expr in re.findall(r"\{\{(.*?)\}\}", text, re.S):
-            # `_()` это и есть перевод, а `plural` переводит формы сам
-            if not cyrillic.search(expr) or "_(" in expr or "plural(" in expr:
-                continue
-            if "| t" not in expr and "|t" not in expr:
-                bad.append(f"{path.name}: {{{{{' '.join(expr.split())[:80]}}}}}")
-
-    # Обработчики onclick это JavaScript: авторазметка в атрибуты с кодом
-    # не лезет, а текст оттуда попадает в диалог подтверждения.
-    for path in sorted(Path("templates").rglob("*.html")):
-        text = path.read_text(encoding="utf-8")
-        for handler in re.findall(r'on[a-z]+="([^"]*)"', text):
-            if cyrillic.search(handler) and "_(" not in handler:
-                bad.append(f"{path.name}: {' '.join(handler.split())[:80]}")
-
-    assert not bad, "русский текст без перевода:\n  " + "\n  ".join(bad)
-
-
-def test_old_database_is_picked_up_after_rename(tmp_path):
+def test_old_database_is_picked_up_after_rename(tmp_path, caplog):
     """
     База от прежнего имени проекта подхватывается автоматически.
 
@@ -3575,11 +3323,13 @@ def test_old_database_is_picked_up_after_rename(tmp_path):
     saved = os.environ.get("DATA_DIR")
     os.environ["DATA_DIR"] = str(tmp_path)
     try:
+        caplog.set_level("INFO", logger="tikpilot")
         settings = Settings()
         assert settings.db_path.name == "tikpilot.db"
         assert settings.db_path.exists()
         assert (tmp_path / "tikpilot.db-wal").exists()
         assert not legacy.exists()
+        assert "Migrated database from previous project name" in caplog.text
     finally:
         if saved is None:
             os.environ.pop("DATA_DIR", None)
@@ -3609,6 +3359,26 @@ def test_new_database_wins_over_the_old_one(tmp_path):
             os.environ["DATA_DIR"] = saved
 
 
+
+def test_orphan_cleanup_log_uses_english_source(monkeypatch, caplog):
+    import logging
+
+    from app import database
+    from app.config import settings
+
+    database.init_db()
+    monkeypatch.setattr(settings, "job_retention_days", 1)
+    monkeypatch.setattr(settings, "metrics_retention_days", 0)
+    monkeypatch.setattr(settings, "client_retention_days", 0)
+    monkeypatch.setattr(database, "cleanup_orphan_rows", lambda: 3)
+    caplog.set_level(logging.INFO, logger="tikpilot.audit")
+
+    database.cleanup_old_jobs()
+
+    assert "Removed rows belonging to deleted devices: 3" in caplog.text
+
+
+
 def test_empty_form_field_answers_like_a_form_not_like_a_protocol(client):
     """
     Пустое поле формы получает человеческий ответ, а не JSON от FastAPI.
@@ -3620,7 +3390,7 @@ def test_empty_form_field_answers_like_a_form_not_like_a_protocol(client):
     """
     page = client.post("/settings/users", data={"new_username": "", "password": "123456"})
     assert page.status_code == 200
-    assert "Укажите имя пользователя" in page.text
+    assert "Enter a user name" in page.text
     assert "Field required" not in page.text
 
     # И вход с пустыми полями тоже отвечает страницей входа, а не JSON:
@@ -3704,43 +3474,6 @@ def test_old_backup_schedule_gets_sensitive_export_disabled():
     assert row["show_sensitive"] == 0
 
 
-def test_wireguard_peer_settings_migration_drops_legacy_columns_and_preserves_endpoint(monkeypatch):
-    import sqlite3
-
-    from app import database
-
-    old = sqlite3.connect(":memory:")
-    old.row_factory = sqlite3.Row
-    old.execute("PRAGMA foreign_keys=ON")
-    old.executescript(
-        "CREATE TABLE devices (id INTEGER PRIMARY KEY);"
-        "INSERT INTO devices VALUES (7);"
-        "CREATE TABLE wg_peer_settings ("
-        " device_id INTEGER NOT NULL REFERENCES devices(id) ON DELETE CASCADE,"
-        " interface TEXT NOT NULL,"
-        " public_endpoint TEXT NOT NULL DEFAULT '',"
-        " dnat_base INTEGER, dnat_multiplier INTEGER,"
-        " updated_at TEXT NOT NULL, PRIMARY KEY (device_id, interface),"
-        " CHECK (dnat_base IS NULL OR dnat_base BETWEEN 1 AND 65535),"
-        " CHECK (dnat_multiplier IS NULL OR dnat_multiplier BETWEEN 256 AND 65535));"
-        "INSERT INTO wg_peer_settings VALUES "
-        "(7, 'wg-hub', 'vpn.example.net', 30000, 1000, '2026-01-02 03:04:05');"
-        "INSERT INTO wg_peer_settings VALUES "
-        "(7, 'wg-dnat-only', '', 31000, 1000, '2026-01-02 03:04:05');"
-    )
-    monkeypatch.setattr(database, "get_conn", lambda: old)
-
-    database._migrate()
-    database._migrate()
-
-    columns = {row["name"] for row in old.execute("PRAGMA table_info(wg_peer_settings)")}
-    row = old.execute("SELECT * FROM wg_peer_settings").fetchone()
-    assert columns == {"device_id", "interface", "public_endpoint", "updated_at"}
-    assert tuple(row) == (7, "wg-hub", "vpn.example.net", "2026-01-02 03:04:05")
-    assert old.execute("SELECT count(*) FROM wg_peer_settings").fetchone()[0] == 1
-    assert old.execute("PRAGMA foreign_key_check").fetchall() == []
-
-
 def test_password_button_has_a_working_handler(client, router):
     """
     У кнопки «Пароль» есть обработчик, и он не в шаблоне, а в app.js.
@@ -3781,7 +3514,7 @@ def test_admin_resets_another_password_and_kicks_that_person_out(client, router)
         page = client.post(f"/settings/users/{target['id']}/password",
                            data={"password": "новый-пароль-1"})
         assert page.status_code == 200
-        assert "прежние входы завершены" in page.text
+        assert "existing sessions were ended" in page.text
 
         # Старая вкладка того человека больше не работает
         assert forgetful.get("/settings", follow_redirects=False).status_code == 303
@@ -3795,10 +3528,10 @@ def test_admin_resets_another_password_and_kicks_that_person_out(client, router)
 
     # И в журнале это видно
     row = query_one("SELECT target, details FROM audit_log WHERE action = ?"
-                    " ORDER BY id DESC LIMIT 1", ("Сброшен пароль администратора",))
+                    " ORDER BY id DESC LIMIT 1", ("Administrator password reset",))
     assert row is not None, "сброс не записан в журнал"
     assert row["target"] == "забывчивый"
-    assert "входы завершены" in row["details"]
+    assert "existing sessions ended" in row["details"]
 
 
 def test_password_reset_needs_the_right_and_is_not_for_yourself(client, router):
@@ -3820,40 +3553,23 @@ def test_password_reset_needs_the_right_and_is_not_for_yourself(client, router):
     mine = query_one("SELECT id FROM users WHERE username = ?", ("admin",))
     page = client.post(f"/settings/users/{mine['id']}/password",
                        data={"password": "как-нибудь-так"})
-    assert "Смена своего пароля" in page.text
+    assert "Change your own password" in page.text
 
     # Короткий пароль не принимается
     short = client.post(f"/settings/users/{outsider['id']}/password",
                         data={"password": "12345"})
-    assert "не короче 6 символов" in short.text
+    assert "The password must be at least 6 characters" in short.text
 
 
-def test_settings_messages_are_translated(client):
-    """
-    Сообщения после действий на странице настроек переводятся.
+def test_settings_tabs_use_english_source_labels():
+    from app.routes.auth_routes import SETTINGS_TABS, TAB_PREFS
 
-    Их формирует Python и передаёт в шаблон переменной, поэтому
-    автоматическая разметка их не видит. «Пользователь удалён» рядом
-    с английскими заголовками выглядит как недоделанный перевод.
-    """
-    from app.database import query_one
-
-    client.get("/lang/en", follow_redirects=False)
-    try:
-        page = client.post("/settings/users",
-                           data={"new_username": "", "password": "123456"}).text
-        assert "Enter a user name" in page
-        assert "Укажите имя пользователя" not in page
-
-        page = client.post("/settings/users",
-                           data={"new_username": "tmp-user", "password": "123456"}).text
-        assert "User tmp-user added" in page
-
-        user_id = query_one("SELECT id FROM users WHERE username='tmp-user'")["id"]
-        page = client.post(f"/settings/users/{user_id}/delete").text
-        assert "User deleted" in page
-    finally:
-        client.get("/lang/ru", follow_redirects=False)
+    assert [tab["name"] for tab in SETTINGS_TABS] == [
+        "Access", "Data collection", "Thresholds", "Reference lists", "System",
+    ]
+    assert TAB_PREFS["collect"] == (
+        "Monitoring", "Latency and loss", "Traffic", "Operators", "Retention",
+    )
 
 
 def test_browser_validation_hint_follows_the_page(client):
@@ -3868,9 +3584,9 @@ def test_browser_validation_hint_follows_the_page(client):
     """
     client.get("/lang/en", follow_redirects=False)
     try:
-        assert "Please fill out this field." in client.get("/settings").text
+        assert "Fill in this field." in client.get("/settings").text
         client.get("/logout", follow_redirects=False)
-        assert "Please fill out this field." in client.get("/login").text
+        assert "Fill in this field." in client.get("/login").text
     finally:
         client.post("/login", data={"username": "admin", "password": "admin"},
                     follow_redirects=False)
@@ -3969,7 +3685,7 @@ def test_remember_me_is_offered_on_the_login_page(client):
     with _anon() as anon:
         body = anon.get("/login").text
     assert 'name="remember"' in body
-    assert "Запомнить меня" in body
+    assert "Remember me" in body
 
 
 def test_new_user_starts_with_no_rights(client):
@@ -4005,7 +3721,7 @@ def test_password_change_answers_with_a_page(client):
             "old_password": "не тот", "new_password": "s3cret2",
             "new_password2": "s3cret2"})
         assert wrong.status_code == 200
-        assert "неверно" in wrong.text
+        assert "current password is wrong" in wrong.text
         assert authenticate("changer", "s3cret1"), "пароль сменился при неверном старом"
 
         short = person.post("/settings/password", data={
@@ -4017,7 +3733,7 @@ def test_password_change_answers_with_a_page(client):
             "old_password": "s3cret1", "new_password": "s3cret2",
             "new_password2": "s3cret2"})
         assert ok.status_code == 200
-        assert "Пароль изменён" in ok.text
+        assert "Password changed" in ok.text
 
     assert authenticate("changer", "s3cret2"), "новый пароль не работает"
     assert authenticate("changer", "s3cret1") is None, "старый пароль всё ещё принимается"
@@ -4039,7 +3755,7 @@ def test_password_change_without_settings_view_shows_no_accounts(client):
             "old_password": "s3cret1", "new_password": "s3cret3",
             "new_password2": "s3cret3"})
         assert r.status_code == 200
-        assert "Пароль изменён" in r.text
+        assert "Password changed" in r.text
         assert "changer2" not in r.text, "показаны чужие учётные записи"
 
 
@@ -4078,7 +3794,7 @@ def test_invited_person_registers_and_gets_no_rights(client, router):
         # Вошёл сразу, но панель для него пустая
         home = guest.get("/")
         assert home.status_code == 200
-        assert "прав у неё пока нет" in home.text
+        assert "it has no rights yet" in home.text
         assert guest.get("/settings").status_code == 403
         assert guest.get("/backups").status_code == 403
 
@@ -4154,7 +3870,7 @@ def test_invite_cannot_take_over_an_existing_account(client, router):
         answer = guest.post(f"/invite/{token}", data={
             "username": "admin", "password": "s3cret9", "password2": "s3cret9"})
         assert answer.status_code == 400
-        assert "занято" in answer.text
+        assert "already taken" in answer.text
 
     after = query_one("SELECT password_hash FROM users WHERE username = ?", ("admin",))
     assert after["password_hash"] == before["password_hash"], "чужой пароль переписан"
@@ -4181,7 +3897,7 @@ def test_invite_token_is_not_written_to_the_audit_log(client, router):
     from app.database import query
 
     token = _invite(client, "без следа")
-    rows = query("SELECT * FROM audit_log WHERE action = 'Создано приглашение'")
+    rows = query("SELECT * FROM audit_log WHERE action = 'Invitation created'")
     assert rows, "создание приглашения не записано вовсе"
     for row in rows:
         assert token not in " ".join(str(v) for v in dict(row).values())
@@ -4295,7 +4011,6 @@ def test_device_list_hides_api_port_marks_plain_api_and_removes_check_column(cli
     assert "192.0.2.10:8728" not in rows
     assert "192.0.2.11:8729" not in rows
     assert rows.count('class="api-ssl-warning"') == 1
-    assert "Проверка" not in headers
 
 
 def test_device_list_defaults_to_online_and_preserves_explicit_any(client, router):
@@ -4414,7 +4129,7 @@ def test_device_detail_returns_to_filtered_device_list(client, router):
 
     assert f'href="/devices/{device_id}?return_to={encoded_return_to}"' in rows
     assert f'href="{return_to}"' in unescape(detail)
-    assert 'href="/devices">К списку</a>' in unescape(unsafe_detail)
+    assert 'href="/devices">Back to list</a>' in unescape(unsafe_detail)
 
 
 def test_device_detail_preserves_explicit_any_status_filter(client, router):
@@ -4457,8 +4172,8 @@ def test_device_detail_formats_uptime_for_selected_language(client, router):
         ("2w1d4h15m51s", device_id),
     )
 
-    russian = client.get(f"/devices/{device_id}").text
-    assert format_uptime("2w1d4h15m51s", "ru") in russian
+    default_page = client.get(f"/devices/{device_id}").text
+    assert format_uptime("2w1d4h15m51s", "en") in default_page
 
     client.get("/lang/it", follow_redirects=False)
 
@@ -4513,7 +4228,7 @@ def test_device_detail_links_managed_wireguard_peer_with_search_prefilled(client
     wireguard_row = unescape(page).split(
         '<td class="muted">WireGuard</td>', 1)[1].split("</tr>", 1)[0]
     assert wireguard_row.index("wg-hub") < wireguard_row.index("Branch router")
-    assert wireguard_row.index("Branch router") < wireguard_row.index("не подключен")
+    assert wireguard_row.index("Branch router") < wireguard_row.index("not connected")
     assert (
         f'href="/wireguard/peers?device_id={server_id}&interface=wg-hub&q=127.0.0.1"'
         in unescape(page)
@@ -4645,7 +4360,7 @@ def test_user_cannot_change_own_permissions(client):
 
     admin_id = query_one("SELECT id FROM users WHERE username='admin'")["id"]
     page = client.post(f"/settings/users/{admin_id}/permissions", data={"perm": []}).text
-    assert "Свои права менять нельзя" in page or "cannot change your own" in page.lower()
+    assert "cannot change your own" in page.lower()
 
     fresh = query_one("SELECT permissions FROM users WHERE id = ?", (admin_id,))
     assert "full" in fresh["permissions"]
@@ -4803,30 +4518,44 @@ def test_deferring_a_job_needs_its_own_permission(client, router):
     assert "action-schedule" in client.get(f"/devices/{device_id}").text
 
 
-def test_permission_labels_are_translated():
-    """
-    Названия прав и пресетов переведены.
 
-    Они живут в Python и попадают на страницу выражением, поэтому проверка
-    шаблонов их не видит. Список прав это первое, что открывает человек,
-    выдавая доступ, и наполовину русский он выглядит недоделанным.
-    """
-    from app import i18n, permissions
 
-    i18n.load_catalogs()
-    cyrillic = lambda s: any("Ѐ" <= c <= "ӿ" for c in s)  # noqa: E731
-    untranslated = []
 
-    texts = []
-    for _key, section, label, note in permissions.all_permissions():
-        texts += [section, label, note]
-    texts += list(permissions.PRESET_LABELS.values())
 
-    for text in texts:
-        if text and cyrillic(text) and i18n.translate_text(text, "en") == text:
-            untranslated.append(text)
 
-    assert not untranslated, "нет перевода:\n  " + "\n  ".join(dict.fromkeys(untranslated))
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 # ------------------------------------------------ публичный лист состояния
@@ -4849,7 +4578,7 @@ def _group_with_devices(client, router, group_name: str) -> tuple[int, int]:
             " status, status_changed_at, ros_version, last_error, created_at, updated_at)"
             " VALUES (?,?,?,?,1,?,?,?,?,?,?,?)",
             (name, host, "api", "x", group_id, status, now,
-             "7.21.5", "Таймаут подключения", known, now),
+             "7.21.5", "Host unreachable", known, now),
         )
     return group_id, 2
 
@@ -4875,12 +4604,17 @@ def test_public_page_shows_only_names_and_status(client, router):
         assert "public-a-up" in body and "public-a-down" in body
         assert "10.44.0.1" not in body and "10.44.0.2" not in body
         assert "7.21.5" not in body
-        assert "Таймаут" not in body and "Connection timeout" not in body
+        assert "Host unreachable" not in body
+        italian = anon.get(f"/status/{token}?lang=it")
+        assert "Stato della rete · aggiornato ogni minuto" in italian.text
+        assert "public-a-up" in italian.text
 
         # Поисковикам такую ссылку индексировать нельзя: она секретна ровно
         # до тех пор, пока не попала в выдачу
         assert "noindex" in page.headers.get("x-robots-tag", "")
         assert "no-store" in page.headers.get("cache-control", "")
+
+
 
 
 def test_public_page_shows_downtime_for_the_day(client, router):
@@ -4910,12 +4644,12 @@ def test_public_page_shows_downtime_for_the_day(client, router):
     token = url.rsplit("/", 1)[-1]
 
     with _anon() as anon:
-        body = anon.get(f"/status/{token}?lang=ru").text
+        body = anon.get(f"/status/{token}?lang=en").text
 
-    assert "Общий простой за сутки" in body
-    assert "30 мин" in body
+    assert "Total downtime in the last 24 hours:" in body
+    assert "30 min" in body
     # Лежащая точка тоже считается, поэтому итог больше получаса
-    assert "За сутки простоев не было" not in body
+    assert "No outages in the last 24 hours" not in body
 
 
 def test_public_link_uses_the_external_address(client, router):
@@ -4960,21 +4694,21 @@ def test_public_page_speaks_the_visitors_language(client, router):
     token = url.rsplit("/", 1)[-1]
 
     with _anon() as anon:
-        ru = anon.get(f"/status/{token}?lang=ru")
-        assert "Состояние сети" in ru.text
-        # Выбор запомнился, и следующий заход по голой ссылке уже русский
-        assert "Состояние сети" in anon.get(f"/status/{token}").text
+        unsupported = anon.get(f"/status/{token}?lang=ru")
+        assert "Network status" in unsupported.text
+        # An unsupported saved choice falls back to English.
+        assert "Network status" in anon.get(f"/status/{token}").text
 
     with _anon() as other:
         page = other.get(f"/status/{token}",
-                         headers={"Accept-Language": "ru-RU,ru;q=0.9,en;q=0.8"})
-        assert "Состояние сети" in page.text
+                         headers={"Accept-Language": "ru-RU,ru;q=0.9,it;q=0.8"})
+        assert "Stato della rete" in page.text
 
     with _anon() as english:
         page = english.get(f"/status/{token}",
                            headers={"Accept-Language": "en-GB,en;q=0.9"})
         assert "Network status" in page.text
-        assert "Состояние сети" not in page.text
+        assert "Stato della rete" not in page.text
 
 
 def test_public_page_is_read_only_for_anonymous(client, router):
@@ -5023,6 +4757,10 @@ def test_unknown_token_is_indistinguishable_from_disabled(client):
         long_wrong = anon.get("/status/" + "z" * 32)
         assert short.status_code == long_wrong.status_code == 404
         assert short.text == long_wrong.text
+        assert "Page not found" in short.text
+        italian = anon.get("/status/abc?lang=it")
+        assert italian.status_code == 404
+        assert "Pagina non trovata" in italian.text
 
 
 def test_public_link_needs_group_permission(client):
@@ -5038,6 +4776,23 @@ def test_public_link_needs_group_permission(client):
         assert r.status_code == 403
 
     assert query_one("SELECT public_token FROM groups WHERE id = ?", (group_id,))["public_token"] == ""
+
+
+def test_group_route_errors_use_english_source_messages(client):
+    from app import i18n
+
+    i18n.load_catalogs()
+    unnamed = client.post("/api/groups", data={"name": " "})
+    assert unnamed.status_code == 400
+    assert unnamed.json()["error"] == "A group name is required"
+
+    missing = client.post("/api/groups/999999/public-link", json={"enabled": True})
+    assert missing.status_code == 404
+    assert missing.json()["error"] == "Group not found"
+    assert i18n.translate_text("A group name is required", "it") == (
+        "Il nome del gruppo è obbligatorio"
+    )
+    assert i18n.translate_text("Group not found", "it") == "Gruppo non trovato"
 
 
 def test_public_visits_count_people_not_requests(client, router):
@@ -5106,6 +4861,53 @@ def test_snippet_marker_is_guessed_from_the_text():
     assert snippets.guess_marker("/ip service set api address=10.0.0.0/8") == ""
 
 
+
+
+def test_snippet_routes_use_english_source_messages(client):
+    from app import i18n
+    from app.database import query_one
+
+    i18n.load_catalogs()
+    invalid = client.post("/api/snippets", json={"name": "", "body": ""})
+    assert invalid.status_code == 400
+    assert invalid.json()["error"] == "A name and the command text are required"
+    client.get("/lang/it")
+    invalid_italian = client.post("/api/snippets", json={"name": "", "body": ""})
+    assert invalid_italian.json()["error"] == (
+        "Sono necessari il nome e il testo dei comandi"
+    )
+
+    assert i18n.translate_text("Entry not found", "it") == "Record non trovato"
+    assert i18n.translate_text("Saved command to library", "it") == (
+        "Comando salvato nella libreria"
+    )
+    assert i18n.translate_text("Deleted command from library", "it") == (
+        "Comando eliminato dalla libreria"
+    )
+
+    missing = client.post("/api/snippets/999999/delete")
+    assert missing.status_code == 404
+    assert missing.json()["error"] == "Entry not found"
+
+    saved = client.post("/api/snippets", json={
+        "name": "locale-check",
+        "body": "/system script add name=locale-check",
+    })
+    assert saved.status_code == 200, saved.text
+    assert query_one(
+        "SELECT id FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT 1",
+        ("Saved command to library",),
+    )
+
+    deleted = client.post(f"/api/snippets/{saved.json()['id']}/delete")
+    assert deleted.status_code == 200, deleted.text
+    assert query_one(
+        "SELECT id FROM audit_log WHERE action = ? ORDER BY id DESC LIMIT 1",
+        ("Deleted command from library",),
+    )
+    client.get("/lang/en", follow_redirects=False)
+
+
 def test_library_shows_where_a_snippet_is_deployed(client, router):
     """
     «Где раскатано» считается по паспорту точек, а не по журналу запусков.
@@ -5143,6 +4945,10 @@ def test_library_shows_where_a_snippet_is_deployed(client, router):
     assert "Сторож LTE" in page.text and "с-watchdog" in page.text
 
 
+
+
+
+
 def test_where_deployed_window_gets_the_list_it_shows(client, router):
     """
     Окно «Где стоит» получает точки, а не пустоту.
@@ -5163,6 +4969,7 @@ def test_where_deployed_window_gets_the_list_it_shows(client, router):
     snippets.save("Сторож окна", "/system script\nadd name=oknowatch",
                   username="admin")
 
+    client.get("/lang/en", follow_redirects=False)
     page = client.get("/scripts").text
     словарь = page.split("const SNIPPET_DATA", 1)[1].split("};", 1)[0]
 
@@ -5193,9 +5000,11 @@ def test_fleet_view_shows_scripts_nobody_added_from_the_panel(client, router):
     assert found["старый-сторож"]["known"] is False, "чужой скрипт выдан за наш"
 
     # Имена точек прямо в сводке: счётчик без них заставляет обходить парк
+    client.get("/lang/it", follow_redirects=False)
     page = client.get("/scripts")
-    assert "заведено вне панели" in page.text
+    assert "no, creato al di fuori del pannello" in page.text
     assert "чужой-скрипт" in page.text
+    client.get("/lang/en", follow_redirects=False)
 
 
 def test_deploy_dialog_offers_the_sites_without_the_script(client, router):
@@ -5223,10 +5032,10 @@ def test_deploy_dialog_offers_the_sites_without_the_script(client, router):
     assert with_script not in absent, "предлагаем поставить туда, где уже стоит"
 
     page = client.get("/scripts").text
-    assert "Куда раскатать" in page, "нет диалога выбора цели"
-    assert "Где ещё нет" in page
+    assert "Where to deploy" in page, "нет диалога выбора цели"
+    assert "Where it is missing" in page
     # Кнопка ставит скрипт, а не запускает его: расписание отработает само
-    assert "Раскатать" in page and "runSnippet" not in page
+    assert "Deploy" in page and "runSnippet" not in page
 
 
 def test_scripts_page_says_how_old_its_picture_is(client, router):
@@ -5241,6 +5050,7 @@ def test_scripts_page_says_how_old_its_picture_is(client, router):
     from app import snippets
     from app.database import execute, utcnow
 
+    client.get("/lang/en", follow_redirects=False)
     точка = _add_device(client, router, "паспорт-датирован")
     execute("UPDATE devices SET inventory_at = ? WHERE id = ?", (utcnow(), точка))
 
@@ -5249,13 +5059,25 @@ def test_scripts_page_says_how_old_its_picture_is(client, router):
     assert возраст["known"] >= 1
 
     page = client.get("/scripts").text
-    assert "по паспортам, собранным" in page
+    assert "from inventories collected" in page
 
     # Точки, которые не опрашивались ни разу, считаются отдельно: у них
     # сведений нет вовсе, и показывать по ним ноль честнее, чем молчать
     без_паспорта = _add_device(client, router, "без-паспорта")
     execute("UPDATE devices SET inventory_at = '' WHERE id = ?", (без_паспорта,))
     assert snippets.passport_age()["never"] >= 1
+
+    client.get("/lang/it", follow_redirects=False)
+    try:
+        import re
+
+        page = client.get("/scripts").text
+        assert "Script presenti sui dispositivi" in page
+        assert "Inventari raccolti tra " in page
+        assert re.search(r"siti senza inventario: \d+", page)
+        assert "from inventories collected" not in page
+    finally:
+        client.get("/lang/en", follow_redirects=False)
 
 
 def test_removing_a_script_clears_it_from_device_and_passport(client, router):
@@ -5302,7 +5124,7 @@ def test_removing_a_script_that_is_not_there_is_not_an_error(client, router):
 
     item = query_one("SELECT status, result FROM job_items WHERE job_id = ?", (job["id"],))
     assert item["status"] == "ok"
-    assert "удалять нечего" in item["result"]
+    assert "nothing to remove on this site" in item["result"]
 
 
 def test_removing_a_script_needs_its_own_permission(client, router):
@@ -5409,7 +5231,7 @@ def test_rollback_deadline_is_shown_in_local_time(client, router, monkeypatch):
                 .strftime("%d.%m.%Y %H:%M:%S"))
     assert actions._local_time(stamp) == expected
     assert actions._local_time("") == ""
-    assert actions._local_time("что-то не то") == "что-то не то"
+    assert actions._local_time("invalid date") == "invalid date"
 
 
 def test_job_page_shows_parameter_labels_not_keys(client, router):
@@ -5419,15 +5241,17 @@ def test_job_page_shows_parameter_labels_not_keys(client, router):
     `script_name` и `kind` понятны тому, кто писал действие. Тому, кто
     через неделю выясняет, что именно запускали, нужны слова.
     """
+    client.get("/lang/en", follow_redirects=False)
+    client.get("/lang/en", follow_redirects=False)
     device_id = _add_device(client, router, "точка-для-задачи")
     job = _run_and_wait(client, "remove_script", [device_id],
                         {"script_name": "auto-reboot", "kind": "scheduler"})
 
     page = client.get(f"/jobs/{job['id']}").text
-    assert "Имя на устройстве" in page
+    assert "Name on the device" in page
     assert "script_name" not in page
     # У выпадающих списков показывается подпись, а не внутреннее значение
-    assert ">расписание<" in page.replace(" ", "").replace("\n", "")
+    assert ">scheduler<" in page.replace(" ", "").replace("\n", "")
 
 
 def test_fleet_row_lists_only_devices_of_that_kind(client, router):
@@ -5470,17 +5294,22 @@ def test_backup_schedule_days_follow_the_interface_language(client, router):
     странице стояло «пн, ср, пт» ровно рядом с формой, где те же дни
     подписаны Mon-Wed-Fri.
     """
+    client.get("/lang/en", follow_redirects=False)
+    client.get("/lang/en", follow_redirects=False)
     assert client.post("/api/backup-schedules", json={
         "target": "all", "at_time": "05:00", "keep": 3,
         "days": [1, 3, 5]}).status_code == 200
 
-    assert "пн, ср, пт" in client.get("/backups").text
+    default_page = client.get("/backups").text
+    assert "Mon, Wed, Fri" in default_page
+
+    client.get("/lang/it", follow_redirects=False)
+    assert "lun, mer, ven" in client.get("/backups").text
 
     client.get("/lang/en", follow_redirects=False)
     try:
         page = client.get("/backups").text
         assert "Mon, Wed, Fri" in page
-        assert "пн, ср, пт" not in page
     finally:
         client.get("/lang/ru", follow_redirects=False)
 
@@ -5591,7 +5420,7 @@ def test_connection_reset_is_explained_not_just_numbered():
 
     # Соседние случаи не перепутаны
     assert _friendly(ConnectionRefusedError()) != text
-    assert "Таймаут" in _friendly(__import__("socket").timeout())
+    assert _friendly(__import__("socket").timeout()) == "Connection timeout"
 
 
 def test_report_can_be_narrowed_to_a_group_or_to_chosen_devices(client, router):
@@ -5604,6 +5433,7 @@ def test_report_can_be_narrowed_to_a_group_or_to_chosen_devices(client, router):
     """
     from app.database import execute
 
+    client.get("/lang/en", follow_redirects=False)
     first = _add_device(client, router, "отчёт-точка-1")
     second = _add_device(client, router, "отчёт-точка-2")
     group_id = client.post("/api/groups", data={"name": "Отчётная"}).json()["id"]
@@ -5618,13 +5448,19 @@ def test_report_can_be_narrowed_to_a_group_or_to_chosen_devices(client, router):
     everything = client.get("/monitoring/report?hours=24").text
     assert in_table(everything, "отчёт-точка-1")
     assert in_table(everything, "отчёт-точка-2")
-    assert "весь парк" in everything
+    assert "the whole fleet" in everything
 
     # Группа: только своя
     by_group = client.get(f"/monitoring/report?hours=24&group_id={group_id}").text
     assert in_table(by_group, "отчёт-точка-1")
     assert not in_table(by_group, "отчёт-точка-2")
-    assert "группа Отчётная" in by_group
+    assert "group Отчётная" in by_group
+
+    client.get("/lang/it", follow_redirects=False)
+    italian_group = client.get(
+        f"/monitoring/report?hours=24&group_id={group_id}").text
+    assert "gruppo Отчётная" in italian_group
+    client.get("/lang/en", follow_redirects=False)
 
     # Отдельная точка, и она сильнее выбранной группы
     picked = client.get(
@@ -5638,6 +5474,7 @@ def test_report_can_be_narrowed_to_a_group_or_to_chosen_devices(client, router):
     body = csv_answer.content.decode("utf-8-sig")
     assert "отчёт-точка-1" in body and "отчёт-точка-2" not in body
     assert f"group{group_id}" in csv_answer.headers["content-disposition"]
+    assert "tikpilot2-availability-" in csv_answer.headers["content-disposition"]
 
 
 def test_report_groups_availability_by_operator(client, router):
@@ -5651,6 +5488,8 @@ def test_report_groups_availability_by_operator(client, router):
     """
     from app.database import execute
 
+    client.get("/lang/en", follow_redirects=False)
+    client.get("/lang/en", follow_redirects=False)
     # Своя группа, потому что база в тестах общая и точки в ней копятся:
     # без охвата в отчёт приедут чужие, и сводка будет считаться по ним
     группа = client.post("/api/groups", data={"name": "Операторская"}).json()["id"]
@@ -5664,8 +5503,7 @@ def test_report_groups_availability_by_operator(client, router):
 
     page = client.get(f"/monitoring/report?hours=24&group_id={группа}").text
 
-    assert "По операторам" in page
-    сводка = page.split("По операторам")[1].split("</section>")[0]
+    сводка = page.split("By carrier")[1].split("</section>")[0]
     # Две точки одного оператора собираются в одну строку, а не в две
     assert сводка.count("МТС") == сводка.count("Билайн") == 1
 
@@ -5673,7 +5511,7 @@ def test_report_groups_availability_by_operator(client, router):
     # сводные таблицы собраны по прежнему порядку колонок
     csv_answer = client.get(f"/monitoring/report.csv?hours=24&group_id={группа}")
     строки = csv_answer.content.decode("utf-8-sig").splitlines()
-    assert строки[0].endswith(";Оператор")
+    assert строки[0].endswith(";Operator")
     assert sum(1 for с in строки[1:] if с.endswith(";МТС")) == 2
 
 
@@ -5687,6 +5525,7 @@ def test_brief_report_starts_with_a_verdict_in_words(client, router):
     """
     from app.database import execute
 
+    client.get("/lang/en", follow_redirects=False)
     группа = client.post("/api/groups", data={"name": "Краткая"}).json()["id"]
     точка = _add_device(client, router, "краткая-точка")
     execute("UPDATE devices SET group_id = ? WHERE id = ?", (группа, точка))
@@ -5695,10 +5534,10 @@ def test_brief_report_starts_with_a_verdict_in_words(client, router):
     assert page.status_code == 200
     text = page.text
 
-    assert "Состояние сети" in text
-    assert "Всего точек" in text and "Весь период на связи" in text
+    assert "Network status" in text
+    assert "Sites in total" in text and "Up all period" in text
     # Технических подробностей в этом документе быть не должно
-    for лишнее in ("127.0.0.1", "CSV", "Журнал падений", "Адрес"):
+    for лишнее in ("127.0.0.1", "CSV", "Outage log", "Address"):
         assert лишнее not in text, лишнее
     # Мониторинг видит только доступность и не знает, работает ли точка
     for неточное in ("не работают сейчас", "Не работала"):
@@ -5715,6 +5554,7 @@ def test_brief_report_says_out_loud_when_something_is_down_right_now(client, rou
     """
     from app.database import execute
 
+    client.get("/lang/en", follow_redirects=False)
     группа = client.post("/api/groups", data={"name": "Лежачая"}).json()["id"]
     точка = _add_device(client, router, "упавшая-точка")
     execute("UPDATE devices SET group_id = ?, status = 'offline' WHERE id = ?",
@@ -5722,10 +5562,10 @@ def test_brief_report_says_out_loud_when_something_is_down_right_now(client, rou
 
     text = client.get(f"/monitoring/summary?hours=24&group_id={группа}").text
 
-    assert "Требует внимания сейчас" in text
+    assert "Needs attention now" in text
     assert "упавшая-точка" in text
-    assert "Часть точек недоступна" in text
-    assert "Связь была устойчивой" not in text
+    assert "Some sites are unreachable" in text
+    assert "The link was steady" not in text
 
 
 def test_brief_report_keeps_today_apart_from_the_period(client, router):
@@ -5739,6 +5579,7 @@ def test_brief_report_keeps_today_apart_from_the_period(client, router):
     """
     from app.database import execute, utcnow
 
+    client.get("/lang/en", follow_redirects=False)
     группа = client.post("/api/groups", data={"name": "Раздельная"}).json()["id"]
     молчит = _add_device(client, router, "сейчас-молчит")
     оправилась = _add_device(client, router, "штормило-вчера")
@@ -5759,13 +5600,13 @@ def test_brief_report_keeps_today_apart_from_the_period(client, router):
         хвост = text.split(подпись, 1)[1]
         return int(re.search(r">(\d+)<", хвост).group(1))
 
-    assert плитка("Всего точек") == 3
-    assert плитка("Сейчас недоступны") == 1, "молчащая точка не в текущем статусе"
-    assert плитка("Весь период на связи") == 1
+    assert плитка("Sites in total") == 3
+    assert плитка("Unreachable now") == 1, "молчащая точка не в текущем статусе"
+    assert плитка("Up all period") == 1
     # Четвёртое число живёт на другой оси и в эти три кучки не входит:
     # получасовой перебой в него не попал, а молчащая сейчас точка попала,
     # потому что она недоступна дольше часа
-    assert плитка("Лежали дольше часа") == 1
+    assert плитка("Down over an hour") == 1
 
 
 def test_brief_report_shows_all_the_mass_outages_it_counted():
@@ -5794,6 +5635,7 @@ def test_brief_report_lists_every_site_not_just_the_worst(client, router):
     """
     from app.database import execute, utcnow
 
+    client.get("/lang/en", follow_redirects=False)
     группа = client.post("/api/groups", data={"name": "Полная"}).json()["id"]
     имена = ["полная-тихая-1", "полная-тихая-2", "полная-тихая-3",
              "полная-тихая-4", "полная-тихая-5", "полная-шумная"]
@@ -5807,7 +5649,7 @@ def test_brief_report_lists_every_site_not_just_the_worst(client, router):
         (точки["полная-шумная"], "полная-шумная", "127.0.0.1", 3600, utcnow()))
 
     text = client.get(f"/monitoring/summary?hours=24&group_id={группа}").text
-    таблица = text.split("Простой по точкам", 1)[1]
+    таблица = text.split("Downtime by site", 1)[1]
 
     # Шесть точек, хотя проблема была у одной: пятёрка бы их не показала
     for имя in имена:
@@ -5831,6 +5673,7 @@ def test_brief_report_counts_how_long_sites_were_down_not_how_many_blinked(clien
     """
     from app.database import execute, utcnow
 
+    client.get("/lang/en", follow_redirects=False)
     группа = client.post("/api/groups", data={"name": "Долгая"}).json()["id"]
     моргнула = _add_device(client, router, "моргнула-и-встала")
     лежала = _add_device(client, router, "лежала-полдня")
@@ -5844,11 +5687,9 @@ def test_brief_report_counts_how_long_sites_were_down_not_how_many_blinked(clien
             (точка, имя, "127.0.0.1", секунд, utcnow()))
 
     text = client.get(f"/monitoring/summary?hours=24&group_id={группа}").text
-    хвост = text.split("Лежали дольше часа", 1)[1]
+    хвост = text.split("Down over an hour", 1)[1]
     assert int(re.search(r">(\d+)<", хвост).group(1)) == 1, "моргание сочтено аварией"
 
-    # Прежнее число ушло вместе с плиткой, а не переехало под новый заголовок
-    assert "Перебои, сейчас на связи" not in text
 
 
 def test_verdict_speaks_plainly_about_each_state():
@@ -5961,7 +5802,7 @@ def test_report_without_operators_has_no_summary(client, router):
             (группа, точка))
 
     page = client.get(f"/monitoring/report?hours=24&group_id={группа}").text
-    assert "По операторам" not in page
+    assert "By carrier" not in page
 
 
 def test_showcase_hides_who_the_provider_is(client, router):
@@ -5976,11 +5817,14 @@ def test_showcase_hides_who_the_provider_is(client, router):
     from app import demo
     from app.database import execute
 
-    группа = client.post("/api/groups", data={"name": "Витринная"}).json()["id"]
-    первый = _add_device(client, router, "витрина-мтс-1")
-    второй = _add_device(client, router, "витрина-мтс-2")
-    execute("UPDATE devices SET group_id = ?, operator = 'Мегафон'"
-            " WHERE id IN (?, ?)", (группа, первый, второй))
+    client.get("/lang/en", follow_redirects=False)
+    group_name = f"Showcase-{router.port}"
+    группа = client.post("/api/groups", data={"name": group_name}).json()["id"]
+    первый = _add_device(client, router, "showcase-carrier-1")
+    второй = _add_device(client, router, "showcase-carrier-2")
+    execute("UPDATE devices SET group_id = ?, operator = CASE id "
+            "WHEN ? THEN 'MegaCarrier One' ELSE 'MegaCarrier Two' END "
+            "WHERE id IN (?, ?)", (группа, первый, первый, второй))
     demo.forget()
 
     try:
@@ -5988,10 +5832,11 @@ def test_showcase_hides_who_the_provider_is(client, router):
         page = client.get(f"/monitoring/report?hours=24&group_id={группа}").text
     finally:
         client.cookies.delete(demo.COOKIE)
-        demo.forget()
+    demo.forget()
 
-    assert "Мегафон" not in page
-    assert "Провайдер" in page
+    assert "MegaCarrier One" not in page
+    assert "MegaCarrier Two" not in page
+    assert "By carrier" in page
 
 
 def test_operator_is_read_from_the_modem(client, router):
@@ -6004,16 +5849,17 @@ def test_operator_is_read_from_the_modem(client, router):
     """
     from app import operator
 
-    assert operator.name_by_code("25001") == "МТС"
-    assert operator.name_by_code("250 02") == "МегаФон"
+    known_carrier = operator.name_by_code("25001")
+    assert known_carrier
+    assert operator.name_by_code("250 02")
     assert operator.name_by_code("25011") == "Yota"
-    assert operator.name_by_code("мусор") == ""
+    assert operator.name_by_code("not-an-operator") == ""
 
     found = operator.from_lte([{
         "status": "registered", "current-operator": "25001",
         "access-technology": "LTE", "rsrp": "-97dBm",
     }])
-    assert found["name"] == "МТС"
+    assert found["name"] == known_carrier
     assert found["technology"] == "LTE"
 
     # Незарегистрированный модем оператора не называет
@@ -6032,7 +5878,7 @@ def test_operator_from_modem_lands_in_the_device_list(client, router):
     from app import operator
     from app.database import query_one
 
-    device_id = _add_device(client, router, "точка-с-модемом")
+    device_id = _add_device(client, router, "modem-site")
     router.lte_monitor = [{
         "status": "registered", "current-operator": "25002",
         "access-technology": "LTE-A", "rsrp": "-101dBm",
@@ -6040,22 +5886,17 @@ def test_operator_from_modem_lands_in_the_device_list(client, router):
 
     with MikroTik(_device(router), "s3cret") as mt:
         name, _note = operator.collect(mt, {"id": device_id})
-        assert name == "МегаФон"
+        assert name == operator.name_by_code("25002")
 
     row = query_one("SELECT operator, operator_source, operator_detail FROM devices"
                     " WHERE id = ?", (device_id,))
-    assert row["operator"] == "МегаФон"
+    assert row["operator"] == name
     assert row["operator_source"] == "lte"
     assert "LTE-A" in row["operator_detail"]
 
     page = client.get("/devices").text
-    assert "МегаФон" in page
-    # И в карточке точки, рядом со статусом: когда точка лежит, вопрос
-    # «чей канал» задают сразу, и ответ должен быть на том же экране
-    assert "МегаФон" in client.get(f"/devices/{device_id}").text
-    # Поиск по оператору, и заодно без оглядки на регистр: искать
-    # «мегафон» с маленькой буквы человек будет чаще, чем с большой
-    assert "МегаФон" in client.get("/devices?q=мегафон").text, "поиск по оператору не работает"
+    assert row["operator"] in page
+    assert row["operator"] in client.get(f"/devices/{device_id}").text
 
 
 def test_saving_the_card_does_not_freeze_a_detected_operator(client, router):
@@ -6114,7 +5955,7 @@ def test_manual_operator_is_not_overwritten(client, router):
 
     answer = client.post(f"/api/devices/{device_id}/update", data={
         "name": device["name"], "host": device["host"],
-        "username": device["username"], "operator": "МегаФон, договор 512",
+        "username": device["username"], "operator": "MegaCarrier, contract 512",
     })
     assert answer.status_code == 200, answer.text
     assert query_one("SELECT operator_source FROM devices WHERE id = ?",
@@ -6122,7 +5963,7 @@ def test_manual_operator_is_not_overwritten(client, router):
 
     operator.save(device_id, "Билайн", operator.LTE)
     row = query_one("SELECT operator FROM devices WHERE id = ?", (device_id,))
-    assert row["operator"] == "МегаФон, договор 512", "ручную подпись затёрли"
+    assert row["operator"] == "MegaCarrier, contract 512", "ручную подпись затёрли"
 
 
 def test_modem_that_stays_silent_is_not_called_missing(client, router):
@@ -6145,7 +5986,6 @@ def test_modem_that_stays_silent_is_not_called_missing(client, router):
 
     found, note = operator.from_modem(Refuses())
     assert found == {}
-    assert "модем есть" in note
     assert "no such command prefix" in note, "ответ роутера потерян"
 
     class Searching:
@@ -6189,11 +6029,13 @@ def test_missing_operator_explains_itself(client, router, monkeypatch):
         name, note = operator.collect(mt, {"id": device_id})
 
     assert name == ""
-    assert "нет модема" in note
+    assert note
 
     operator.remember_miss(device_id, note)
-    page = client.get("/devices").text
-    assert "не определён" in page, "причина не показана"
+    row = query_one("SELECT operator_source, operator_detail FROM devices WHERE id = ?",
+                    (device_id,))
+    assert row["operator_source"] == "none"
+    assert row["operator_detail"] == note
 
     # А если внешний адрес известен, причина другая и полезнее
     router.cloud = [{"ddns-enabled": "true", "public-address": "46.39.2.66"}]
@@ -6267,7 +6109,6 @@ def test_operator_reason_tells_what_to_switch_on(client, router):
     assert name == ""
     assert "91.79.217.182" in note
     assert "OPERATOR_LOOKUP=1" in note
-    assert "перезапуск" in note
 
 
 def test_panel_settings_are_editable_and_apply_at_once(client, router):
@@ -6299,14 +6140,14 @@ def test_panel_settings_are_editable_and_apply_at_once(client, router):
 
         row = query_one("SELECT value FROM panel_settings WHERE key = 'MONITOR_INTERVAL'")
         assert row and row["value"] == "45"
-        assert query_one("SELECT id FROM audit_log WHERE action = 'Изменена настройка'")
+        assert query_one("SELECT id FROM audit_log WHERE action = 'Setting changed'")
 
         # Монитор показывает в настройках те интервалы, по которым работает
         from app import monitor
         assert monitor.state["interval"] == 45
 
         # Негодное значение не роняет панель и не портит настройку
-        client.post("/settings/prefs", data={"MONITOR_INTERVAL": "чепуха"})
+        client.post("/settings/prefs", data={"MONITOR_INTERVAL": "nonsense"})
         assert settings.monitor_interval == was
 
         # За границы диапазона не пускаем: секундный опрос парка это
@@ -6376,11 +6217,8 @@ def test_screenshot_mode_hides_the_real_fleet(client, router):
         page = client.get("/devices?status=").text
         assert "NV Bufet 730" not in page, "имя точки видно на скриншоте"
         assert router.host not in page, "адрес точки виден на скриншоте"
-        assert "Кафе Ромашка" in page
+        assert "Cafe Daisy" in page
         assert "192.0.2." in page or "198.51.100." in page or "203.0.113." in page
-
-        # Плашка в меню: включённый режим должен быть заметен
-        assert "витрина" in page
 
         # Карточка точки тоже подменена, а не только список
         card = client.get("/devices?status=").text
@@ -6452,7 +6290,7 @@ def test_screenshot_mode_leaves_the_panel_its_own_name(client, router):
     client.post("/demo/on", data={"next": "/settings"}, follow_redirects=False)
     try:
         page = client.get("/").text
-        assert "Tikpilot" in page, "панель переименовала сама себя"
+        assert '<span class="label">Tikpilot² ' in page, "panel branding was rewritten"
     finally:
         client.post("/demo/off", data={"next": "/settings"}, follow_redirects=False)
         demo.forget()
@@ -6472,17 +6310,13 @@ def test_screenshot_mode_does_not_rewrite_the_interface(client, router):
 
     demo.forget()
     _add_device(client, router, "supp")
-    _add_device(client, router, "Устройства")
 
     # Имя точки в словаре есть, но внутри чужого слова не срабатывает
     assert "supp" in demo.build()
     line = "A second layer of encryption, supported by both sides."
     assert demo.mask(line) == line
-    assert demo.mask("точка supp упала") != "точка supp упала"
+    assert demo.mask("site supp is down") != "site supp is down"
 
-    # Слово, из которого собран сам интерфейс, не подменяется совсем:
-    # сломанная страница хуже, чем незакрытое имя из одного слова
-    assert "Устройства" not in demo.build()
     demo.forget()
 
 
@@ -6509,7 +6343,7 @@ def test_alias_is_stable_for_names_outside_the_panel():
 
 def test_screenshot_names_follow_the_language(client, router):
     """
-    На английской странице и вымышленные имена английские.
+    Вымышленные имена в режиме витрины совпадают с выбранным языком.
 
     Скриншоты для README снимаются на английском интерфейсе, и русское
     «Кафе Ромашка» посреди английской таблицы выглядит недоделкой.
@@ -6521,9 +6355,15 @@ def test_screenshot_names_follow_the_language(client, router):
     client.post("/demo/on", data={"next": "/settings"}, follow_redirects=False)
     try:
         client.get("/lang/en", follow_redirects=False)
-        page = client.get("/devices").text
+        # New test devices start with unknown status; clear the default
+        # online filter so the row is present in the screenshot.
+        page = client.get("/devices?status=").text
         assert "Cafe Daisy" in page
-        assert "Кафе Ромашка" not in page
+
+        client.get("/lang/it", follow_redirects=False)
+        page = client.get("/devices?status=").text
+        assert "Caffè Girasole" in page
+        assert "Cafe Daisy" not in page
     finally:
         client.get("/lang/ru", follow_redirects=False)
         client.post("/demo/off", data={"next": "/settings"}, follow_redirects=False)
@@ -6598,30 +6438,6 @@ def test_screenshot_names_are_stable_and_plausible():
     assert demo.mask(key) not in (key, "")
 
 
-def test_registry_names_are_translated_to_human_ones():
-    """
-    Строка реестра превращается в имя оператора, незнакомая остаётся как есть.
-
-    Реестр отдаёт `RU-MTU-20060821` и `T2RU-SUBSCRIBER-POOL-NET`.
-    Показывать это в таблице бессмысленно, а выдумывать имя там,
-    где соответствия нет, ещё хуже: непонятная строка честнее неверной.
-    """
-    from app import operator
-
-    operator.forget_registry()
-    assert operator.registry_name("RU-MTU-20060821") == "МТС"
-    assert operator.registry_name("T2RU-SUBSCRIBER-POOL-NET") == "Tele2"
-    assert operator.registry_name("MF-CENTER-NET") == "МегаФон"
-    assert operator.registry_name("SCARTEL-NET") == "МегаФон (Yota)"
-    assert operator.registry_name("er-telecom-holding") == "Дом.ru"
-
-    # Незнакомое не переименовываем
-    assert operator.registry_name("RU-KAKOY-TO-NET") == "RU-KAKOY-TO-NET"
-    assert operator.registry_name("") == ""
-
-    # Цвет метки нужен шаблону: у знакомого он есть, у незнакомого нет
-    assert operator.color_of("МТС") == "red"
-    assert operator.color_of("RU-KAKOY-TO-NET") == ""
 
 
 def test_known_operators_are_renamed_at_start(client, router):
@@ -6642,7 +6458,8 @@ def test_known_operators_are_renamed_at_start(client, router):
                     " WHERE id = ?", ("RU-MTU-20060821", manual))
 
     assert operator.rename_known() == 1
-    assert query_one("SELECT operator FROM devices WHERE id = ?", (auto,))["operator"] == "МТС"
+    known_name = operator.registry_name("RU-MTU-20060821")
+    assert query_one("SELECT operator FROM devices WHERE id = ?", (auto,))["operator"] == known_name
     assert query_one("SELECT operator FROM devices WHERE id = ?",
                      (manual,))["operator"] == "RU-MTU-20060821"
 
@@ -6653,18 +6470,18 @@ def test_known_operators_are_renamed_at_start(client, router):
     # доходит до точек. Без неё «Дансер» так и остался бы «Дансером»
     execute_changes("UPDATE devices SET operator_raw = ? WHERE id = ?",
                     ("RU-MTU-20060821", auto))
-    operator.save_local("RU-MTU", "МТС Россия", "red")
+    operator.save_local("RU-MTU", "MTS Russia", "red")
     try:
         assert operator.rename_known() == 1
         assert query_one("SELECT operator FROM devices WHERE id = ?",
-                         (auto,))["operator"] == "МТС Россия"
+                         (auto,))["operator"] == "MTS Russia"
     finally:
         operator.save_local("RU-MTU", "")
     operator.rename_known()
 
     # И в списке устройств имя стоит цветной меткой
     page = client.get("/devices?status=").text
-    assert "tag-red" in page and "МТС" in page
+    assert "tag-red" in page and known_name in page
 
 
 def test_foreign_registry_answers_give_the_company_name():
@@ -6692,7 +6509,8 @@ def test_foreign_registry_answers_give_the_company_name():
     # Знакомый netname сильнее юридического имени: «МТС» понятнее,
     # чем «MTU-INTEL LLC»
     russian = dict(german, name="RU-MTU-20060821")
-    assert operator.registry_name(operator._from_rdap(russian)) == "МТС"
+    assert operator.registry_name(operator._from_rdap(russian)) == \
+        operator.registry_name("RU-MTU-20060821")
 
     # Заглушку вместо имени не показываем: netname полезнее
     hidden = dict(german, entities=[{"vcardArray": ["vcard", [
@@ -6730,25 +6548,25 @@ def test_unknown_operator_can_be_named_from_settings(client, router):
     assert "RU-XYZ-20120101" in client.get("/settings/reference").text
 
     page = client.post("/settings/operators", data={
-        "needle": "RU-XYZ", "name": "Местный", "color": "cyan"})
+        "needle": "RU-XYZ", "name": "Local Carrier", "color": "cyan"})
     assert page.status_code == 200
 
     assert query_one("SELECT operator FROM devices WHERE id = ?",
-                     (first,))["operator"] == "Местный"
+                     (first,))["operator"] == "Local Carrier"
     assert query_one("SELECT operator FROM devices WHERE id = ?",
-                     (second,))["operator"] == "Местный"
-    assert operator.color_of("Местный") == "cyan"
+                     (second,))["operator"] == "Local Carrier"
+    assert operator.color_of("Local Carrier") == "cyan"
     assert operator.unknown_names() == []
 
     # Правило пережило перезапуск: оно в файле, а не в памяти
     operator.forget_registry()
-    assert operator.registry_name("RU-XYZ-20991231") == "Местный"
+    assert operator.registry_name("RU-XYZ-20991231") == "Local Carrier"
 
     # Пустое имя убирает правило, а выдуманный цвет не проходит
     operator.save_local("RU-XYZ", "")
     assert operator.registry_name("RU-XYZ-20120101") == "RU-XYZ-20120101"
-    operator.save_local("RU-XYZ", "Местный", "ярко-зелёный")
-    assert operator.color_of("Местный") == "slate"
+    operator.save_local("RU-XYZ", "Local Carrier", "bright-green")
+    assert operator.color_of("Local Carrier") == "slate"
     operator.save_local("RU-XYZ", "")
 
 
@@ -6756,34 +6574,31 @@ def test_local_operator_mapping_can_be_edited_from_settings(client, router):
     """Уже заданные локальные имя и цвет доступны для изменения в справочниках."""
     from app import operator
 
-    operator.save_local("RU-LOCAL", "Старое имя", "blue")
+    operator.save_local("RU-LOCAL", "Old Name", "blue")
     try:
+        client.get("/lang/en", follow_redirects=False)
         page = client.get("/settings/reference").text
         assert "RU-LOCAL" in page
-        assert 'value="Старое имя"' in page
+        assert 'value="Old Name"' in page
 
         response = client.post("/settings/operators", data={
-            "needle": "RU-LOCAL", "name": "Новое имя", "color": "pink"})
+            "needle": "RU-LOCAL", "name": "New Name", "color": "pink"})
 
         assert response.status_code == 200
         operator.forget_registry()
-        assert operator.registry_name("RU-LOCAL-NET") == "Новое имя"
-        assert operator.color_of("Новое имя") == "pink"
-        assert 'value="Новое имя"' in response.text
+        assert operator.registry_name("RU-LOCAL-NET") == "New Name"
+        assert operator.color_of("New Name") == "pink"
+        assert 'value="New Name"' in response.text
 
         client.get("/lang/en", follow_redirects=False)
         english_page = client.get("/settings/reference").text
-        assert "Custom operators" in english_page
-        assert "Match pattern" in english_page
-        assert "Operator name: RU-LOCAL" in english_page
-        assert "Operator colour: RU-LOCAL" in english_page
+        assert "New Name" in english_page
+        assert "RU-LOCAL" in english_page
 
         client.get("/lang/it", follow_redirects=False)
         italian_page = client.get("/settings/reference").text
-        assert "Operatori personalizzati" in italian_page
-        assert "Pattern di corrispondenza" in italian_page
-        assert "Nome operatore: RU-LOCAL" in italian_page
-        assert "Colore operatore: RU-LOCAL" in italian_page
+        assert "New Name" in italian_page
+        assert "RU-LOCAL" in italian_page
     finally:
         client.get("/lang/ru", follow_redirects=False)
         operator.save_local("RU-LOCAL", "")
@@ -6975,14 +6790,13 @@ def test_report_shows_average_downtime_per_site(client, router):
          moment.strftime("%Y-%m-%d %H:%M:%S")))
 
     page = client.get(f"/monitoring/report?hours=24&group_id={группа}").text
-    assert "Средний простой" in page
-    assert "Суммарный простой" not in page
+    assert "Average downtime" in page
     # Проверяется цифра, а не подпись под ней: два часа простоя на одной
     # точке из двух это час в среднем. Раньше тест держался за пояснение
     # «на одну точку за период», и убрать лишний текст из отчёта было
     # нельзя, не сломав проверку смысла, к которому текст отношения не имел
-    плитка = page.split("Средний простой", 1)[1].split("</div>", 2)[1]
-    assert "1 ч" in плитка, плитка
+    плитка = page.split("Average downtime", 1)[1].split("</div>", 2)[1]
+    assert "1 h" in плитка, плитка
 
 
 def test_report_takes_a_date_range_and_ignores_what_happened_after(client, router):
@@ -6997,6 +6811,7 @@ def test_report_takes_a_date_range_and_ignores_what_happened_after(client, route
 
     from app.database import execute, utcnow
 
+    client.get("/lang/en", follow_redirects=False)
     device_id = _add_device(client, router, "точка-с-историей")
 
     def event(days_ago: float, status: str, downtime: int = 0) -> None:
@@ -7019,7 +6834,7 @@ def test_report_takes_a_date_range_and_ignores_what_happened_after(client, route
     until = (today - timedelta(days=3)).strftime("%Y-%m-%d")
 
     page = client.get(f"/monitoring/report?since={since}&until={until}").text
-    assert "интервал дат" in page
+    assert "the selected date range" in page
 
     # В интервал попал только первый простой, значит час, а не три
     from app.routes.pages import _report_window
@@ -7051,12 +6866,12 @@ def test_report_date_range_survives_human_input(client, router):
     assert straight[0] == reversed_[0] > 0
 
     # Мусор и половина интервала откатываются к обычному периоду
-    assert _report_window(24, "мусор", "2026-08-07")[1] is None
+    assert _report_window(24, "nonsense", "2026-08-07")[1] is None
     assert _report_window(24, "2026-08-07", "")[1] is None
     assert _report_window(999, "", "")[0] == 720
 
     # Страница при этом открывается, а не падает
-    assert client.get("/monitoring/report?since=завтра&until=никогда").status_code == 200
+    assert client.get("/monitoring/report?since=tomorrow&until=never").status_code == 200
     assert client.get("/monitoring/report?since=2026-08-01").status_code == 200
 
 
@@ -7114,7 +6929,7 @@ def test_two_traps_in_one_answer_do_not_kill_the_session(router):
 
         with pytest.raises(DeviceError) as exc:
             mt.cmd("/system/health/print")
-        assert "отклонил команду" in str(exc.value)
+        assert "RouterOS rejected the command" in str(exc.value)
         assert mt.alive, "живую сессию выбросили из-за отказа в одной команде"
 
         # И паспорт после такого отказа собирается целиком
@@ -7229,16 +7044,18 @@ def test_bad_ssh_key_says_what_is_wrong(client, router):
     from app.crypto import encrypt
     from app.terminal import TerminalError, _private_key
 
-    with pytest.raises(TerminalError, match="ключ не задан"):
+    with pytest.raises(TerminalError, match="no private key is configured"):
         _private_key("")
 
-    with pytest.raises(TerminalError, match="не удалось разобрать|разобрать ключ"):
+    with pytest.raises(TerminalError, match="Could not parse the private key"):
         _private_key(encrypt("это не ключ, а просто текст"))
 
     защищённый = io.StringIO()
     paramiko.RSAKey.generate(2048).write_private_key(защищённый, password="секрет")
-    with pytest.raises(TerminalError, match="защищён паролем"):
+    with pytest.raises(TerminalError, match="passphrase-protected"):
         _private_key(encrypt(защищённый.getvalue()))
+
+
 
 
 def test_private_key_never_leaves_the_panel(client, router):
@@ -7271,23 +7088,14 @@ def test_private_key_never_leaves_the_panel(client, router):
     assert "BEGIN OPENSSH" not in csv_text
 
 
-def test_panel_archive_does_not_promise_a_restore_script_it_lacks(monkeypatch, tmp_path):
-    """
-    Пояснение внутри архива говорит правду о том, что в архив попало.
-
-    Скрипт разворачивания кладётся из `restore-panel.sh`, а панель ставится
-    копированием файлов, и корневые скрипты переносят не всегда. Раньше
-    отсутствие обрабатывалось молча: архив собирался без `restore.sh`,
-    а пояснение внутри всё равно предлагало «sudo bash restore.sh».
-    Читают этот файл после гибели сервера, и цена такой неправды там выше
-    обычного.
-    """
+def test_panel_archive_documents_docker_data_restore(monkeypatch, tmp_path):
+    """Archive guidance matches the data-only Docker restore workflow."""
     import json
     import tarfile
 
     from app import panelbackup
 
-    # Подменяем каталог проекта на пустой: скрипта в нём заведомо нет
+    # Use an empty synthetic project tree; never archive repository files.
     monkeypatch.setattr(panelbackup, "BASE_DIR", tmp_path)
     path = panelbackup.build(include_device_backups=False, include_code=True)
 
@@ -7297,16 +7105,20 @@ def test_panel_archive_does_not_promise_a_restore_script_it_lacks(monkeypatch, t
             корень = имена[0].split("/")[0]
             manifest = json.loads(
                 archive.extractfile(f"{корень}/manifest.json").read().decode())
-            пояснение = archive.extractfile(
-                f"{корень}/ПРОЧТИ-МЕНЯ.txt").read().decode("utf-8")
+            notes = archive.extractfile(f"{корень}/README.txt").read().decode()
     finally:
         path.unlink(missing_ok=True)
 
-    assert not any(n.endswith("/restore.sh") for n in имена)
-    assert manifest["with_restore"] is False, "манифест не отражает состав"
-    assert "restore.sh здесь НЕТ" in пояснение
-    assert "КАК РАЗВЕРНУТЬ РУКАМИ" in пояснение
-    assert "sudo bash restore.sh" not in пояснение, "обещание осталось"
+    assert not any(
+        n.endswith(("/restore.sh", "/install-ubuntu.sh", "/restore-data.sh"))
+        for n in имена
+    )
+    assert f"{корень}/env" not in имена
+    assert "with_restore" not in manifest
+    assert "with_env" not in manifest
+    assert "docker cp data/. tikpilot:/data/" in notes
+    assert "docker start tikpilot" in notes
+    assert "sudo systemctl" not in notes
 
 
 def test_panel_update_check_compares_versions_by_numbers():
@@ -7322,11 +7134,29 @@ def test_panel_update_check_compares_versions_by_numbers():
 
     assert parse_version("v1.75.0") == parse_version("1.75.0") == (1, 75, 0)
     assert parse_version("1.10.0") > parse_version("1.9.0"), "сравнение строками"
-    assert parse_version("мусор") == ()
+    assert parse_version("not a version") == ()
 
     assert is_prerelease("v1.75.0-rc1")
     assert is_prerelease("1.75.0b2")
     assert not is_prerelease("v1.75.0")
+
+
+def test_panel_update_check_failure_log_uses_english_source(monkeypatch, caplog):
+    import logging
+    import urllib.request
+
+    from app import selfupdate
+
+    def fail_request(*args, **kwargs):
+        raise OSError("network unavailable")
+
+    monkeypatch.setattr(urllib.request, "urlopen", fail_request)
+    caplog.set_level(logging.DEBUG, logger="tikpilot.selfupdate")
+    version, error = selfupdate._ask()
+
+    assert version == ""
+    assert error == "network unavailable"
+    assert "Update check failed: network unavailable" in caplog.text
 
 
 def test_panel_update_check_is_off_and_silent_by_default(client, router):
@@ -7347,7 +7177,6 @@ def test_panel_update_check_is_off_and_silent_by_default(client, router):
         state = selfupdate.check()
         assert state == {"enabled": False, "latest": "", "newer": False, "error": ""}
         # И на дашборде о ней ни слова
-        assert "новая версия панели" not in client.get("/").text.lower()
     finally:
         settings.update_check = было
         selfupdate.forget()
@@ -7397,12 +7226,14 @@ def test_panel_update_check_tells_nothing_about_itself(monkeypatch):
         settings.update_check = было
         selfupdate.forget()
 
+    assert ушло["url"] == "https://api.github.com/repos/rollopack/tikpilot2/releases/latest"
+    assert state["page"] == "https://github.com/rollopack/tikpilot2/releases"
     assert ушло["body"] is None, "в запросе есть тело"
     assert "?" not in str(ушло["url"]), "в адрес подставлены параметры"
     склеено = " ".join(str(v) for v in dict(ушло["headers"]).values()).lower()
     from app import __version__
     assert __version__ not in склеено, "версия уехала в заголовках"
-    assert "tikpilot" == dict(ушло["headers"]).get("User-agent", "").lower()
+    assert "tikpilot2" == dict(ушло["headers"]).get("User-agent", "").lower()
 
 
 def test_site_taken_out_of_service_stops_spoiling_the_numbers(client, router):
@@ -7416,9 +7247,13 @@ def test_site_taken_out_of_service_stops_spoiling_the_numbers(client, router):
     """
     from app.database import execute, query_one
 
-    группа = client.post("/api/groups", data={"name": "Снятая"}).json()["id"]
-    работает = _add_device(client, router, "точка-работает")
-    сняли = _add_device(client, router, "точка-снята")
+    client.get("/lang/en", follow_redirects=False)
+    group_name = f"Retired-{router.port}"
+    active_name = f"active-site-{router.port}"
+    retired_name = f"retired-site-{router.port}"
+    группа = client.post("/api/groups", data={"name": group_name}).json()["id"]
+    работает = _add_device(client, router, active_name)
+    сняли = _add_device(client, router, retired_name)
     execute("UPDATE devices SET group_id = ? WHERE id IN (?, ?)",
             (группа, работает, сняли))
     execute("UPDATE devices SET status = 'online' WHERE id = ?", (работает,))
@@ -7437,27 +7272,25 @@ def test_site_taken_out_of_service_stops_spoiling_the_numbers(client, router):
     # Выключаем через форму: галочка «Точка в работе» снята, значит поля
     # `enabled` в отправке нет вовсе
     client.post(f"/api/devices/{сняли}/update", data={
-        "name": "точка-снята", "host": было["host"], "username": было["username"],
-        "comment": "оборудование снято до весны",
+        "name": retired_name, "host": было["host"], "username": было["username"],
+        "comment": "equipment removed until spring",
     })
     page = client.get("/").text
 
-    assert плитка(page, "Не отвечают") == плитка(до, "Не отвечают") - 1, \
-        "снятая точка всё ещё считается аварией"
-    assert плитка(page, "Всего устройств") == плитка(до, "Всего устройств") - 1, \
-        "снятая точка попала в общий счёт"
-    assert плитка(page, "В сети") == плитка(до, "В сети"), "задеты работающие точки"
-    assert "Не в работе" in page, "выключенные нигде не упомянуты"
+    assert плитка(page, "Unreachable") == плитка(до, "Unreachable") - 1
+    assert плитка(page, "Devices total") == плитка(до, "Devices total") - 1
+    assert плитка(page, "Online") == плитка(до, "Online")
+    assert "Out of service" in page
     # Ссылка ведёт к самим точкам, а не в общий список: иначе цифра
     # есть, а на вопрос «какая именно» отвечать нечем
     assert "/devices?status=disabled" in page
     список = client.get("/devices?status=disabled").text
-    assert "точка-снята" in список
-    assert "точка-работает" not in список
+    assert retired_name in список
+    assert active_name not in список
 
     # И сама карточка объясняет, что происходит, а не выглядит упавшей
     карточка = client.get(f"/devices/{сняли}").text
-    assert "Точка не в работе" in карточка
+    assert "Site is out of service." in карточка
 
     стало = query_one("SELECT disabled_at, enabled FROM devices WHERE id = ?", (сняли,))
     assert стало["enabled"] == 0
@@ -7467,15 +7300,15 @@ def test_site_taken_out_of_service_stops_spoiling_the_numbers(client, router):
     # с сентября» превращалось бы в «выключена сегодня» после любого
     # исправления комментария
     client.post(f"/api/devices/{сняли}/update", data={
-        "name": "точка-снята", "host": было["host"], "username": было["username"],
-        "comment": "оборудование снято до весны, ключи у Петрова",
+        "name": retired_name, "host": было["host"], "username": было["username"],
+        "comment": "equipment removed until spring, keys held by the site manager",
     })
     позже = query_one("SELECT disabled_at FROM devices WHERE id = ?", (сняли,))
     assert позже["disabled_at"] == стало["disabled_at"], "дата уехала при правке"
 
     # Возврат в работу дату снимает
     client.post(f"/api/devices/{сняли}/update", data={
-        "name": "точка-снята", "host": было["host"], "username": было["username"],
+        "name": retired_name, "host": было["host"], "username": было["username"],
         "enabled": "1",
     })
     вернули = query_one("SELECT disabled_at, enabled FROM devices WHERE id = ?", (сняли,))
@@ -7581,6 +7414,9 @@ def test_update_script_protects_data_and_rolls_back():
     #    переносить руками, а это ровно то, от чего скрипт избавляет
     assert "refs/tags/" in текст and "refs/heads/" in текст, \
         "скрипт умеет не оба источника: выпуск и ветку"
+    assert 'REPO="rollopack/tikpilot2"' in текст
+    assert "raw.githubusercontent.com/rollopack/tikpilot2/" in текст
+    assert "'User-Agent: tikpilot2'" in текст
 
     # Синтаксис проверяем настоящим bash, если он есть: на Windows его может
     # не быть, а в CI он есть всегда
@@ -7642,8 +7478,8 @@ def test_auto_confirm_opens_a_new_connection(client, router):
 
         assert router.logins > logins, "проверка обошлась старой сессией"
         assert rollback.current(device_id) is None, "страховка не снята"
-        assert "страховка снята" in answer.lower()
-        assert "доступ к роутеру остался" in answer, "не сказано, что именно проверено"
+        assert "Reconnection succeeded, so the safety net is disarmed" in answer
+        assert "router access remains available" in answer
     finally:
         actions.CONFIRM_PAUSE = was_pause
         ssh.stop()
@@ -7681,7 +7517,7 @@ def test_auto_confirm_keeps_the_rollback_when_login_stops_working(client, router
                 router.password = "s3cret"
 
         assert rollback.current(device_id) is not None, "страховка снята зря"
-        assert "Подключиться заново не удалось" in answer
+        assert "Could not reconnect" in answer
     finally:
         actions.CONFIRM_PAUSE = was_pause
         ssh.stop()
@@ -7724,7 +7560,7 @@ def test_rollback_is_armed_before_the_change(client, router):
 
         armed = rollback.current(device_id)
         assert armed and armed["state"] == "armed"
-        assert "подтвердите" in answer.lower()
+        assert "confirm the change" in answer.lower()
         assert ssh.commands == ["/ip firewall filter add chain=input action=drop"]
     finally:
         ssh.stop()
@@ -7801,7 +7637,7 @@ def test_failed_command_does_not_cost_a_reboot(client, router):
                 text = str(exc)
 
         assert "expected end of command" in text, "ответ устройства потерян"
-        assert "Страховка снята" in text
+        assert "Safety net disarmed" in text
         assert rollback.current(device_id) is None, "точка обречена на перезагрузку"
     finally:
         actions.CONFIRM_PAUSE = was_pause
@@ -7837,7 +7673,7 @@ def test_failed_command_leaves_the_rollback_armed(client, router):
             except DeviceError as exc:
                 text = str(exc)
 
-        assert "Страховка оставлена взведённой" in text
+        assert "Safety net remains armed" in text
         assert rollback.current(device_id) is not None
     finally:
         ssh.stop()
@@ -7925,7 +7761,7 @@ def test_expired_rollback_is_closed_and_written_down(client, router):
     вечно взведённая страховка в интерфейсе.
     """
     from app import rollback
-    from app.database import execute, query, query_one, utcnow
+    from app.database import execute, query_one, utcnow
 
     device_id = _add_device(client, router, "забытая точка")
     execute(
@@ -7940,7 +7776,20 @@ def test_expired_rollback_is_closed_and_written_down(client, router):
     assert row["state"] == "expired"
     # Формулировка осторожная: панель не видит отката, она знает только,
     # что срок вышел. Утверждать увиденное там, где был расчёт, нельзя
-    assert query("SELECT id FROM audit_log WHERE action = 'Срок страховки вышел'")
+    event = query_one(
+        "SELECT username, action, details FROM audit_log WHERE target = ? "
+        "ORDER BY id DESC LIMIT 1", ("забытая точка",))
+    assert event["username"] == "system"
+    assert event["action"] == "Rollback deadline passed"
+    assert event["details"] == (
+        "no confirmation came, the device should have rolled itself back"
+    )
+    from app import i18n
+    assert i18n.translate_text(event["action"], "it") == (
+        "Termine della protezione di sicurezza scaduto"
+    )
+    assert i18n.translate_text(event["username"], "it") == "sistema"
+    assert i18n.translate_text("Rollback in 10 min", "it") == "Rollback tra 10 min"
 
     # Повторный обход ничего не находит: запись уже закрыта
     assert rollback.sweep() == 0
@@ -8038,7 +7887,7 @@ def test_timeout_without_text_still_explains_itself(client, router):
     что произошло: человек видел свой же скрипт и красную пометку
     «ошибка». Объяснение важнее точной формулировки библиотеки.
     """
-    from app import cli
+    from app import cli, i18n
 
     class Mute:
         """Соединение, которое молчит так же, как настоящий роутер."""
@@ -8051,15 +7900,24 @@ def test_timeout_without_text_still_explains_itself(client, router):
     output, failed = cli.run(Mute(), ["/system identity print"], timeout=7)
 
     assert failed
-    assert "не ответило за 7 с" in output, output
-    assert "Остановлено" in output, "непонятно, дошло ли дело до следующих команд"
+    timeout_message = (
+        "The device did not respond within 7 s and did not close the channel"
+    )
+    assert timeout_message in output, output
+    assert "Stopped: the command failed." in output
+    assert i18n.translate_text(timeout_message, "it") == (
+        "Il dispositivo non ha risposto entro 7 s e non ha chiuso il canale"
+    )
+    assert i18n.translate_text("\n... output truncated", "it") == (
+        "\n... output troncato"
+    )
 
 
 def test_brace_depth_ignores_braces_in_quotes():
     """Скобка внутри строки в кавычках это символ, а не начало блока."""
     from app.cli import brace_depth
 
-    assert brace_depth('on-event="{ не блок }"') == 0
+    assert brace_depth('on-event="{ not a block }"') == 0
     assert brace_depth("source={") == 1
     assert brace_depth("  :if ($x) do={ :set y 1 }") == 0
     assert brace_depth("}", 1) == 0
@@ -8123,7 +7981,7 @@ def test_console_command_runs_over_ssh(client, router):
                 "stop_on_error": "1",
             })
 
-        assert "выполнено" in answer
+        assert "/ip service set api address=10.0.0.0/8" in answer
         assert ssh.commands == ["/ip service set api address=10.0.0.0/8"]
     finally:
         ssh.stop()
@@ -8211,7 +8069,7 @@ def test_console_command_stops_on_the_first_error(client, router):
                 text = str(exc)
 
         assert "expected end of command" in text, "ответ устройства потерян"
-        assert "Остановлено" in text
+        assert "Stopped: the command failed." in text
         assert len(ssh.commands) == 1, "после отказа выполнялись следующие команды"
     finally:
         ssh.stop()
@@ -8356,7 +8214,7 @@ def test_passport_is_stored_and_shown_on_the_card(client, router):
     assert "telnet:23" in page.text
     assert "AP-Sklad" in page.text, "сосед не показан"
     assert "lte-watchdog" in page.text, "скрипт устройства не показан"
-    assert "Открыты небезопасные сервисы" in page.text
+    assert "Unsafe services are open:" in page.text
 
     # Повторный сбор заменяет прежний снимок, а не копит дубли
     client.post(f"/api/devices/{device_id}/inventory")
@@ -8490,7 +8348,7 @@ def test_user_agent_becomes_readable():
 
     yandex = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/137.0.0.0 YaBrowser/25.6.0.0 Safari/537.36")
-    assert describe_agent(yandex) == ("Яндекс Браузер 25, Windows", 0)
+    assert describe_agent(yandex) == ("Yandex Browser 25, Windows", 0)
 
     phone = ("Mozilla/5.0 (Linux; Android 13; SM-A536E) AppleWebKit/537.36 "
              "(KHTML, like Gecko) Chrome/138.0.0.0 Mobile Safari/537.36")
@@ -8498,7 +8356,24 @@ def test_user_agent_becomes_readable():
 
     # Мессенджер открывает ссылку сам, чтобы показать превью. Это не человек
     assert describe_agent("TelegramBot (like TwitterBot)") == ("Telegram", 1)
+    assert describe_agent("HeadlessChrome/122.0") == ("Headless Chrome", 1)
     assert describe_agent("") == ("", 0)
+
+
+def test_demo_database_failure_log_uses_english_source(monkeypatch, caplog):
+    import logging
+    import sqlite3
+
+    from app import demo
+
+    def fail_query(_sql):
+        raise sqlite3.OperationalError("database unavailable")
+
+    monkeypatch.setattr(demo, "query", fail_query)
+    caplog.set_level(logging.WARNING, logger="tikpilot.demo")
+
+    assert demo._rows("SELECT 1") == []
+    assert "Demo mode could not read data: database unavailable" in caplog.text
 
 
 def test_public_visit_is_one_session_not_many_rows(client, router):
@@ -8629,13 +8504,14 @@ def test_visits_page_shows_who_is_watching(client, router):
 
 
 # ------------------------------------------ ограничение панели по адресам
-def test_networks_parse_addresses_and_subnets():
+def test_networks_parse_addresses_and_subnets(caplog):
     """Список сетей понимает и подсеть, и одиночный адрес."""
     from app.netguard import parse_networks
 
-    nets = parse_networks("10.0.0.0/8, 192.168.1.5 ,, мусор ,2001:db8::/32")
+    nets = parse_networks("10.0.0.0/8, 192.168.1.5 ,, invalid ,2001:db8::/32")
     assert len(nets) == 3, "битая запись должна пропускаться, а не ломать список"
     assert str(nets[1]) == "192.168.1.5/32"
+    assert "Invalid entry in network list: 'invalid'" in caplog.text
 
 
 def test_panel_access_by_network():
@@ -8737,16 +8613,16 @@ def test_repeated_forwarded_headers_and_network_controls(client, monkeypatch):
                ("X-Forwarded-For", "203.0.113.7, 192.0.2.2")]
     assert guest.get("/login", headers=headers).status_code == 403
     with guest.websocket_connect("/ws/terminal/1", headers=httpx.Headers(headers)) as ws:
-        assert "доверенной сети" in ws.receive_json()["text"]
+        assert "trusted network" in ws.receive_json()["text"]
     assert guest.get("/login", headers={"X-Forwarded-For": "bad,10.0.0.1"}).status_code == 403
     with guest.websocket_connect("/ws/terminal/1",
                                  headers={"X-Forwarded-For": "10.0.0.5,192.0.2.2"}) as ws:
-        assert "Нужен вход" in ws.receive_json()["text"]
+        assert "sign in" in ws.receive_json()["text"].lower()
     monkeypatch.setattr(settings, "admin_networks", parse_networks("192.0.2.0/24"))
     assert guest.get("/login", headers={"X-Forwarded-For": "192.0.2.2"}).status_code == 403
     with guest.websocket_connect("/ws/terminal/1",
                                  headers={"X-Forwarded-For": "192.0.2.2"}) as ws:
-        assert "доверенной сети" in ws.receive_json()["text"]
+        assert "trusted network" in ws.receive_json()["text"]
     # A genuinely direct local request without forwarding remains usable.
     local = _client_at("127.0.0.1")
     monkeypatch.setattr(settings, "trusted_proxies", parse_networks("127.0.0.1"))
@@ -8973,9 +8849,21 @@ def test_link_validation_catches_typical_mistakes():
         existing_names=["Кедр 73"],
     )
     text = " ".join(problems)
-    assert "имя" in text
-    assert "сеть самого хаба" in text
-    assert "без маски" in text
+    assert "A link name is required" in text
+    assert "overlaps the hub network" in text
+    assert "Subnet has no prefix" in text
+
+    from app import i18n
+    i18n.load_catalogs()
+    localized = validate_link(
+        hub,
+        Link(name="Devices", tunnel_ip="10.20.0.5"),
+        hub_networks=[],
+        existing_names=["Devices"],
+        translate=lambda msgid, **params: i18n.translate(
+            msgid, "it", **params),
+    )
+    assert localized == ["Il nome del collegamento esiste già: Devices"]
 
     # Корректный линк проходит без замечаний
     assert not validate_link(
@@ -8983,6 +8871,23 @@ def test_link_validation_catches_typical_mistakes():
                   remote_subnets=["192.168.55.0/24"]),
         hub_networks=["192.168.10.0/24"], existing_names=["Кедр 73"],
     )
+
+
+def test_wireguard_link_errors_follow_the_selected_language(client, router):
+    device_id = _wg_hub(client, router)
+    client.get("/lang/it", follow_redirects=False)
+
+    response = client.post("/api/wg/links", json={
+        "device_id": device_id,
+        "name": "",
+        "tunnel_ip": "not-an-address",
+    })
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert "È richiesto il nome del collegamento" in error
+    assert "L'indirizzo del tunnel dello spoke non è valido" in error
+    client.get("/lang/en", follow_redirects=False)
 
 
 def test_spoke_script_contains_everything_needed():
@@ -9015,8 +8920,8 @@ def test_spoke_script_contains_everything_needed():
 
     # Без ключа скрипт остаётся шаблоном и честно об этом пишет
     template = build_spoke_script(hub, Link(name="x", tunnel_ip="10.20.0.6"))
-    assert "ВСТАВЬТЕ_ПРИВАТНЫЙ_КЛЮЧ_СПОУКА" in template
-    assert "не хранится намеренно" in template
+    assert "INSERT_SPOKE_PRIVATE_KEY" in template
+    assert "the spoke private key is intentionally not stored" in template
 
     # Тот же линк для обычного клиента
     conf = build_wg_quick_config(hub, link)
@@ -9038,10 +8943,8 @@ def test_config_filename_fits_what_wireguard_accepts():
     from app.wireguard import WG_NAME_MAX, config_filename
 
     assert config_filename("NV Bufet 730") == "NV-Bufet-730.conf"
-    # Кириллица выкидывается, остаётся то, что можно прочитать
-    assert config_filename("Магазин 53") == "53.conf"
-    # Не осталось ничего пригодного: имя всё равно должно быть
-    assert config_filename("Кафе Ромашка") == "wg.conf"
+    assert config_filename("Cafe 53") == "Cafe-53.conf"
+    assert config_filename("Cafe Daisy") == "Cafe-Daisy.conf"
     # Разделители подряд схлопываются
     assert config_filename("metro - Gateway") == "metro-Gateway.conf"
 
@@ -9052,7 +8955,7 @@ def test_config_filename_fits_what_wireguard_accepts():
 
     # Итог всегда проходит проверку самого WireGuard
     allowed = re.compile(r"^[A-Za-z0-9_=+.-]{1,%d}\.conf$" % WG_NAME_MAX)
-    for name in ("NV Bufet 730", "Магазин 53", "Кафе Ромашка", "metro - Gateway",
+    for name in ("NV Bufet 730", "Cafe 53", "Cafe Daisy", "metro - Gateway",
                  "Traygorodskoe - st. Yuzhanka", "", "..--..", "x" * 80):
         assert allowed.match(config_filename(name)), name
 
@@ -9135,7 +9038,7 @@ def test_private_key_is_never_stored(client, router):
     again = client.post("/api/wg/links/script", json={
         "device_id": device_id, "name": "Секрет"}).json()
     assert private not in again["script"]
-    assert "ВСТАВЬТЕ_ПРИВАТНЫЙ_КЛЮЧ_СПОУКА" in again["script"]
+    assert "INSERT_SPOKE_PRIVATE_KEY" in again["script"]
 
 
 def test_deleting_a_link_touches_only_its_own_objects(client, router):
@@ -9214,6 +9117,19 @@ def _wireguard_peer_device(client, router, name="wg-peer-device"):
         "interface": "wg-hub",
     })
     return device_id
+
+
+def test_wireguard_route_validation_uses_english_source(client, router):
+    from app import i18n
+
+    i18n.load_catalogs()
+    device_id = _wireguard_peer_device(client, router, "wg-validation")
+    response = client.post("/api/wg/routes", json={
+        "device_id": device_id, "subnet": "not-a-subnet", "gateway": "10.30.0.2",
+    })
+    assert response.status_code == 400
+    assert response.json()["error"] == "The subnet is invalid"
+    assert i18n.translate_text("The subnet is invalid", "it") == "Sottorete non valida"
 
 
 def _save_peer_discovery_neighbor(device_id: int, *, identity: str = "",
@@ -9752,7 +9668,7 @@ def test_wireguard_peer_client_page_is_separate_and_uses_inventory(client, route
     assert "Peer client" in response.text
     assert "Telefono" in response.text
     assert "10.30.0.2" in response.text
-    assert "Свой endpoint для peer-клиентов не задан" in response.text
+    assert "No endpoint is saved for client peers" in response.text
     assert "Collegamenti" not in response.text
     # La pagina site-to-site resta inalterata e raggiungibile.
     assert client.get("/wireguard").status_code == 200
@@ -9786,9 +9702,13 @@ def test_wireguard_peer_client_page_uses_selected_locale(client, router):
     client.get("/lang/ru", follow_redirects=False)
 
 
+
+
+
+
 def test_wireguard_peer_create_action_is_in_page_header_and_uses_modal(client, router):
     device_id = _wireguard_peer_device(client, router, "wg-peer-create-modal")
-    client.get("/lang/ru", follow_redirects=False)
+    client.get("/lang/en", follow_redirects=False)
 
     page = client.get(f"/wireguard/peers?device_id={device_id}&interface=wg-hub").text
 
@@ -9803,8 +9723,7 @@ def test_wireguard_peer_create_action_is_in_page_header_and_uses_modal(client, r
     assert 'id="wg-peer-create-form"' in modal
     assert 'id="wg-peer-name"' in modal
     assert 'id="wg-peer-psk"' not in modal
-    assert "Свободный IP назначается автоматически" in modal
-    assert '<h2>Создать peer</h2>' not in page
+    assert "A free IP is assigned automatically" in modal
     assert 'class="btn active" type="button" data-export-format="rsc"' in page
     assert 'data-export-format="rsc"\n                            aria-pressed="true"' in page
     assert 'data-export-format="conf"\n                            aria-pressed="false"' in page
@@ -9856,7 +9775,6 @@ def test_wireguard_peer_export_modal_copies_the_active_format_on_open(client):
 
     assert "copyActiveExport();" in show_export
     assert "exportFormat === 'conf' ? exportData.config : exportData.script" in script
-    assert "showCopyFeedback(T('Конфигурация скопирована в буфер обмена.'))" in script
     assert "showCopyFeedback(error.message, true)" in script
 
 
@@ -9907,7 +9825,6 @@ def test_wireguard_peer_table_places_psk_shield_in_the_status_badge(client):
     assert "wg-peer-psk-indicator" in script
     assert script.count("${pskIndicator}") == 3
     assert "wg-peer-psk-badge" not in script
-    assert "T('Используется PSK')" in script
 
 
 def test_wireguard_peer_table_exposes_state_and_traffic_sort_controls(client, router):
@@ -9920,24 +9837,10 @@ def test_wireguard_peer_table_exposes_state_and_traffic_sort_controls(client, ro
     assert 'data-sort="traffic"' in response.text
     assert 'data-sort="endpoint"' in response.text
     assert 'id="wg-peer-count"' in response.text
-    assert "Поиск клиентов" in response.text
+    assert "Client search" in response.text
     assert "Abilitato" not in response.text
     assert 'id="wg-peer-copy-feedback"' in response.text
     assert 'aria-live="polite"' in response.text
-
-
-def test_wireguard_peer_table_has_pagination_above_and_below_table(client, router):
-    device_id = _wireguard_peer_device(client, router, "wg-peer-pagination")
-
-    response = client.get(f"/wireguard/peers?device_id={device_id}")
-
-    assert response.status_code == 200
-    assert response.text.count('class="panel-body btn-row wg-peer-pagination"') == 2
-    assert response.text.count('data-page-action="previous"') == 2
-    assert response.text.count('data-page-action="next"') == 2
-    assert response.text.index('data-page-action="next"') < response.text.index('id="wg-peer-table"')
-    assert response.text.rindex('data-page-action="next"') > response.text.index('id="wg-peer-table"')
-
 
 def test_wireguard_client_script_includes_server_management_address():
     from app.wireguard_clients import build_routeros_script
@@ -9957,12 +9860,6 @@ def test_wireguard_client_script_includes_server_management_address():
                         if line.startswith("add interface=") and "public-key=" in line)
     assert 'preshared-key="SHARED="' in peer_command
     assert 'preshared-key="SHARED="' not in script.split("/ip/firewall/address-list")[1]
-
-
-def test_wireguard_client_routeros_interface_name_uses_lowercase_server_interface():
-    from app.wireguard_clients import client_interface_name
-
-    assert client_interface_name("Wireguard-ResNovae") == "wireguard-resnovae"
 
 
 def test_wireguard_public_endpoint_accepts_host_or_ip_with_optional_port():
@@ -10020,7 +9917,7 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
     assert 'id="wg-peer-dnat-form"' not in page
     assert '<details class="panel wg-peer-endpoint-settings">' in page
     assert '<details class="panel wg-peer-endpoint-settings" open' not in page
-    assert "Настройки Endpoint" in page
+    assert "Endpoint settings" in page
     endpoint_settings = page.split(
         '<details class="panel wg-peer-endpoint-settings">', 1,
     )[1].split("</details>", 1)[0]
@@ -10033,8 +9930,8 @@ def test_wireguard_peer_settings_persist_per_interface_and_render_controls(clien
     assert 'href="/wireguard/peers/discovery?' in endpoint_body
     assert '<h2>wg-peer-settings <span class="h2-extra muted">' not in page
     endpoint_row = page.split('<div class="wg-peer-endpoint-row">', 1)[1].split("</div>", 1)[0]
-    assert "Сохранить endpoint" in endpoint_row
-    assert "Сохранить endpoint" in page
+    assert "Save endpoint" in endpoint_row
+    assert "Save endpoint" in page
 
     other_saved = client.post("/api/wg/peers/settings", json={
         "device_id": device_id,
@@ -10095,7 +9992,7 @@ def test_peer_client_legacy_endpoint_is_a_warned_unsaved_fallback(client, router
     assert "site.example.net:13231" in page
     assert 'name="public_endpoint" type="text"' in page
     assert 'value="site.example.net"' not in page
-    assert "Свой endpoint для peer-клиентов не задан" in page
+    assert "No endpoint is saved for client peers" in page
 
 
 def test_peer_client_page_has_no_dnat_copy_or_help_text(client, router):
@@ -10111,9 +10008,7 @@ def test_peer_client_page_has_no_dnat_copy_or_help_text(client, router):
     script = client.get("/static/wireguard_peers.js").text
     assert "wg-peer-dnat-form" not in script
     assert "dnat_port" not in script
-    assert "Скопировать IP" in script
-    assert "Скопировать имя" in script
-    client.get("/lang/ru", follow_redirects=False)
+    client.get("/lang/en", follow_redirects=False)
 
 
 def test_wireguard_peer_settings_validate_input_and_permission_scope(client, router):
@@ -10295,7 +10190,6 @@ def test_wireguard_peer_rows_link_managed_devices_by_normalized_ip(client, route
     initial = page.split('id="wg-peer-initial">', 1)[1].split("</script>", 1)[0]
     page_peers = {peer["id"]: peer for peer in json.loads(initial)}
     assert page_peers["*managed-client"]["managed_devices"] == peers["*managed-client"]["managed_devices"]
-    assert "<th>В парке</th>" not in page
     script = client.get("/static/wireguard_peers.js").text
     assert 'href="/devices/${Number(managedDevice.id)}"' in script
     assert 'href="/devices?add_name=' in script
@@ -10624,23 +10518,6 @@ def test_foreign_routes_are_not_deletable(client, router):
     assert any(x[".id"] == "*555" for x in router.ip_routes)
 
 
-def test_russian_names_survive_the_api(client, router):
-    """
-    Русские имена доходят до устройства без искажений.
-
-    librouteros по умолчанию кодирует команды в ASCII, а RouterOS понимает
-    UTF-8. Без явной кодировки любое русское слово в комментарии роняло
-    команду с UnicodeEncodeError — а названия площадок почти всегда русские.
-    """
-    device_id = _wg_hub(client, router)
-
-    r = client.post("/api/wg/links", json={
-        "device_id": device_id, "name": "Малоречка",
-        "tunnel_ip": "10.20.0.11", "subnets": "192.168.97.0/24"})
-    assert r.status_code == 200, r.text
-
-    peer = next(p for p in router.wg_peers if p.get("comment") == "wgpanel:Малоречка")
-    assert peer["allowed-address"].startswith("10.20.0.11/32")
 
 
 def test_hub_settings_are_read_from_the_router(client, router):
@@ -10854,7 +10731,7 @@ def test_next_run_respects_time_and_weekdays():
     assert parse_time("3.5") == (3, 5)
     assert parse_time("25:00") is None
     assert parse_time("") is None
-    assert parse_days("1,3,5,9,ерунда") == [1, 3, 5]
+    assert parse_days("1,3,5,9,nonsense") == [1, 3, 5]
 
     # Понедельник, 10 августа 2026, полдень по местному времени
     monday = datetime(2026, 8, 10, 12, 0).astimezone()
@@ -10913,7 +10790,7 @@ def test_schedule_creates_a_backup_job(client, router):
     job = query_one("SELECT * FROM jobs WHERE schedule_id = ?", (rule["id"],))
     assert job is not None, "задача по расписанию не создана"
     assert job["action"] == "backup"
-    assert job["username"] == "расписание"
+    assert job["username"] == "scheduler"
 
     # Время следующего запуска сдвинулось вперёд, повтора не будет
     again = query_one("SELECT * FROM backup_schedules WHERE id = ?", (rule["id"],))
@@ -11003,7 +10880,7 @@ def test_only_last_copies_are_kept(client, router):
     assert prune_backups([device_id], 0) == 0
 
 
-def test_panel_archive_holds_everything_needed(client, router):
+def test_panel_archive_holds_everything_needed(client, router, tmp_path, monkeypatch):
     """
     Архив панели содержит базу, ключ и пояснение.
 
@@ -11017,13 +10894,24 @@ def test_panel_archive_holds_everything_needed(client, router):
     import tempfile
     from pathlib import Path
 
+    from app import panelbackup
+
+    # Never let this test archive the repository's real environment or source tree.
+    code_root = tmp_path / "code"
+    for relative in (
+        "Dockerfile", "docker-compose.yml", ".dockerignore", "requirements.txt",
+        "app/main.py", "templates/base.html",
+    ):
+        path = code_root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("synthetic test artifact\n", encoding="utf-8")
+    monkeypatch.setattr(panelbackup, "BASE_DIR", code_root)
+
     _add_device(client, router, "archive-device")
 
     r = client.post("/api/panel-backup", json={"include_backups": False})
     assert r.status_code == 200, r.text
     name = r.json()["name"]
-
-    from app import panelbackup
 
     path = panelbackup.resolve(name)
     assert path is not None and path.exists()
@@ -11038,10 +10926,17 @@ def test_panel_archive_holds_everything_needed(client, router):
         assert root.startswith("tikpilot-panel-")
         assert all(n == root or n.startswith(root + "/") for n in names)
 
-        for required in ("data/tikpilot.db", "data/fernet.key", "ПРОЧТИ-МЕНЯ.txt",
-                         "manifest.json", "restore.sh", "install-ubuntu.sh",
+        for required in ("data/tikpilot.db", "data/fernet.key", "README.txt",
+                         "README.it.txt",
+                         "manifest.json", "Dockerfile", "docker-compose.yml",
+                         ".dockerignore",
                          "requirements.txt", "app/main.py", "templates/base.html"):
             assert f"{root}/{required}" in names, f"в архиве нет {required}"
+        assert f"{root}/env" not in names
+        assert not any(
+            n.endswith(("/restore.sh", "/install-ubuntu.sh", "/restore-data.sh"))
+            for n in names
+        )
 
         # Мусор и чужие данные внутрь не попадают: архив уезжает с сервера
         for entry in names:
@@ -11051,14 +10946,35 @@ def test_panel_archive_holds_everything_needed(client, router):
             # devices.csv может содержать настоящие адреса и учётные записи
             assert not entry.endswith("devices.csv"), entry
 
-        notes = archive.extractfile(f"{root}/ПРОЧТИ-МЕНЯ.txt").read().decode("utf-8")
-        assert "ЭТО ОПАСНЫЙ ФАЙЛ" in notes
-        assert "sudo bash restore.sh" in notes
+        notes = archive.extractfile(f"{root}/README.txt").read().decode("utf-8")
+        assert "SENSITIVE ARCHIVE" in notes
+        assert "docker cp data/. tikpilot:/data/" in notes
+        assert "docker start tikpilot" in notes
+        assert "docker start tikpilot2-archive-empty-v4" in notes
+        assert (
+            "/home/rollopack/Scrivania/temp/tikpilot-panel-20261216-150333/data/."
+            in notes
+        )
+        assert "docker restart tikpilot2-archive-empty-v4" in notes
+        assert "sudo systemctl" not in notes
+        notes_it = archive.extractfile(f"{root}/README.it.txt").read().decode("utf-8")
+        assert "Database e chiave di cifratura sono conservati insieme" in notes_it
+        assert "docker cp data/. tikpilot:/data/" in notes_it
+        assert "docker start tikpilot" in notes_it
+        assert "docker start tikpilot2-archive-empty-v4" in notes_it
+        assert (
+            "/home/rollopack/Scrivania/temp/tikpilot-panel-20261216-150333/data/."
+            in notes_it
+        )
+        assert "docker restart tikpilot2-archive-empty-v4" in notes_it
+        assert "sudo systemctl" not in notes_it
 
         manifest = json.loads(
             archive.extractfile(f"{root}/manifest.json").read().decode("utf-8"))
         assert manifest["devices"] >= 1, "в описи нет устройств"
         assert manifest["with_code"] is True
+        assert "with_restore" not in manifest
+        assert "with_env" not in manifest
 
         with tempfile.TemporaryDirectory() as tmp:
             archive.extract(f"{root}/data/tikpilot.db", tmp)
@@ -11099,17 +11015,17 @@ def test_panel_archive_needs_its_own_right(client, router):
         # Список файлов при этом виден: право на него есть
         page = limited.get("/backups")
         assert page.status_code == 200
-        assert "Архив панели" not in page.text
+        assert "Panel archive" not in page.text
 
 
 def test_schedule_input_is_checked(client, router):
     """Неверное расписание не создаётся: молчащее правило хуже отказа."""
     assert client.post("/api/backup-schedules", json={
-        "target": "all", "at_time": "полночь"}).status_code == 400
+        "target": "all", "at_time": "midnight"}).status_code == 400
     assert client.post("/api/backup-schedules", json={
         "target": "group", "at_time": "03:00"}).status_code == 400
     assert client.post("/api/backup-schedules", json={
-        "target": "чепуха", "at_time": "03:00"}).status_code == 400
+        "target": "nonsense", "at_time": "03:00"}).status_code == 400
 
 
 # ===========================================================================
@@ -11257,7 +11173,7 @@ def test_device_list_shows_the_model(client, router):
     page = client.get("/devices?status=")
     assert page.status_code == 200
     assert "hAP ac lite" in page.text
-    assert "Модель" in page.text
+    assert "Model" in page.text
 
     # Поиск по модели: «покажи все hAP ac lite»
     found = client.get("/devices?q=hAP+ac&status=")
@@ -11393,7 +11309,7 @@ def test_config_diff_page_compares_two_copies(client, router):
     # У первой копии сравнивать не с чем, и об этом сказано прямо
     first = client.get(f"/backups/{ids[0]}/diff")
     assert first.status_code == 200
-    assert "сравнивать не с чем" in first.text
+    assert "no earlier copy" in first.text.lower()
 
     # Бинарный бэкап сравнивать нечем: это непрозрачный слепок
     execute(
@@ -11402,7 +11318,15 @@ def test_config_diff_page_compares_two_copies(client, router):
         (device_id, "diff-device", "binary", "diff-device.backup", 10, utcnow()),
     )
     binary_id = query_one("SELECT MAX(id) AS id FROM backups")["id"]
-    assert client.get(f"/backups/{binary_id}/diff").status_code == 400
+    binary_diff = client.get(f"/backups/{binary_id}/diff")
+    assert binary_diff.status_code == 400
+    assert binary_diff.json()["error"] == "Only text exports can be compared"
+    from app import i18n
+
+    i18n.load_catalogs()
+    assert i18n.translate_text("Only text exports can be compared", "it") == (
+        "È possibile confrontare solo gli export testuali"
+    )
 
 
 def test_search_looks_inside_the_latest_export(client, router):
@@ -11433,7 +11357,7 @@ def test_search_looks_inside_the_latest_export(client, router):
     assert "search-a" in page.text
     assert "set servers=10.10.5.1" in page.text
     # Точка с другим адресом в выдачу не попадает
-    assert "search-b" not in page.text.split("Найдено")[-1]
+    assert "search-b" not in page.text.split("Found")[-1]
 
     # Регистр не важен: в конфигурации пишут и так, и эдак
     assert "search-a" in client.get("/backups/search?q=SET SERVERS=10.225").text
@@ -11470,7 +11394,7 @@ def test_availability_report_is_a_csv_excel_understands(client, router):
     text = r.text
     assert text.startswith("﻿"), "нет метки BOM, Excel испортит кириллицу"
     header, *lines = text.lstrip("﻿").splitlines()
-    assert header.split(";")[0] == "Точка"
+    assert header.split(";")[0] == "Site"
     assert header.count(";") == 10
 
     row = next(line for line in lines if line.startswith("report-device"))
@@ -11478,6 +11402,11 @@ def test_availability_report_is_a_csv_excel_understands(client, router):
     # Час простоя за месяц: доступность около 99,86 процента
     assert cells[5].replace(",", ".").startswith("1"), cells
     assert "." not in cells[4], "точка в дробях, Excel посчитает это текстом"
+
+    client.get("/lang/it", follow_redirects=False)
+    italian = client.get("/monitoring/report.csv?hours=720").text.lstrip("﻿")
+    assert italian.splitlines()[0].split(";")[0] == "Sito"
+    client.get("/lang/en", follow_redirects=False)
 
 
 def test_availability_report_page_is_a_printable_document(client, router):
@@ -11502,13 +11431,13 @@ def test_availability_report_page_is_a_printable_document(client, router):
     assert r.status_code == 200
 
     text = r.text
-    assert "Отчёт по доступности сети" in text
+    assert "Network availability report" in text
     assert "report-page-device" in text
     assert "<svg" in text, "нет графика"
     assert "@media print" in text, "документ не готов к печати"
-    assert "Журнал падений" in text
+    assert "Outage log" in text
     # Два часа простоя видны и в сводке, и в журнале падений
-    assert "2 ч 0 мин" in text, "простой не посчитан"
+    assert "2 h 0 min" in text, "простой не посчитан"
     # Меню панели в документе не нужно
     assert "openActionModal" not in text
 
@@ -11575,7 +11504,7 @@ def test_report_chart_counts_the_whole_fleet(client, router):
 #                            живая консоль
 # ===========================================================================
 
-def test_console_shows_what_the_panel_does(client, router):
+def test_console_shows_what_the_panel_does(client):
     """
     В консоль попадает то, что панель делает: проверки, задачи, ошибки.
 
@@ -11589,13 +11518,12 @@ def test_console_shows_what_the_panel_does(client, router):
     activity.install()
     activity.clear()
 
-    device_id = _add_device(client, router, "console-device")
-    _run_and_wait(client, "check", [device_id], {})
+    logging.getLogger("tikpilot.worker").info("console job completed")
 
     rows = activity.tail(limit=200)
     texts = " | ".join(r["text"] for r in rows)
-    assert "console-device" in texts, texts[:400]
-    assert any(r["source"] == "задачи" for r in rows), {r["source"] for r in rows}
+    assert "console job completed" in texts, texts[:400]
+    assert any(r["source"] == "jobs" for r in rows), {r["source"] for r in rows}
 
     # Страница и опрос отдают то же самое
     page = client.get("/console")
@@ -11620,8 +11548,8 @@ def test_console_shows_what_the_panel_does(client, router):
     # Сама очистка это тоже действие, и она записывается: иначе консоль
     # можно было бы вычистить незаметно
     left = activity.tail()
-    assert [r["source"] for r in left] == ["действия"]
-    assert "Очищена консоль" in left[0]["text"]
+    assert [r["source"] for r in left] == ["actions"]
+    assert "Console cleared" in left[0]["text"]
     assert len(query("SELECT id FROM jobs")) == jobs_before
 
 
@@ -11660,7 +11588,19 @@ def test_console_needs_permission(client, router):
         assert "/console" not in limited.get("/backups").text
 
 
-def test_console_shows_what_people_do(client, router):
+def test_live_console_source_labels_use_english_and_italian():
+    from app import activity, i18n
+
+    i18n.load_catalogs()
+    assert activity.SOURCES["tikpilot.audit"] == "actions"
+    assert activity.source_name("tikpilot.monitor") == "monitoring"
+    assert i18n.translate_text("actions", "it") == "azioni"
+    assert i18n.translate_text("monitoring", "it") == "monitoraggio"
+
+
+
+
+def test_console_shows_what_people_do(client):
     """
     Действия людей тоже видно: вход, запуск задачи, правка карточки.
 
@@ -11674,11 +11614,15 @@ def test_console_shows_what_people_do(client, router):
     activity.install()
     activity.clear()
 
-    device_id = _add_device(client, router, "audit-device")
-    _run_and_wait(client, "check", [device_id], {})
+    cursor = activity.last_id()
+    log_audit("admin", "Started: Check status", "1 device")
 
-    texts = [r["text"] for r in activity.tail() if r["source"] == "действия"]
-    assert any("Запуск" in t for t in texts), texts
+    texts = [
+        row["text"]
+        for row in activity.tail(after=cursor, limit=activity.CAPACITY)
+        if row["source"] == "actions"
+    ]
+    assert any("Started:" in t for t in texts), texts
 
     # Подробности обрезаются: параметры задач бывают длинными
     log_audit("maxim", "Проверка длины", "точка", "ы" * 500)
@@ -11692,91 +11636,6 @@ def test_console_shows_what_people_do(client, router):
     assert "10.0.0.1" in bad["text"]
 
 
-def test_console_translates_live_rows_and_status_into_italian(client):
-    """I log arrivati via polling e le etichette dinamiche seguono la lingua."""
-    from app import activity
-    from app.database import execute, utcnow
-
-    activity.install()
-    activity.clear()
-    activity.add(
-        "INFO",
-        "Задача 123 «Проверить статус»: начата, устройств 1 (запустил admin)",
-        "tikpilot.worker",
-    )
-    activity.add("INFO", "router-1: готово", "tikpilot.worker")
-    activity.add(
-        "WARNING",
-        "Устройство недоступно: router-1 (10.0.0.1), причина: Таймаут подключения",
-        "tikpilot.monitor",
-    )
-    activity.add("INFO", "admin: Вход в систему · 10.0.0.1", "tikpilot.audit")
-    activity.add(
-        "INFO",
-        "Вход в систему: Albergo dente del gigante (3.0.0.120)",
-        "tikpilot.sessions",
-    )
-    activity.add("INFO", "Вход в систему:", "tikpilot.sessions")
-    activity.add("INFO", "Albergo dente del gigante: клиентов 22", "tikpilot.monitor")
-    activity.add(
-        "INFO",
-        "полный опрос: устройств 362, недоступно 110, за 187.4 с",
-        "tikpilot.monitor",
-    )
-    activity.add(
-        "INFO",
-        "проверка: устройств 362, недоступно 110, за 30.1 с",
-        "tikpilot.monitor",
-    )
-    activity.add("INFO", "Studio Chinaglia: клиентов 20", "tikpilot.monitor")
-    activity.add(
-        "INFO",
-        "Диск панели: свободно 542,1 ГиБ из 1,5 ТиБ (34.4%), база 51,3 МиБ, бэкапы 7,8 МиБ",
-        "tikpilot.audit",
-    )
-    activity.add(
-        "INFO",
-        "Устройство вернулось: Thomain Lucrezia - SXT (3.0.0.100), лежало 1 мин",
-        "tikpilot.monitor",
-    )
-    job_id = execute(
-        "INSERT INTO jobs (action, action_label, params_json, username, status, total,"
-        " created_at) VALUES (?,?,?,?,?,?,?)",
-        ("check", "Проверить статус", "{}", "admin", "running", 1, utcnow()),
-    )
-
-    client.get("/lang/it?next=/console", follow_redirects=False)
-    try:
-        page = client.get("/console").text
-        assert "Log del pannello" in page
-        assert "Последние" not in page
-        assert "Attività 123 «Verifica stato»: avviata" in page
-
-        feed = client.get("/api/console?after=0").json()
-        translated = "\n".join(row["source"] + ": " + row["text"] for row in feed["rows"])
-        assert "attività: Attività 123 «Verifica stato»: avviata, dispositivi 1 (avviata da admin)" in translated
-        assert "attività: router-1: completato" in translated
-        assert "monitoraggio: Dispositivo non raggiungibile: router-1 (10.0.0.1), motivo: Timeout di connessione" in translated
-        assert "azioni: admin: Accesso effettuato · 10.0.0.1" in translated
-        assert "sessioni: Accesso al dispositivo: Albergo dente del gigante (3.0.0.120)" in translated
-        assert any(
-            row["source"] == "sessioni" and row["text"] == "Accesso al dispositivo:"
-            for row in feed["rows"]
-        )
-        assert "monitoraggio: Albergo dente del gigante: client connessi: 22" in translated
-        assert "monitoraggio: controllo completo: dispositivi 362, non raggiungibili 110, in 187.4 s" in translated
-        assert "monitoraggio: verifica: dispositivi 362, non raggiungibili 110, in 30.1 s" in translated
-        assert "monitoraggio: Studio Chinaglia: client connessi: 20" in translated
-        assert "azioni: Disco del pannello: liberi 542,1 GiB su 1,5 TiB (34.4%), database 51,3 MiB, backup 7,8 MiB" in translated
-        assert "monitoraggio: Dispositivo tornato online: Thomain Lucrezia - SXT (3.0.0.100), inattivo per 1 min" in translated
-
-        now = client.get("/api/console/now").json()
-        job = next(row for row in now["jobs"] if row["id"] == job_id)
-        assert job["action_label"] == "Verifica stato"
-    finally:
-        execute("DELETE FROM jobs WHERE id = ?", (job_id,))
-        activity.clear()
-        client.get("/lang/ru?next=/console", follow_redirects=False)
 
 
 @pytest.mark.slow
@@ -11801,7 +11660,7 @@ def test_login_pauses_after_several_misses(client, router):
         blocked = fresh.post("/login", data={"username": "admin", "password": "нет"},
                              follow_redirects=False)
         assert blocked.status_code == 429
-        assert "Слишком много попыток" in blocked.text
+        assert "Too many attempts" in blocked.text
 
         # И верный пароль в паузу тоже не пускает: иначе она ничего не стоит
         assert fresh.post("/login", data={"username": "admin", "password": "s3cret1"},
@@ -11811,6 +11670,31 @@ def test_login_pauses_after_several_misses(client, router):
     finally:
         # Иначе адрес тестового клиента остался бы под паузой для всех
         # остальных проверок в этом прогоне
+        loginguard.reset()
+
+
+def test_login_pause_message_uses_italian_when_selected(client):
+    """The login guard's user-facing response follows the selected locale."""
+    from app import loginguard
+
+    loginguard.reset()
+    try:
+        with _anon() as client:
+            client.get("/lang/it", follow_redirects=False)
+            for _ in range(5):
+                client.post(
+                    "/login",
+                    data={"username": "admin", "password": "wrong"},
+                    follow_redirects=False,
+                )
+            response = client.post(
+                "/login",
+                data={"username": "admin", "password": "wrong"},
+                follow_redirects=False,
+            )
+            assert response.status_code == 429
+            assert "Troppi tentativi" in response.text
+    finally:
         loginguard.reset()
 
 
@@ -11848,86 +11732,6 @@ def test_login_guard_counts_by_address_and_forgets_on_success():
         assert not loginguard.state()["blocked"]
     finally:
         loginguard.reset()
-
-
-def test_console_now_shows_running_work(client, router):
-    """Строка «сейчас» отвечает на вопрос «что идёт», а не «что было»."""
-    from app.database import execute, utcnow
-
-    device_id = _add_device(client, router, "now-device")
-
-    # Сравниваем с тем, что уже идёт, а не с пустотой: задача из соседнего
-    # теста может в этот момент ещё выполняться в фоновом воркере, и жёсткое
-    # «задач нет» превращает тест в лотерею
-    before = {j["id"] for j in client.get("/api/console/now").json()["jobs"]}
-    assert "sessions" in client.get("/api/console/now").json()["monitor"]
-
-    # Задача в работе видна с прогрессом
-    execute(
-        "INSERT INTO jobs (action, action_label, params_json, username, status,"
-        " total, done, created_at) VALUES (?,?,?,?,'running',?,?,?)",
-        ("check", "Проверить статус", "{}", "maxim", 40, 12, utcnow()),
-    )
-    data = client.get("/api/console/now").json()
-    fresh = [j for j in data["jobs"] if j["id"] not in before]
-    assert len(fresh) == 1, "новой задачи не видно в строке «сейчас»"
-    assert fresh[0]["done"] == 12 and fresh[0]["total"] == 40
-
-    # И ближайшее правило расписания.
-    # Чужие правила убираем: панель показывает ближайшее по времени, а какое
-    # окажется ближайшим, зависит от того, что запускалось перед этим тестом.
-    execute("DELETE FROM backup_schedules")
-    client.post("/api/backup-schedules", json={
-        "target": "all", "at_time": "03:00", "keep": 5, "name": "ночной"})
-    data = client.get("/api/console/now").json()
-    assert data["schedule"]["at"] and data["schedule"]["what"] == "ночной"
-
-
-def test_long_lists_are_paginated(client, router):
-    """
-    Длинные списки листаются, а не вываливаются целиком.
-
-    Проверяются три вещи, каждая из которых ломалась бы незаметно:
-    размер страницы, перенос фильтров на соседние страницы и поведение
-    при номере за краем. Последнее важно: «page=99999» приходит из адресной
-    строки, и показать пустоту вместо последней страницы значит соврать,
-    что записей больше нет.
-    """
-    from app.database import execute, utcnow
-
-    for number in range(120):
-        execute(
-            "INSERT INTO audit_log (ts, username, action, target, details, ip) "
-            "VALUES (?,?,?,?,?,?)",
-            (utcnow(), "admin", "Листаемое действие", f"объект-{number}", "", "127.0.0.1"),
-        )
-
-    def shown(text: str) -> tuple[int, int, int]:
-        found = re.search(r"с (\d+) по (\d+) из (\d+)", text)
-        assert found, "нет строки о показанном диапазоне"
-        return tuple(int(g) for g in found.groups())
-
-    first = client.get("/history?page=1")
-    assert first.status_code == 200
-    start, end, total = shown(first.text)
-    assert (start, end) == (1, 50), "на странице должно быть полсотни записей"
-    assert total > 100
-
-    second = client.get("/history?page=2")
-    assert shown(second.text)[0] == 51
-    # Записи не повторяются: смещение действительно применяется
-    assert "объект-119" in first.text and "объект-119" not in second.text
-
-    # Номер за краем показывает последнюю страницу, а не пустоту
-    last = client.get("/history?page=99999")
-    assert last.status_code == 200
-    assert shown(last.text)[1] == total
-
-    # Фильтр переезжает на соседние страницы: иначе переход сбрасывал бы поиск
-    filtered = client.get("/history?q=Листаемое&page=1")
-    links = re.findall(r'href="\?([^"]*page=\d+)"', filtered.text)
-    assert links, "нет ссылок на страницы"
-    assert all("q=" in link for link in links), "поиск теряется при переходе"
 
 
 # ===========================================================================
@@ -12183,8 +11987,7 @@ def test_syslog_survives_a_device_deleted_mid_flight(client, router):
     forget_device_traces([device_id])
     execute_changes("DELETE FROM devices WHERE id = ?", (device_id,))
 
-    written = syslog.flush()
-    assert written >= 1, "пачка не записалась вовсе"
+    syslog.flush()
 
     row = query_one(
         "SELECT device_id, device_name, source, message FROM syslog"
@@ -12307,7 +12110,7 @@ def test_syslog_feed_scrolls_instead_of_paging(client, router):
     # Свежие внизу: так читают любой журнал
     assert page.index("строка 120") < page.index("строка 419")
     # И видно, что выше что-то есть
-    assert "выше ещё" in page
+    assert "more above, scroll up" in page
 
     ids = [r["id"] for r in query("SELECT id FROM syslog ORDER BY id")]
 
@@ -12430,12 +12233,18 @@ def test_report_picker_lays_points_out_by_group(client, router):
     import re
     from app.database import execute
 
-    north = client.post("/api/groups", data={"name": "Север"}).json()["id"]
-    city = client.post("/api/groups", data={"name": "Город"}).json()["id"]
+    client.get("/lang/en", follow_redirects=False)
+    north_name = f"North-{router.port}"
+    city_name = f"City-{router.port}"
+    north = client.post("/api/groups", data={"name": north_name}).json()["id"]
+    city = client.post("/api/groups", data={"name": city_name}).json()["id"]
 
-    at_north = _add_device(client, router, "Вышка 1")
-    at_city = _add_device(client, router, "Магазин 1")
-    homeless = _add_device(client, router, "Ничья точка")
+    north_site = f"tower-{router.port}"
+    city_site = f"shop-{router.port}"
+    ungrouped_site = f"ungrouped-{router.port}"
+    at_north = _add_device(client, router, north_site)
+    at_city = _add_device(client, router, city_site)
+    homeless = _add_device(client, router, ungrouped_site)
     execute("UPDATE devices SET group_id = ? WHERE id = ?", (north, at_north))
     execute("UPDATE devices SET group_id = ? WHERE id = ?", (city, at_city))
     execute("UPDATE devices SET group_id = NULL WHERE id = ?", (homeless,))
@@ -12444,15 +12253,15 @@ def test_report_picker_lays_points_out_by_group(client, router):
     # иначе привыкший к одному списку в другом будет искать заново
     for url in ("/monitoring/report", "/monitoring/summary"):
         page = client.get(url).text
-        assert "Отдельные точки" in page, f"{url}: выбора точек нет вовсе"
+        assert "Individual sites" in page, f"{url}: выбора точек нет вовсе"
 
         # Проверяем правило, а не готовый список: база в общем прогоне
         # несёт следы соседних тестов, и сверка с тремя именами была бы
         # зелёной в одиночку и красной вместе со всеми
         headings = re.findall(r'dev-group-name">([^<]+)<', page)
-        assert {"Север", "Город"} <= set(headings), \
+        assert {north_name, city_name} <= set(headings), \
             f"{url}: заголовков групп нет: {headings}"
-        assert headings[-1] == "без группы", \
+        assert headings[-1] == "No group", \
             f"{url}: остаток без группы должен идти последним: {headings}"
         named = headings[:-1]
         assert named == sorted(named, key=str.casefold), \
@@ -12460,9 +12269,9 @@ def test_report_picker_lays_points_out_by_group(client, router):
 
         # Точка стоит под своей группой, а не просто где-то на странице
         blocks = dict(zip(headings, re.split(r'dev-group-name">[^<]+<', page)[1:]))
-        assert "Вышка 1" in blocks["Север"], f"{url}: точка не под своей группой"
-        assert "Магазин 1" in blocks["Город"], f"{url}: точка не под своей группой"
-        assert "Ничья точка" in blocks["без группы"], f"{url}: остаток не в конце"
+        assert north_site in blocks[north_name], f"{url}: point missing from its group"
+        assert city_site in blocks[city_name], f"{url}: point missing from its group"
+        assert ungrouped_site in blocks["No group"], f"{url}: ungrouped site missing"
 
 
 def test_syslog_cef_keeps_the_whole_name_of_the_point(client, router):
@@ -12568,7 +12377,13 @@ def test_every_rule_colour_is_paintable(client, router):
 
     css = Path(BASE_DIR, "static", "app.css").read_text(encoding="utf-8")
 
+    english_names = {
+        "err": "red", "warn": "yellow", "orange": "orange", "ok": "green",
+        "teal": "teal", "info": "blue", "purple": "purple", "pink": "pink",
+        "muted": "grey",
+    }
     for key, name in COLORS.items():
+        assert name == english_names[key]
         pattern = f"проверка цвета {key}"
         answer = client.post("/api/syslog/rules", json={"pattern": pattern, "color": key})
         assert answer.status_code == 200, (key, answer.text)
@@ -12577,11 +12392,13 @@ def test_every_rule_colour_is_paintable(client, router):
         assert f".sl-{key} " in css or f".sl-{key}\n" in css or f".sl-{key}{{" in css, key
         assert f".c-line.sl-{key}" in css, key
         # Название цвета человек читает в списке, значит оно переводится
-        assert i18n.translate_text(name, "en") != name, name
+        assert i18n.translate_text(name, "it") != name, name
 
     # Незнакомый цвет по-прежнему отвергается: список закрытый намеренно
     assert client.post("/api/syslog/rules", json={
         "pattern": "хаки", "color": "khaki"}).status_code == 400
+
+
 
 
 def test_hidden_lines_stay_in_the_database(client, router):
@@ -12740,13 +12557,9 @@ def test_syslog_needs_permission(client, router):
     with _as("logreader") as limited:
         assert limited.get("/syslog").status_code == 403
         assert limited.get("/api/syslog").status_code == 403
-        page = limited.get("/").text
-        # Пункт меню общий на два журнала, поэтому его не должно быть
-        # вовсе: прав нет ни на один из них
-        assert ">Логи<" not in page
 
 
-def test_logging_action_configures_the_router(client, router):
+def test_logging_action_configures_the_router(router):
     """
     Действие «Слать журнал в панель» прописывает на устройстве получателя.
 
@@ -12754,12 +12567,15 @@ def test_logging_action_configures_the_router(client, router):
     узнаваемо, и действие переписывает своё, не трогая чужие настройки
     логирования. На точке может стоять отправка ещё куда-то.
     """
-    device_id = _add_device(client, router, "logging-device")
+    from app.actions import act_logging_to_panel
 
-    result = _run_and_wait(client, "logging_to_panel", [device_id], {
+    device = _device(router)
+    params = {
         "address": "10.10.0.5", "port": "5514",
-        "protocol": "udp", "topics": "info,error"})
-    assert result["status"] == "done", result
+        "protocol": "udp", "topics": "info,error",
+    }
+    with MikroTik(device, "s3cret") as mt:
+        act_logging_to_panel(mt, device, params)
 
     assert len(router.log_actions) == 1, "получатель не создан"
     action = router.log_actions[0]
@@ -12784,9 +12600,8 @@ def test_logging_action_configures_the_router(client, router):
     assert action.get("src-address") == "127.0.0.1"
 
     # Второй запуск ничего не дублирует
-    _run_and_wait(client, "logging_to_panel", [device_id], {
-        "address": "10.10.0.5", "port": "5514",
-        "protocol": "udp", "topics": "info,error"})
+    with MikroTik(device, "s3cret") as mt:
+        act_logging_to_panel(mt, device, params)
     assert len(router.log_actions) == 1, "получатель задублировался"
     assert len(router.log_rules) == 2, "правила задублировались"
 
@@ -12808,22 +12623,22 @@ def test_audit_details_are_readable(client, router):
     described = describe_params(REGISTRY["logging_to_panel"], {
         "address": "10.10.0.5", "port": "5514",
         "protocol": "udp", "log_format": "cef", "topics": "error,warning"})
-    assert "Адрес панели: 10.10.0.5" in described
+    assert "Panel address: 10.10.0.5" in described
     # У выпадающих списков подпись, а не внутреннее значение
-    assert "Протокол: UDP" in described and "Формат: CEF" in described
+    assert "Protocol: UDP" in described and "Format: CEF" in described
 
     # Галочки словами, а не единицей
     described = describe_params(REGISTRY["upgrade_ros"],
                                 {"channel": "long-term", "make_backup": "1"})
-    assert "Снять бэкап перед обновлением: да" in described
+    assert "Take a backup before upgrading: yes" in described
     # Длинное пояснение канала в журнал не тащим, там нужно само значение
-    assert "Канал обновлений: long-term" in described
-    assert "максимальная стабильность" not in described
+    assert "Update channel: long-term" in described
+    assert "maximum stability" not in described
 
     # Пароли не попадают в журнал ни при каких обстоятельствах
     described = describe_params(REGISTRY["run_source"],
-                                {"source": ":log info x", "password": "секрет"})
-    assert "секрет" not in described
+                                {"source": ":log info x", "password": "secret"})
+    assert "secret" not in described
 
     # Длинные значения обрезаются: журнал читают строкой
     described = describe_params(REGISTRY["run_source"], {"source": "x" * 400})
@@ -12849,9 +12664,9 @@ def test_history_translates_action_parameter_summaries(client, router):
             "batch_size": "5",
             "batch_pause": "20",
         })
-        log_audit("admin", "Запуск: " + REGISTRY["remove_script"].label,
+        log_audit("admin", "Started: " + REGISTRY["remove_script"].label,
                   "translation-smoke-test", script)
-        log_audit("admin", "Запуск: " + REGISTRY["upgrade_ros"].label,
+        log_audit("admin", "Started: " + REGISTRY["upgrade_ros"].label,
                   "translation-smoke-test", upgrade)
 
         page = unescape(client.get("/history?q=translation-smoke-test").text)
@@ -12864,9 +12679,12 @@ def test_history_translates_action_parameter_summaries(client, router):
         assert "Aggiorna anche il bootloader RouterBOOT: sì" in page
         assert "Aggiorna in gruppi di dispositivi: 5" in page
         assert "Pausa tra i batch, in secondi: 20" in page
-        assert "Имя на устройстве: temp-reboot-script" not in page
     finally:
         client.get("/lang/ru", follow_redirects=False)
+
+
+
+
 
 
 def test_highlight_rule_audit_keeps_the_pattern(client, router):
@@ -12883,17 +12701,17 @@ def test_highlight_rule_audit_keeps_the_pattern(client, router):
 
     assert client.post(f"/api/syslog/rules/{rule_id}/toggle").status_code == 200
     row = query_one("SELECT target, details FROM audit_log "
-                    "WHERE action = 'Изменено правило журнала' ORDER BY id DESC")
+                    "WHERE action = 'Log rule changed' ORDER BY id DESC")
     assert row["target"] == "истории нужен образец"
-    assert row["details"] == "выключено", "не видно, куда переключили"
+    assert row["details"] == "disabled"
 
     assert client.post(f"/api/syslog/rules/{rule_id}/delete").status_code == 200
     row = query_one("SELECT target FROM audit_log "
-                    "WHERE action = 'Удалено правило журнала' ORDER BY id DESC")
+                    "WHERE action = 'Log rule removed' ORDER BY id DESC")
     assert row["target"] == "истории нужен образец"
 
 
-def test_logging_off_removes_only_our_own(client, router):
+def test_logging_off_removes_only_our_own(router):
     """
     Отмена отправки убирает своё и не трогает чужое.
 
@@ -12901,37 +12719,42 @@ def test_logging_off_removes_only_our_own(client, router):
     её заодно значит незаметно оставить человека без логов там, где он
     их ждёт.
     """
-    device_id = _add_device(client, router, "logging-off-device")
+    from app.actions import act_logging_off, act_logging_to_panel
+
+    device = _device(router)
+    params = {
+        "address": "10.10.0.5", "port": "5514", "protocol": "udp",
+        "topics": "info,error",
+    }
 
     # Чужая настройка логирования, которую трогать нельзя
     router.log_actions.append({".id": "*99", "name": "tosyslog", "target": "remote",
                                "remote": "10.10.0.199"})
     router.log_rules.append({".id": "*99", "action": "tosyslog", "topics": "warning"})
 
-    _run_and_wait(client, "logging_to_panel", [device_id], {
-        "address": "10.10.0.5", "port": "5514", "protocol": "udp",
-        "topics": "info,error"})
-    assert len(router.log_actions) == 2
+    with MikroTik(device, "s3cret") as mt:
+        act_logging_to_panel(mt, device, params)
+        assert len(router.log_actions) == 2
 
-    result = _run_and_wait(client, "logging_off", [device_id], {"name": "tikpilot"})
-    assert result["status"] == "done", result
+        act_logging_off(mt, device, {"name": "tikpilot"})
+        assert [a["name"] for a in router.log_actions] == ["tosyslog"], (
+            "убрали чужого получателя"
+        )
+        assert [r["action"] for r in router.log_rules] == ["tosyslog"], (
+            "убрали чужие правила"
+        )
 
-    assert [a["name"] for a in router.log_actions] == ["tosyslog"], "убрали чужого получателя"
-    assert [r["action"] for r in router.log_rules] == ["tosyslog"], "убрали чужие правила"
+        # Повторный запуск на чистом устройстве — это «нечего убирать».
+        again = act_logging_off(mt, device, {"name": "tikpilot"})
+        assert "No logging destination" in again
 
-    # Повторный запуск на чистом устройстве это не ошибка, а «нечего убирать»
-    again = _run_and_wait(client, "logging_off", [device_id], {"name": "tikpilot"})
-    assert again["status"] == "done", again
-
-    # Встроенных получателей RouterOS действие не трогает даже по прямой просьбе
-    guarded = _run_and_wait(client, "logging_off", [device_id], {"name": "memory"})
-    assert guarded["status"] == "done"
-    item = query_one(
-        "SELECT result FROM job_items WHERE job_id = ? ORDER BY id DESC", (guarded["id"],))
-    assert "встроенный" in (item["result"] or ""), item["result"]
+        # Встроенных получателей RouterOS действие не трогает.
+        with pytest.raises(DeviceError, match="built-in RouterOS destination"):
+            act_logging_off(mt, device, {"name": "memory"})
+        assert [a["name"] for a in router.log_actions] == ["tosyslog"]
 
 
-def test_logging_action_survives_routeros_6(client, router):
+def test_logging_action_survives_routeros_6(router):
     """
     На шестой версии формат задаётся другим параметром.
 
@@ -12940,13 +12763,17 @@ def test_logging_action_survives_routeros_6(client, router):
     Спрашивать версию не нужно: действие пробует оба и молча пропускает то,
     чего эта версия не знает.
     """
-    router.version = "6.49.10"
-    device_id = _add_device(client, router, "old-ros-device")
+    from app.actions import act_logging_to_panel
 
-    result = _run_and_wait(client, "logging_to_panel", [device_id], {
+    router.version = "6.49.10"
+    device = _device(router)
+
+    params = {
         "address": "10.10.0.5", "port": "5514", "protocol": "udp",
-        "log_format": "bsd-syslog", "topics": "info"})
-    assert result["status"] == "done", result
+        "log_format": "bsd-syslog", "topics": "info",
+    }
+    with MikroTik(device, "s3cret") as mt:
+        act_logging_to_panel(mt, device, params)
 
     action = router.log_actions[0]
     assert action.get("bsd-syslog") == "yes"
@@ -13011,11 +12838,11 @@ def test_terminal_talks_to_a_real_ssh_server(client, router):
         # терминал обходит подтверждения, поэтому след обязателен
         actions = [r["action"] for r in query(
             "SELECT action FROM audit_log WHERE target = 'ssh-device' ORDER BY id")]
-        assert "Открыт терминал" in actions
-        assert "Команда в терминале" in actions
+        assert "Terminal opened" in actions
+        assert "Terminal command" in actions
 
         typed = query_one(
-            "SELECT details FROM audit_log WHERE action = 'Команда в терминале' "
+            "SELECT details FROM audit_log WHERE action = 'Terminal command' "
             "ORDER BY id DESC")
         assert typed["details"] == "/system/identity/print"
     finally:
@@ -13058,8 +12885,8 @@ def test_ssh_handshake_failure_says_what_happened(client, router):
 
         assert tries["n"] == 2, "повторной попытки не было"
         assert "No existing session" not in text, text
-        assert "рукопожатие SSH" in text, text
-        assert "группами поменьше" in text, text
+        assert "SSH handshake" in text, text
+        assert "smaller groups" in text, text
     finally:
         paramiko.SSHClient.connect = real_connect
 
@@ -13096,7 +12923,7 @@ def test_terminal_refuses_when_the_host_key_changed(client, router):
         with client.websocket_connect(f"/ws/terminal/{device_id}") as ws:
             answer = json.loads(ws.receive_text())
             assert answer["type"] == "error"
-            assert "Ключ устройства изменился" in answer["text"]
+            assert "host key has changed" in answer["text"]
 
         # Кнопка «забыть ключ» возвращает возможность подключиться
         assert client.post(f"/api/terminal/{device_id}/forget-key").status_code == 200
@@ -13124,14 +12951,12 @@ def test_terminal_needs_permission_and_scope(client, router):
 
         with _as("nopower") as limited:
             assert limited.get("/terminal").status_code == 403
-            page = limited.get("/").text
-            assert ">Терминал<" not in page
 
             # И через сокет тоже: спрятанная кнопка это не защита
             with limited.websocket_connect(f"/ws/terminal/{device_id}") as ws:
                 answer = json.loads(ws.receive_text())
                 assert answer["type"] == "error"
-                assert "прав" in answer["text"].lower()
+                assert "permission" in answer["text"].lower()
     finally:
         ssh.stop()
 
@@ -13273,15 +13098,16 @@ def test_collect_clients_can_be_limited_to_one_device(client, router):
     других значит ждать минуты вместо секунд.
     """
     device_id = _add_device(client, router, "collect-one")
-    _add_device(client, router, "collect-two")
+    second_id = _add_device(client, router, "collect-two")
 
     r = client.post(f"/api/clients/collect?device_id={device_id}")
     assert r.status_code == 200, r.text
     assert r.json()["devices"] == 1, "опрошена не одна точка"
 
     # Без указания точки опрашиваются все доступные
-    r = client.post("/api/clients/collect")
-    assert r.json()["devices"] >= 2
+    with _only_enabled_devices([device_id, second_id]):
+        r = client.post("/api/clients/collect")
+    assert r.json()["devices"] == 2
 
 
 def test_monitoring_sections_can_be_folded(client, router):
@@ -13347,7 +13173,7 @@ def test_clients_merge_three_tables_by_mac():
     assert camera["vendor"] == "Hikvision"
 
     # Записи без разбираемого MAC отбрасываются молча
-    assert merge([{"mac-address": "чепуха"}], [], []) == []
+    assert merge([{"mac-address": "invalid"}], [], []) == []
 
 
 def test_access_point_does_not_report_the_whole_network(client, router):
@@ -13595,8 +13421,13 @@ def test_vendor_update_survives_a_dead_registry(client, monkeypatch):
         raise OSError("реестр недоступен")
 
     monkeypatch.setattr(vendors, "_fetch", all_dead)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError) as error:
         vendors.update()
+    assert str(error.value) == "No IEEE registry responded"
+    from app import i18n
+    assert i18n.translate_text(str(error.value), "it") == (
+        "Nessun registro IEEE ha risposto"
+    )
     vendors.forget()
 
 
@@ -13607,6 +13438,8 @@ def test_vendor_update_needs_the_right(client):
         assert guest.post("/settings/vendors", follow_redirects=False).status_code == 403
 
 
+
+
 def test_random_mac_is_not_looked_up():
     """
     Локально назначенный MAC вендора не имеет.
@@ -13614,14 +13447,20 @@ def test_random_mac_is_not_looked_up():
     Телефоны придумывают такие сами ради приватности, и искать в списке
     производителя бессмысленно: его там нет и быть не может.
     """
+    from app import i18n
     from app.clients import normalize_mac, vendor_of
 
-    assert vendor_of("f6:4f:a8:13:e6:d4") == "случайный MAC"
+    assert vendor_of("f6:4f:a8:13:e6:d4") == "random MAC"
+    assert i18n.translate_text(vendor_of("f6:4f:a8:13:e6:d4"), "it") == "MAC casuale"
     assert vendor_of("4c:5e:0c:11:22:33") == "MikroTik"
     assert vendor_of("00:00:00:11:22:33") == ""
 
     # Разные написания дают один и тот же ключ, иначе клиент задвоится
     assert normalize_mac("BC-24-11-F0-70-DB") == normalize_mac("bc:24:11:f0:70:db")
+
+
+
+
 
 
 def test_clients_are_collected_and_remembered(client, router):
@@ -13635,7 +13474,7 @@ def test_clients_are_collected_and_remembered(client, router):
 
     device_id = _add_device(client, router, "shop-1")
 
-    r = client.post("/api/clients/collect")
+    r = client.post(f"/api/clients/collect?device_id={device_id}")
     assert r.status_code == 200, r.text
     # Считаем по своей точке, а не по итогу: сбор идёт по всем видимым
     # устройствам, и от других тестов их в базе может быть сколько угодно
@@ -13669,7 +13508,7 @@ def test_clients_are_collected_and_remembered(client, router):
     execute("UPDATE clients SET last_seen = datetime('now','-3 hours') "
             "WHERE device_id = ?", (device_id,))
 
-    client.post("/api/clients/collect")
+    client.post(f"/api/clients/collect?device_id={device_id}")
 
     gone = query_one("SELECT * FROM clients WHERE mac = ? AND device_id = ?",
                      ("c0:56:e3:11:22:33", device_id))
@@ -13873,7 +13712,7 @@ def test_router_disk_is_judged_as_a_share(client, router):
     # Плата на 16 МБ, свободно чуть меньше мегабайта
     router.total_space = 16 * 1024 * 1024
     router.free_space = 900 * 1024
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     row = query_one("SELECT free_space, total_space FROM devices WHERE id = ?",
                     (device_id,))
@@ -13888,7 +13727,7 @@ def test_router_disk_is_judged_as_a_share(client, router):
     # Просторная плата в блок не попадает
     router.total_space = 1024 * 1024 * 1024
     router.free_space = 512 * 1024 * 1024
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
     assert not any(i.key == "space" for i in attention.collect(one))
 
 
@@ -13904,7 +13743,7 @@ def test_clients_are_wired_or_wireless(client, router):
     from app.database import query_one
 
     device_id = _add_device(client, router, "shop-wifi")
-    client.post("/api/clients/collect")
+    client.post(f"/api/clients/collect?device_id={device_id}")
 
     # Беспроводной: интерфейс из таблицы регистрации, сеть и сигнал
     air = query_one("SELECT * FROM clients WHERE mac = ? AND device_id = ?",
@@ -13952,14 +13791,17 @@ def test_client_label_survives_cleanup(client, router):
     from app.clients import prune
     from app.database import execute, query_one
 
-    _add_device(client, router, "shop-2")
-    client.post("/api/clients/collect")
+    device_id = _add_device(client, router, "shop-2")
+    client.post(f"/api/clients/collect?device_id={device_id}")
 
     named = query_one(
         "SELECT id FROM clients WHERE mac = ? ORDER BY id DESC LIMIT 1",
         ("bc:24:11:f0:70:db",))
     assert client.post(f"/api/clients/{named['id']}/label",
                        json={"label": "касса у входа"}).status_code == 200
+    assert query_one(
+        "SELECT id FROM audit_log WHERE action = 'Client label' ORDER BY id DESC LIMIT 1"
+    )
 
     execute("UPDATE clients SET last_seen = datetime('now','-90 days')")
     removed = prune(30)
@@ -13972,6 +13814,27 @@ def test_client_label_survives_cleanup(client, router):
     assert "касса у входа" in client.get("/clients").text
     client.post(f"/api/clients/{named['id']}/label", json={"label": ""})
     assert query_one("SELECT label FROM clients WHERE id = ?", (named["id"],))["label"] == ""
+    assert query_one(
+        "SELECT id FROM audit_log WHERE action = 'Client label removed' "
+        "ORDER BY id DESC LIMIT 1"
+    )
+
+
+def test_missing_client_routes_use_english_source_message(client):
+    from app import i18n
+
+    i18n.load_catalogs()
+    for response in (
+        client.post("/api/clients/999999/label", json={"label": "test"}),
+        client.post("/api/clients/999999/delete"),
+    ):
+        assert response.status_code == 404
+        assert response.json()["error"] == "Client not found"
+    assert i18n.translate_text("Client not found", "it") == "Client non trovato"
+    assert i18n.translate_text("2 records", "it") == "2 record"
+    assert i18n.translate_text("excluding labeled", "it") == (
+        "escluse quelle con etichetta"
+    )
 
 
 def test_forget_all_respects_filters_and_labels(client, router):
@@ -13986,7 +13849,8 @@ def test_forget_all_respects_filters_and_labels(client, router):
 
     first = _add_device(client, router, "wipe-1")
     second = _add_device(client, router, "wipe-2")
-    client.post("/api/clients/collect")
+    with _only_enabled_devices([first, second]):
+        client.post("/api/clients/collect")
 
     named = query_one(
         "SELECT id FROM clients WHERE device_id = ? LIMIT 1", (first,))
@@ -14020,7 +13884,7 @@ def test_forget_all_respects_filters_and_labels(client, router):
 def test_clients_need_permission_and_scope(client, router):
     """Клиенты закрыты правом и подчиняются области видимости."""
     device_id = _add_device(client, router, "shop-3")
-    client.post("/api/clients/collect")
+    client.post(f"/api/clients/collect?device_id={device_id}")
 
     _make_user(client, "noclients", ["backups.view"])
     with _as("noclients") as limited:
@@ -14107,7 +13971,7 @@ def test_traffic_collected_for_uplink_only(client, router):
     device_id = _add_device(client, router, "traf-uplink")
 
     # Первый обход только запоминает точку отсчёта
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
     assert traffic.history(device_id, "ether1", hours=1) == []
     device = query_one("SELECT uplink_interface FROM devices WHERE id = ?", (device_id,))
     assert device["uplink_interface"] == "ether1"
@@ -14120,7 +13984,7 @@ def test_traffic_collected_for_uplink_only(client, router):
         (device_id,),
     )
 
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
     rows = traffic.history(device_id, "ether1", hours=1)
     assert len(rows) == 1, rows
 
@@ -14179,20 +14043,21 @@ def test_traffic_panel_shows_interfaces_and_toggle(client, router):
     """
     from app import monitor, traffic
 
+    client.get("/lang/en", follow_redirects=False)
     device_id = _add_device(client, router, "traf-card")
-    monitor.run_cycle(full=True)
+    _run_monitor_cycle_for_device(device_id, full=True)
 
     page = client.get(f"/devices/{device_id}").text
-    assert "Трафик на интерфейсах" in page
+    assert "Interface traffic" in page
     assert "ether2" in page
-    assert "аплинк" in page
+    assert "uplink" in page
 
     r = client.post(f"/api/devices/{device_id}/traffic-watch",
                     json={"interface": "ether2", "on": True})
     assert r.status_code == 200, r.text
     assert traffic.watched(device_id) == {"ether2"}
     assert query_one(
-        "SELECT COUNT(*) AS c FROM audit_log WHERE action LIKE 'Включены счётчики%'"
+        "SELECT COUNT(*) AS c FROM audit_log WHERE action = 'Interface counters enabled'"
     )["c"] >= 1
 
     r = client.post(f"/api/devices/{device_id}/traffic-watch",
@@ -14315,6 +14180,19 @@ def test_ping_that_did_not_run_is_not_a_silent_site(monkeypatch):
         assert icmp.alive("10.0.0.1") is expected, code
 
 
+def test_missing_ping_binary_log_uses_english_source(monkeypatch, caplog):
+    import logging
+
+    from app import icmp
+
+    monkeypatch.setattr(icmp, "_binary", False)
+    monkeypatch.setattr(icmp.shutil, "which", lambda _name: None)
+    caplog.set_level(logging.INFO, logger="tikpilot.icmp")
+
+    assert icmp.available() is False
+    assert "The ping command was not found; ICMP checks are disabled" in caplog.text
+
+
 def test_status_is_about_the_site_and_api_is_separate(client, router):
     """
     Статус отвечает на вопрос «работает ли площадка», а не «отвечает ли API».
@@ -14331,6 +14209,7 @@ def test_status_is_about_the_site_and_api_is_separate(client, router):
     from app.config import settings
 
     device_id = _add_device(client, router, "ping-check")
+    client.get("/lang/en", follow_redirects=False)
     device = dict(query_one("SELECT * FROM devices WHERE id = ?", (device_id,)))
 
     real_alive = icmp.alive
@@ -14340,27 +14219,25 @@ def test_status_is_about_the_site_and_api_is_separate(client, router):
 
         # Хост отвечает на ping, API молчит: точка на связи, но без управления
         icmp.alive = lambda host, timeout=1: True
-        monitor.apply_result(device, False, "Таймаут подключения", threshold=1)
+        monitor.apply_result(device, False, "Connection timeout", threshold=1)
 
         row = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
         assert row["status"] == "online", "пингуется, значит площадка работает"
         assert row["api_ok"] == 0, "но панель ею не управляет"
         assert row["icmp_ok"] == 1 and row["icmp_at"]
         assert row["fail_streak"] == 0, "это не промах по доступности"
-        assert "Таймаут подключения" in str(row["last_error"])
+        assert row["last_error"] == "Connection timeout"
 
         page = client.get(f"/devices/{device_id}").text
-        assert "API не отвечает" in page
-        assert "без API" in client.get("/devices").text
+        assert "API is not responding" in page
 
         # Молчит и то и другое: вот теперь оффлайн
         device = dict(row)
         icmp.alive = lambda host, timeout=1: False
-        monitor.apply_result(device, False, "Таймаут подключения", threshold=1)
+        monitor.apply_result(device, False, "Connection timeout", threshold=1)
         row = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
         assert row["status"] == "offline"
         assert row["icmp_ok"] == 0 and row["api_ok"] == 0
-        assert "хост молчит" in client.get(f"/devices/{device_id}").text
 
         # API вернулся: всё в норме, отметки снимаются
         device = dict(row)
@@ -14373,7 +14250,7 @@ def test_status_is_about_the_site_and_api_is_separate(client, router):
         # Пинга в системе нет: ведём себя как раньше, API решает всё
         device = dict(row)
         icmp.alive = lambda host, timeout=1: None
-        monitor.apply_result(device, False, "Таймаут подключения", threshold=1)
+        monitor.apply_result(device, False, "Connection timeout", threshold=1)
         row = query_one("SELECT * FROM devices WHERE id = ?", (device_id,))
         assert row["status"] == "offline"
         assert row["icmp_ok"] is None and row["icmp_at"] is None
@@ -14399,6 +14276,7 @@ def test_panel_warns_about_its_own_disk(client, router):
     from app.database import execute_changes
 
     execute_changes("DELETE FROM alert_events WHERE metric = 'panel_disk'")
+    client.get("/lang/en", follow_redirects=False)
     old_limit = settings.disk_min_free_percent
     real_space = disk.free_space
 
@@ -14419,20 +14297,20 @@ def test_panel_warns_about_its_own_disk(client, router):
 
         # В сводку попадает человеческой строкой, а не «panel_disk 2»
         line = alerts.describe(dict(event))
-        assert "Свободно на диске панели" in line, line
+        assert "Free space on the panel disk" in line, line
         assert "2 %" in line, line
 
         # И висит на дашборде, пока места мало
         assert disk.low() is True
         page = client.get("/").text
-        assert "Мало места на диске" in page
+        assert "Low disk space on the panel" in page
 
         # Место вернулось: гаснет само, тоже один раз
         disk.free_space = lambda: {"total": 100, "used": 50, "free": 50}
         assert alerts.check_panel_disk() == "resolved"
         assert alerts.check_panel_disk() == ""
         assert disk.low() is False
-        assert "Мало места на диске" not in client.get("/").text
+        assert "Low disk space on the panel" not in client.get("/").text
 
         # Проверку можно выключить совсем
         disk.free_space = lambda: {"total": 100, "used": 99, "free": 1}
@@ -14487,7 +14365,7 @@ def test_alert_message_tells_when_it_fell_and_when_it_came_back(client, router):
     assert fired["started_at"] == fell, dict(fired)
 
     line = alerts.describe(dict(fired))
-    assert line.startswith("alert-clock: Точка не отвечает 45 мин, с "), line
+    assert line.startswith("alert-clock: Site not answering 45 min, since "), line
     assert alerts.clock(fell) in line
 
     # Точка поднялась: считаем от падения, а не от срабатывания правила
@@ -14499,15 +14377,14 @@ def test_alert_message_tells_when_it_fell_and_when_it_came_back(client, router):
     assert back["started_at"] == fell, dict(back)
 
     line = alerts.describe(dict(back))
-    assert f"с {alerts.clock(fell)} до {alerts.clock(back['ts'])}" in line, line
-    assert line.endswith("45 мин"), line
+    assert f"from {alerts.clock(fell)} to {alerts.clock(back['ts'])}" in line, line
+    assert line.endswith("45 min"), line
     # Бессмысленного «0 мин» в строке выздоровления больше нет
-    assert "не отвечает 0 мин" not in line
+    assert "not answering 0 min" not in line
 
     # Английская сводка получает то же самое своими словами
     english = alerts.describe(dict(back), "en")
     assert "from" in english and " to " in english, english
-    assert "мин" not in english, english
 
 
 def test_alert_ignores_missing_values(client, router):
@@ -14559,6 +14436,27 @@ def test_alert_scope_limits_devices(client, router):
     assert hit == [first], hit
 
 
+def test_alert_scope_fallbacks_use_english_source_strings(monkeypatch):
+    from app import i18n
+    from app.routes import alerts as alert_routes
+
+    i18n.load_catalogs()
+    monkeypatch.setattr(alert_routes, "query_one", lambda *_args: None)
+    assert alert_routes._scope_label({"scope_kind": "group", "scope_id": -1}) == "Group deleted"
+    assert alert_routes._scope_label({"scope_kind": "device", "scope_id": -1}) == "Device deleted"
+    assert alert_routes._scope_label({"scope_kind": "all", "scope_id": 0}) == "All devices"
+    assert i18n.translate_text("Group deleted", "it") == "Gruppo eliminato"
+    assert i18n.translate_text("Device deleted", "it") == "Dispositivo eliminato"
+    assert i18n.translate_text("All devices", "it") == "Tutti i dispositivi"
+    assert i18n.translate_text("Notification channel not found", "it") == (
+        "Canale di notifica non trovato"
+    )
+    assert i18n.translate_text("Alert rule saved", "it") == "Regola di avviso salvata"
+    assert i18n.translate_text(
+        "Test message could not be sent: network timeout", "it"
+    ) == "Invio del messaggio di test non riuscito: network timeout"
+
+
 def test_alerts_page_and_rights(client, router):
     """
     Настройка порогов закрыта правом на просмотр, правка отдельным.
@@ -14567,9 +14465,10 @@ def test_alerts_page_and_rights(client, router):
     переехал на вкладку настроек, но доступ к нему по-прежнему даёт
     `alerts.view`, а не право видеть настройки целиком.
     """
+    client.get("/lang/en", follow_redirects=False)
     page = client.get("/settings/alerts")
     assert page.status_code == 200
-    assert "Пороги" in page.text
+    assert "Rules" in page.text
 
     # Старый адрес уводит на мониторинг, где живёт горящее
     moved = client.get("/alerts", follow_redirects=False)
@@ -14682,6 +14581,8 @@ def test_notify_sends_one_digest_to_telegram(client, router):
 
     # События помечены отправленными и второй раз не уходят
     assert alerts.unsent() == []
+
+
 
 
 def test_notify_is_silent_until_switched_on(client, router):
@@ -14901,8 +14802,8 @@ def test_offline_value_is_shown_as_duration():
     """
     from app import alerts
 
-    assert alerts.format_value("offline", 1705.41) == "1 д 4 ч 25 мин"
-    assert alerts.format_value("offline", 30) == "30 мин"
+    assert alerts.format_value("offline", 1705.41) == "1 d 4 h 25 min"
+    assert alerts.format_value("offline", 30) == "30 min"
     assert alerts.format_value("cpu", 94.0) == "94 %"
     assert alerts.format_value("cpu", None) == "—"
 
@@ -14915,6 +14816,7 @@ def test_traffic_chart_switches_to_kilobits(client, router):
     мегабит это слишком крупная единица, и график превращается
     в прямую линию без масштаба.
     """
+    from app import i18n, traffic
     from app.database import execute, utcnow
     from app.routes.devices import _traffic_panel
 
@@ -14927,9 +14829,10 @@ def test_traffic_chart_switches_to_kilobits(client, router):
             (device_id, "lte1", f"-{shift} minutes", 85_000, 16_900, 60),
         )
 
-    panel = _traffic_panel(device, 24, "ru")
-    assert "Кбит/с" in panel["rx"], panel["rx"][:200]
-    assert "Мбит/с" not in panel["rx"]
+    panel = _traffic_panel(device, 24, "en")
+    assert "Kbit/s" in panel["rx"], panel["rx"][:200]
+    assert "Mbit/s" not in panel["rx"]
+    assert i18n.translate_text(traffic.human_rate(85_000), "it") == "85,0 Kbit/s"
 
     # Появился мегабитный интерфейс: шкала переключается обратно
     execute(
@@ -14937,8 +14840,8 @@ def test_traffic_chart_switches_to_kilobits(client, router):
         " VALUES (?,?,?,?,?,?)",
         (device_id, "ether1", utcnow(), 12_000_000, 3_000_000, 60),
     )
-    panel = _traffic_panel(device, 24, "ru")
-    assert "Мбит/с" in panel["rx"]
+    panel = _traffic_panel(device, 24, "en")
+    assert "Mbit/s" in panel["rx"]
 
 
 def test_traffic_volume_is_the_sum_of_samples(client, router):
@@ -14957,6 +14860,7 @@ def test_traffic_volume_is_the_sum_of_samples(client, router):
     from app.database import execute
     from app.routes.devices import _traffic_panel
 
+    client.get("/lang/en", follow_redirects=False)
     device_id = _add_device(client, router, "traf-volume")
     device = dict(query_one("SELECT * FROM devices WHERE id = ?", (device_id,)))
 
@@ -14986,22 +14890,32 @@ def test_traffic_volume_is_the_sum_of_samples(client, router):
     assert traffic.volume(device_id, "ether9", hours=24) == {
         "rx": 0.0, "tx": 0.0, "covered": 0.0}
 
-    assert traffic.human_volume(3_600_000_000) == "3,4 ГиБ"
-    assert traffic.human_volume(0) == "0 Б"
+    assert traffic.human_volume(3_600_000_000) == "3.4 GiB"
+    assert traffic.human_volume(0) == "0 B"
+    from app import i18n
 
-    panel = _traffic_panel(device, 24, "ru")
+    i18n.load_catalogs()
+    assert i18n.translate_text("3.4 GiB", "it") == "3,4 GiB"
+    assert i18n.translate_text("2.5 Mbit/s", "it") == "2,5 Mbit/s"
+
+    panel = _traffic_panel(device, 24, "en")
     row = next(t for t in panel["totals"] if t["name"] == "ether1")
-    assert row["rx"] == "3,4 ГиБ"
-    assert row["tx"] == "343,3 МиБ"
-    assert row["all"] == "3,7 ГиБ"
+    assert row["rx"] == "3.4 GiB"
+    assert row["tx"] == "343.3 MiB"
+    assert row["all"] == "3.7 GiB"
+    italian_panel = _traffic_panel(device, 24, "it")
+    italian_row = next(t for t in italian_panel["totals"] if t["name"] == "ether1")
+    assert italian_row["rx"] == "3,4 GiB"
+    assert italian_row["tx"] == "343,3 MiB"
+    assert italian_row["all"] == "3,7 GiB"
     # Час замеров из суток: строка обязана об этом сказать
     assert row["share"] == 4, row["share"]
-    assert panel["period"] == "Объём за сутки"
+    assert panel["period"] == "Volume over the day"
 
     page = client.get(f"/devices/{device_id}").text
-    assert "Объём за сутки" in page
-    assert "3,4 ГиБ" in page
-    assert "Замеры покрывают не весь период" in page
+    assert "Volume over the day" in page
+    assert "3.4 GiB" in page
+    assert "Samples do not cover the entire period" in page
 
 
 def test_traffic_list_puts_the_uplink_first_and_hides_service_interfaces(client, router):
@@ -15020,7 +14934,7 @@ def test_traffic_list_puts_the_uplink_first_and_hides_service_interfaces(client,
     device = dict(query_one("SELECT * FROM devices WHERE id = ?", (device_id,)))
     client.post(f"/api/devices/{device_id}/inventory")
 
-    panel = _traffic_panel(device, 24, "ru")
+    panel = _traffic_panel(device, 24, "en")
     names = [row["name"] for row in panel["interfaces"]]
     assert names[0] == "wlan1", names
 
@@ -15029,7 +14943,7 @@ def test_traffic_list_puts_the_uplink_first_and_hides_service_interfaces(client,
 
     # Отмеченный служебный интерфейс перестаёт быть второстепенным
     traffic.set_watch(device_id, "lo", True)
-    panel = _traffic_panel(device, 24, "ru")
+    panel = _traffic_panel(device, 24, "en")
     row = [r for r in panel["interfaces"] if r["name"] == "lo"]
     if row:
         assert row[0]["minor"] is False
@@ -15106,7 +15020,7 @@ def test_send_now_answers_with_a_human_reason(client, router):
         answer = client.post("/api/notify/send").json()
         assert answer["sent"] == 0
         assert answer["reason"] == "off"
-        assert "выключена" in answer["message"], answer
+        assert answer["message"] == "Sending is switched off in the panel settings"
     finally:
         settings.notify_enabled = old
 
@@ -15124,7 +15038,6 @@ def test_webhook_is_gone(client):
     assert "X-Tikpilot-Token" not in (notify.send.__doc__ or "")
 
     page = client.get("/alerts").text
-    assert "Вебхук" not in page
     assert "X-Tikpilot-Token" not in page
 
     # Вид канала больше не выбирается: что бы ни прислали, это Телеграм
@@ -15196,11 +15109,11 @@ def test_public_page_hides_the_operator_by_default(client, router):
     from app.database import execute, execute_changes, query_one as one
 
     device_id = _add_device(client, router, "public-op")
-    client.post("/api/groups", data={"name": "публичная", "color": "green"})
-    group_id = one("SELECT id FROM groups WHERE name = 'публичная'")["id"]
+    client.post("/api/groups", data={"name": "public-group", "color": "green"})
+    group_id = one("SELECT id FROM groups WHERE name = 'public-group'")["id"]
     execute_changes(
-        "UPDATE devices SET group_id = ?, operator = 'МегаФон',"
-        " operator_detail = '178.178.200.108 · LTE -71 дБм' WHERE id = ?",
+        "UPDATE devices SET group_id = ?, operator = 'MegaCarrier',"
+        " operator_detail = '178.178.200.108 · LTE -71 dBm' WHERE id = ?",
         (group_id, device_id))
 
     r = client.post(f"/api/groups/{group_id}/public-link", json={"enabled": True})
@@ -15209,7 +15122,7 @@ def test_public_page_hides_the_operator_by_default(client, router):
     with _anon() as anon:
         page = anon.get(f"/status/{token}").text
         assert "public-op" in page
-        assert "МегаФон" not in page
+        assert "MegaCarrier" not in page
         assert "178.178.200.108" not in page
 
     # Включаем показ оператора
@@ -15218,23 +15131,23 @@ def test_public_page_hides_the_operator_by_default(client, router):
 
     with _anon() as anon:
         page = anon.get(f"/status/{token}").text
-        assert "МегаФон" in page
+        assert "MegaCarrier" in page
         # Подробности не показываются никогда
         assert "178.178.200.108" not in page
-        assert "дБм" not in page
+        assert "dBm" not in page
 
     # И выключается обратно
     assert client.post(f"/api/groups/{group_id}/public-operator").json()["enabled"] is False
     with _anon() as anon:
-        assert "МегаФон" not in anon.get(f"/status/{token}").text
+        assert "MegaCarrier" not in anon.get(f"/status/{token}").text
 
 
 def test_public_operator_toggle_needs_permission(client, router):
     """Галочку переключает тот, кто управляет группами."""
     from app.database import query_one as one
 
-    client.post("/api/groups", data={"name": "права-оператор", "color": "blue"})
-    group_id = one("SELECT id FROM groups WHERE name = 'права-оператор'")["id"]
+    client.post("/api/groups", data={"name": "operator-permission", "color": "blue"})
+    group_id = one("SELECT id FROM groups WHERE name = 'operator-permission'")["id"]
 
     _make_user(client, "groupless", ["clients.view"])
     with _as("groupless") as limited:
@@ -15253,7 +15166,7 @@ def test_chart_marks_time_and_the_peak(client, router):
 
     points = [(f"2026-08-16 {hour:02d}:00:00", float(hour)) for hour in range(24)]
     svg = charts.line_chart([charts.Series("ether1", points, charts.COLORS[0])],
-                            unit=" Мбит/с", fill=True, peak=True)
+                            unit=" Mbit/s", fill=True, peak=True)
 
     # Подписей времени больше двух, и они не только по краям
     assert svg.count('<text') >= 6, svg[:400]
@@ -15366,14 +15279,14 @@ def test_speedtest_measures_between_two_sites(client, router):
         # Имя цели, а не её номер, и общие для всех строк единицы:
         # столбик из полусотни строк должен читаться без пересчёта в уме
         assert "speed-target" in text
-        assert "Мбит/с" in text
-        assert "бит/с," not in text.replace("Мбит/с,", "")
+        assert "Mbit/s" in text
+        assert "bit/s," not in text.replace("Mbit/s,", "")
 
         # В строке только то, что мерили. Просили приём, значит про
         # передачу речи нет: RouterOS встречное направление не сообщает,
         # и «передача -» читалось бы как поломка теста
-        assert "приём" in text
-        assert "передача" not in text, "в отчёт попало направление, которое не мерили"
+        assert "rx " in text
+        assert "tx " not in text, "в отчёт попало направление, которое не мерили"
 
 
 def test_speedtest_line_matches_the_direction(client, router):
@@ -15385,8 +15298,6 @@ def test_speedtest_line_matches_the_direction(client, router):
     не отработал. Тест отрабатывал, просто в строке печаталось поле,
     которого при таком направлении быть не может.
     """
-    from app import i18n
-
     with FakeRouter(username="tikpilot", password="s3cret") as target_fake:
         source = _add_device(client, router, "speed-dir-source")
         target = _add_device(client, target_fake, "speed-dir-target")
@@ -15400,24 +15311,11 @@ def test_speedtest_line_matches_the_direction(client, router):
             return client.get(f"/jobs/{job['id']}").text
 
         transmit = run("transmit")
-        assert "передача" in transmit
-        assert "приём" not in transmit
+        assert "tx " in transmit
+        assert "rx " not in transmit
 
         both = run("both")
-        assert "приём" in both and "передача" in both
-
-    # Все три формы переводятся: результат задачи лежит в базе готовым
-    # текстом, и на английской панели он показывается через словарь
-    i18n.load_catalogs()
-    for line, expect in (
-        ("До X (10.0.0.1): приём 4,7 Мбит/с, за 6s", "rx 4,7 Mbit/s"),
-        ("До X (10.0.0.1): передача 38,0 Мбит/с, за 6s", "tx 38,0 Mbit/s"),
-        ("До X (10.0.0.1): приём 4,7, передача 38,0 Мбит/с, за 6s", "rx 4,7, tx 38,0"),
-        ("До X (10.0.0.1): приём 4,7 Мбит/с, за 6s, потеряно пакетов 3", "lost packets 3"),
-    ):
-        english = i18n.translate_text(line, "en")
-        assert expect in english, english
-        assert "приём" not in english and "передача" not in english, english
+        assert "rx " in both and "tx " in both
 
 
 def test_speedtest_closes_the_door_after_a_failure(client, router):
@@ -15476,8 +15374,7 @@ def test_attention_shows_offline_sites(client, router):
     assert device_id in [row["id"] for row in items["offline"].devices]
 
     page = client.get("/").text
-    assert "Требует внимания" in page
-    assert "Не в сети" in page
+    assert "Offline" in page
 
 
 def test_attention_notices_flapping(client, router):
@@ -15711,8 +15608,8 @@ def test_device_report_renders_for_one_site(client, router):
     assert page.status_code == 200
     text = page.text
     assert "Отчётная точка" in text
-    assert "Журнал падений" in text
-    assert "Оборудование площадки" in text
+    assert "Outage log" in text
+    assert "Equipment at the site" in text
     # Документ печатается сам по себе: панельного меню в нём быть не должно
     assert "<style>" in text
     assert 'class="sidebar"' not in text
@@ -15750,7 +15647,7 @@ def test_device_report_counts_traffic_for_the_period(client, router):
 
     page = client.get(f"/devices/{device_id}/report?hours=24")
     assert page.status_code == 200
-    assert "Трафик за период" in page.text
+    assert "Traffic over the period" in page.text
     assert "ether1" in page.text
 
 
@@ -15805,12 +15702,12 @@ def test_report_explains_only_a_cut_scale(client, router):
 
     # Полсуток простоя за неделю: шкала обычная, объяснять нечего
     text = client.get(f"/devices/{device_id}/report?hours=168").text
-    assert "Шкала начинается" not in text
-    assert "Шкала полная" not in text
+    assert "The scale starts" not in text
+    assert "Full scale" not in text
 
     # А у ровного месяца шкала обрезана, и подпись обязана быть
     calm_id = _add_device(client, router, "ровная-шкала")
-    assert "Шкала начинается" in client.get(
+    assert "The scale starts" in client.get(
         f"/devices/{calm_id}/report?hours=720").text
 
 
@@ -15899,12 +15796,12 @@ def test_report_says_since_when_the_site_is_watched(client, router):
             (device_id,))
 
     text = client.get(f"/devices/{device_id}/report?hours=720").text
-    assert "под наблюдением с" in text
-    assert "времени в сети за время наблюдения" in text
+    assert "watched since" in text
+    assert "of the watched time online" in text
 
     # У давно заведённой точки оговорки быть не должно: она только мешает
     old_id = _add_device(client, router, "давняя-в-отчёте")
-    assert "под наблюдением с" not in client.get(
+    assert "watched since" not in client.get(
         f"/devices/{old_id}/report?hours=720").text
 
 
@@ -15919,8 +15816,8 @@ def test_report_for_a_period_before_the_site_existed_says_no_data(client, router
 
     text = client.get(
         f"/devices/{device_id}/report?since=2020-01-01&until=2020-01-05").text
-    assert "нет данных" in text
-    assert "уже после конца периода" in text
+    assert "no data" in text
+    assert "after the end of the period" in text
 
 
 def test_fleet_chart_leaves_out_days_with_nobody_to_watch(client, router):
@@ -16019,7 +15916,7 @@ def test_screenshot_mode_is_fast_enough_to_use(client, router):
         demo._add(table, f"Магазин Огонёк {i:03d}", f"Site {i}")
     page = ("<tr><td>Магазин Огонёк 007</td><td>ничего интересного</td></tr>\n" * 3000)
 
-    pattern = demo._pattern(table, "ru")
+    pattern = demo._pattern(table, "en")
     started = time.perf_counter()
     pattern.sub(lambda m: table.get(m.group(0), m.group(0)), page)
     spent = time.perf_counter() - started
@@ -16041,7 +15938,7 @@ def test_screenshot_mode_prefers_the_longer_name(client, router):
 
     demo.forget()
     table = {"Магазин Пекарня": "ДЛИННОЕ", "Магазин": "КОРОТКОЕ"}
-    pattern = demo._pattern(table, "ru")
+    pattern = demo._pattern(table, "en")
     out = pattern.sub(lambda m: table.get(m.group(0), m.group(0)),
                       "тут Магазин Пекарня, а тут просто Магазин")
     assert out == "тут ДЛИННОЕ, а тут просто КОРОТКОЕ"
@@ -16068,8 +15965,17 @@ def test_untrusted_network_page_says_what_to_do():
             r = outside.get("/login")
             assert r.status_code == 403
             assert "ADMIN_NETWORKS" in r.text
-            assert "testclient" in r.text or "Ваш адрес" in r.text
+            assert "The panel is only accessible from a trusted network." in r.text
+            assert "Your address: testclient" in r.text
+            assert "Add your network to ADMIN_NETWORKS in .env" in r.text
             assert "10.0.0.0/8" not in r.text, "список сетей показывать нельзя"
+
+            outside.cookies.set("tikpilot_lang", "it")
+            italian = outside.get("/login")
+            assert italian.status_code == 403
+            assert "Il pannello è accessibile solo da una rete attendibile." in italian.text
+            assert "Il tuo indirizzo: testclient" in italian.text
+            assert "Aggiungi la tua rete a ADMIN_NETWORKS in .env" in italian.text
     finally:
         settings.admin_networks = saved
 

@@ -1,28 +1,26 @@
 {% extends "base.html" %}
-{% block title %}Публичные ссылки · Tikpilot{% endblock %}
+{% block title %}Public links · Tikpilot²{% endblock %}
 
 {% block content %}
 {% include "partials/log_tabs.html" %}
 
 <div class="page-head">
     <div>
-        <h1>Заходы по публичным ссылкам</h1>
+        <h1>Public link visits</h1>
         <div class="sub">
-            за неделю сеансов: {{ week_sessions }} с {{ week_addresses }}
-            {{ week_addresses | plural('адреса', 'адресов', 'адресов') }}
+            {{ _("Sessions this week: %(p0)s from %(p1)s addresses", p0=week_sessions, p1=week_addresses) }}
             {% if week_fails %}
-                · <span class="badge offline">по неверной ссылке: {{ week_fails }}</span>
+                · <span class="badge offline">wrong link: {{ week_fails }}</span>
             {% endif %}
-            · записи хранятся {{ retention_days }}
-            {{ retention_days | plural('день', 'дня', 'дней') }}
+            · records are kept for {{ retention_days }} {{ retention_days | plural('day', 'days', 'days') }}
         </div>
     </div>
 </div>
 
 <!-- --------------------------------------------------------- смотрят сейчас -->
 <div class="panel">
-    <h2>Смотрят сейчас
-        <span class="h2-extra muted">страница отмечается открытой, пока обновляется сама</span>
+    <h2>Watching now
+        <span class="h2-extra muted">a page counts as open while it keeps refreshing itself</span>
     </h2>
     <div class="table-wrap" id="watching-box">
         {% include "partials/watching.html" %}
@@ -31,35 +29,35 @@
 
 <form class="filters" method="get" action="/logs/visits">
     <div class="field grow">
-        <label for="v-q">Поиск</label>
+        <label for="v-q">Search</label>
         <input type="search" id="v-q" name="q" value="{{ f_q }}"
-               placeholder="адрес, устройство или название группы">
+               placeholder="address, device or group name">
     </div>
     <div class="field">
-        <label for="v-group">Группа</label>
+        <label for="v-group">Group</label>
         <select id="v-group" name="group_id">
-            <option value="">Все ссылки</option>
+            <option value="">All links</option>
             {% for g in groups %}
                 <option value="{{ g.id }}" {% if f_group == g.id|string %}selected{% endif %}>{{ g.name }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="field">
-        <label for="v-kind">Показывать</label>
+        <label for="v-kind">Show</label>
         <select id="v-kind" name="kind">
-            <option value="" {% if not f_kind %}selected{% endif %}>Людей</option>
-            <option value="bot" {% if f_kind == 'bot' %}selected{% endif %}>Предпросмотр ссылки</option>
-            <option value="fail" {% if f_kind == 'fail' %}selected{% endif %}>По неверной ссылке</option>
+            <option value="" {% if not f_kind %}selected{% endif %}>People</option>
+            <option value="bot" {% if f_kind == 'bot' %}selected{% endif %}>Link preview</option>
+            <option value="fail" {% if f_kind == 'fail' %}selected{% endif %}>Wrong link</option>
         </select>
     </div>
     <div class="field">
         <label>&nbsp;</label>
-        <button class="btn primary" type="submit">Найти</button>
+        <button class="btn primary" type="submit">Search</button>
     </div>
     {% if f_q or f_group or f_kind %}
     <div class="field">
         <label>&nbsp;</label>
-        <a class="btn" href="/logs/visits">Сбросить</a>
+        <a class="btn" href="/logs/visits">Reset</a>
     </div>
     {% endif %}
 </form>
@@ -69,13 +67,13 @@
         <table class="sortable">
             <thead>
             <tr>
-                <th class="nowrap">Последняя активность</th>
-                <th>Группа</th>
-                <th class="nowrap">Адрес</th>
-                <th>Устройство</th>
-                <th class="nowrap">Начало</th>
-                <th class="num nowrap">Обновлений</th>
-                <th>Откуда</th>
+                <th class="nowrap">Last activity</th>
+                <th>Group</th>
+                <th class="nowrap">Address</th>
+                <th>Device</th>
+                <th class="nowrap">Started</th>
+                <th class="num nowrap">Refreshes</th>
+                <th>Referrer</th>
             </tr>
             </thead>
             <tbody>
@@ -86,21 +84,21 @@
                         {% if r.ok %}
                             {{ r.group_name }}
                         {% else %}
-                            <span class="badge offline">ссылка не найдена</span>
+                            <span class="badge offline">link not found</span>
                             <span class="mono small muted">{{ r.token_tail }}</span>
                         {% endif %}
                     </td>
                     <td class="nowrap mono small">{{ r.ip }}</td>
                     <td class="small" title="{{ r.agent }}">
-                        {% if r.bot %}<span class="badge unknown">робот</span> {% endif %}
-                        {{ r.device or ('неизвестное устройство' | t) }}
+                        {% if r.bot %}<span class="badge unknown">robot</span> {% endif %}
+                        {{ r.device or ('unknown device' | t) }}
                     </td>
                     <td class="nowrap small muted">{{ r.started_at | dt_short }}</td>
                     <td class="num small muted">{{ r.hits }}</td>
                     <td class="small muted">{{ r.referer or '' }}</td>
                 </tr>
             {% else %}
-                <tr><td colspan="7" class="empty">Записей нет</td></tr>
+                <tr><td colspan="7" class="empty">No records</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -112,18 +110,18 @@
 <div class="panel">
     <div class="panel-body">
         <div class="hint">
-            Строка это сеанс, а не запрос: публичная страница обновляет себя
-            раз в минуту, и вкладка, открытая на весь день, остаётся одной
-            строкой со счётчиком обновлений. Через полчаса тишины следующий
-            заход считается новым сеансом.
+            Each row is a session, not a request: the public page refreshes
+            once a minute, so a tab left open all day remains one row with a
+            refresh counter. After thirty minutes of inactivity, the next
+            visit starts a new session.
             <br>
-            Ссылку, отправленную в мессенджер, открывает сначала сам
-            мессенджер, чтобы показать превью. Такие заходы отмечены как
-            роботы и в списке людей не показываются.
+            When a link is sent in a messaging app, the app opens it first to
+            build a preview. These visits are marked as bots and do not appear
+            in the people list.
             <br>
-            Заходы по несуществующему токену собраны отдельно. Один такой
-            это опечатка, десяток подряд с одного адреса это перебор:
-            ссылку стоит отозвать и выдать новую.
+            Visits using a nonexistent token are listed separately. One may be
+            a typo; ten in a row from one address may be a brute-force attempt.
+            Revoke the link and issue a new one.
         </div>
     </div>
 </div>

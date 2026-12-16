@@ -30,7 +30,7 @@ from typing import Any, Iterable
 
 #: Дни недели: 1 это понедельник, как в ISO. Пусто означает каждый день.
 DAY_NAMES = {
-    1: "пн", 2: "вт", 3: "ср", 4: "чт", 5: "пт", 6: "сб", 7: "вс",
+    1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun",
 }
 
 _TIME = re.compile(r"^\s*(\d{1,2})\s*[:.]\s*(\d{1,2})\s*$")
@@ -73,14 +73,14 @@ def dump_days(days: Iterable[int]) -> str:
     return ",".join(str(d) for d in sorted(set(days)) if 1 <= d <= 7)
 
 
-def describe_days(days: Iterable[int], lang: str = "ru") -> str:
-    """Человеческая подпись: «ежедневно» или «пн, ср, пт»."""
+def describe_days(days: Iterable[int], lang: str = "en") -> str:
+    """Return a readable day list or the daily label in the requested language."""
+    from . import i18n
+
     chosen = sorted(set(days))
     if not chosen or len(chosen) == 7:
-        return "ежедневно" if lang == "ru" else "daily"
-    english = {1: "Mon", 2: "Tue", 3: "Wed", 4: "Thu", 5: "Fri", 6: "Sat", 7: "Sun"}
-    names = DAY_NAMES if lang == "ru" else english
-    return ", ".join(names[d] for d in chosen)
+        return i18n.translate_text("daily", lang)
+    return ", ".join(i18n.translate_text(DAY_NAMES[d], lang) for d in chosen)
 
 
 def next_run(at_time: str, days: Iterable[int], after: datetime | None = None) -> str | None:
@@ -130,7 +130,7 @@ TARGET_GROUP = "group"
 TARGET_PANEL = "panel"
 
 TARGET_LABELS = {
-    TARGET_ALL: "Все устройства",
-    TARGET_GROUP: "Группа",
-    TARGET_PANEL: "Архив панели",
+    TARGET_ALL: "All devices",
+    TARGET_GROUP: "Group",
+    TARGET_PANEL: "Panel archive",
 }

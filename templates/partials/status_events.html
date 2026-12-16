@@ -9,14 +9,14 @@
     </td>
     <td class="nowrap">
         {% if e.status == 'online' %}
-            <span class="badge online"><span class="led"></span>поднялось</span>
-            {% if e.downtime %}<div class="small muted">лежало {{ e.downtime | duration }}</div>{% endif %}
+            <span class="badge online"><span class="led"></span>{{ _("came back online") }}</span>
+            {% if e.downtime %}<div class="small muted">{{ _("down for %(p0)s", p0=e.downtime | duration) }}</div>{% endif %}
         {% else %}
-            <span class="badge offline"><span class="led"></span>упало</span>
+            <span class="badge offline"><span class="led"></span>{{ _("went offline") }}</span>
         {% endif %}
     </td>
     <td class="small muted result-cell">{{ e.reason | t }}</td>
 </tr>
 {% else %}
-<tr><td colspan="4" class="empty">Событий нет</td></tr>
+<tr><td colspan="4" class="empty">No events</td></tr>
 {% endfor %}

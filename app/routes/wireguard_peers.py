@@ -430,11 +430,13 @@ def _config_payload(name: str, client_ip: str, private_key: str,
                     interface_name: str,
                     preshared_key: str = "") -> dict[str, str]:
     if not hub.tunnel_address or not hub.public_key or not hub.public_host or not hub.listen_port:
-        raise ValueError("Недоступны endpoint, публичный ключ, порт или адрес туннеля сервера.")
+        raise ValueError(
+            "The endpoint, public key, port or server tunnel address is unavailable."
+        )
     peer_prefix = 128 if ":" in client_ip else 32
     endpoint = clients.endpoint(hub.public_host, hub.listen_port)
     if not endpoint:
-        raise ValueError("Некорректный endpoint роутера.")
+        raise ValueError("The router endpoint is invalid.")
     lines = [
         "[Interface]",
         f"PrivateKey = {private_key}",
@@ -517,9 +519,9 @@ def peer_clients_page(request: Request, device_id: int = 0, interface: str = "",
                 selected = _configured_interface(device_id, active)
                 selected = selected or (active[0] if active else None)
             if not active:
-                context["error"] = "Il router non ha interfacce WireGuard attive"
+                context["error"] = "The router has no active WireGuard interfaces."
             elif selected is None:
-                context["error"] = "L'interfaccia selezionata non è attiva"
+                context["error"] = "The selected interface is not active."
             else:
                 context["interface"] = selected["name"]
                 if device_id in available_device_ids:
@@ -595,9 +597,9 @@ def peer_discovery_page(request: Request, device_id: int = 0, interface: str = "
                 selected = _configured_interface(device_id, active)
                 selected = selected or (active[0] if active else None)
             if not active:
-                context["error"] = "Il router non ha interfacce WireGuard attive"
+                context["error"] = "The router has no active WireGuard interfaces."
             elif selected is None:
-                context["error"] = "L'interfaccia selezionata non è attiva"
+                context["error"] = "The selected interface is not active."
             else:
                 context["interface"] = str(selected.get("name") or "")
                 if device_id in available_device_ids:
@@ -641,7 +643,7 @@ def peer_clients_snapshot(request: Request, device_id: int, interface: str,
         state = _read_state(mt)
     selected = _interface(state, interface)
     if selected is None:
-        return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+        return _error(request, user, "The WireGuard interface is not active.", 400)
     managed_devices_by_ip = _managed_devices_by_ip(user)
     peers = [
         _peer_row(peer, managed_devices_by_ip)
@@ -662,23 +664,23 @@ def save_peer_settings(request: Request, payload: dict = Body(default={}),
     device = _device(int(payload.get("device_id") or 0), user)
     interface_name = str(payload.get("interface") or "").strip()
     if not interface_name:
-        return _error(request, user, "Интерфейс WireGuard обязателен.", 400)
+        return _error(request, user, "A WireGuard interface is required.", 400)
 
     if "public_endpoint" not in payload:
-        return _error(request, user, "Нет параметров для обновления.", 400)
+        return _error(request, user, "There are no settings to update.", 400)
     raw_endpoint = payload["public_endpoint"]
     if raw_endpoint is not None and not isinstance(raw_endpoint, str):
-        return _error(request, user, "Некорректный публичный endpoint.", 400)
+        return _error(request, user, "The public endpoint is invalid.", 400)
     public_endpoint = str(raw_endpoint or "").strip()
     if len(public_endpoint) > 300:
-        return _error(request, user, "Публичный endpoint слишком длинный.", 400)
+        return _error(request, user, "The public endpoint is too long.", 400)
     from ..sessions import pool
 
     with pool.borrow(device) as mt:
         state = _read_state(mt)
         selected = _interface(state, interface_name)
         if selected is None:
-            return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+            return _error(request, user, "The WireGuard interface is not active.", 400)
         if public_endpoint:
             try:
                 clients.resolve_public_endpoint(
@@ -701,7 +703,7 @@ def save_peer_settings(request: Request, payload: dict = Body(default={}),
             "public_endpoint=excluded.public_endpoint,updated_at=excluded.updated_at",
             (device["id"], interface_name, public_endpoint, now),
         )
-    log_audit(user["username"], "Aggiornate impostazioni peer WireGuard",
+    log_audit(user["username"], "WireGuard peer settings updated",
               device["name"], interface_name, ip=client_ip(request))
     return JSONResponse({"settings": {"public_endpoint": public_endpoint}})
 
@@ -713,10 +715,10 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
     interface_name = str(payload.get("interface") or "").strip()
     name = str(payload.get("name") or "").strip()
     if not name or len(name) > 128:
-        return _error(request, user, "Имя обязательно; максимум 128 символов.", 400)
+        return _error(request, user, "A name is required and must be no longer than 128 characters.", 400)
     psk_enabled = payload.get("psk", True)
     if not isinstance(psk_enabled, bool) or not psk_enabled:
-        return _error(request, user, "Для клиентского peer PSK обязательна.", 400)
+        return _error(request, user, "Client peers require a pre-shared key (PSK).", 400)
 
     from ..sessions import pool
 
@@ -724,13 +726,13 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
         state = _read_state(mt)
         interface = _interface(state, interface_name)
         if interface is None:
-            return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+            return _error(request, user, "The WireGuard interface is not active.", 400)
         hub, allowed_ips, _ = _hub(device, state, interface)
         peers = [p for p in state["peers"] if p.get("interface") == interface_name]
         if any(str(p.get("name") or "").casefold() == name.casefold() for p in peers):
-            return _error(request, user, "Peer с таким именем уже существует.", 409)
+            return _error(request, user, "A peer with this name already exists.", 409)
         if not hub.tunnel_address:
-            return _error(request, user, "У интерфейса нет корректного туннельного адреса.", 400)
+            return _error(request, user, "The interface has no valid tunnel address.", 400)
         taken_addresses = [p.get("allowed-address", "") for p in peers]
         taken_addresses.extend(clients.interface_host_addresses(state["addresses"], interface_name))
         # Inventory hosts are also used to associate peers with devices.
@@ -746,7 +748,7 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
             taken_addresses,
         )
         if not assigned_ip:
-            return _error(request, user, "В подсети WireGuard нет свободных IP-адресов.", 409)
+            return _error(request, user, "There are no free IP addresses in the WireGuard subnet.", 409)
         private, public = wg.generate_keypair()
         preshared_key = wg.generate_psk()
         # Verifica prerequisiti prima della mutazione: non lasciare un peer
@@ -767,7 +769,7 @@ def create_peer_client(request: Request, payload: dict = Body(default={}),
         }
         mt.cmd("/interface/wireguard/peers/add", **peer_attributes)
 
-    log_audit(user["username"], "Creato peer client WireGuard", name,
+    log_audit(user["username"], "WireGuard client peer created", name,
               f"{device['name']} · {interface_name} · {assigned_ip}", ip=client_ip(request))
     return JSONResponse({"peer": {"name": name, "ip": assigned_ip, **exports}},
                         headers={"Cache-Control": "no-store"})
@@ -781,22 +783,22 @@ def rename_peer_client(request: Request, payload: dict = Body(default={}),
     peer_id = str(payload.get("id") or "").strip()
     name = str(payload.get("name") or "").strip()
     if not name or len(name) > 128:
-        return _error(request, user, "Имя обязательно; максимум 128 символов.", 400)
+        return _error(request, user, "A name is required and must be no longer than 128 characters.", 400)
     from ..sessions import pool
 
     with pool.borrow(device) as mt:
         state = _read_state(mt)
         if _interface(state, interface) is None:
-            return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+            return _error(request, user, "The WireGuard interface is not active.", 400)
         peer = _find_peer(state["peers"], peer_id, interface)
         if peer is None:
-            return _error(request, user, "Peer не найден.", 404)
+            return _error(request, user, "Peer not found.", 404)
         if any(str(row.get("name") or "").casefold() == name.casefold()
                and str(row.get(".id") or "") != peer_id
                for row in state["peers"] if row.get("interface") == interface):
-            return _error(request, user, "Peer с таким именем уже существует.", 409)
+            return _error(request, user, "A peer with this name already exists.", 409)
         mt.cmd("/interface/wireguard/peers/set", **{".id": peer_id, "name": name})
-    log_audit(user["username"], "Rinominato peer client WireGuard", name,
+    log_audit(user["username"], "WireGuard client peer renamed", name,
               f"{device['name']} · {interface}", ip=client_ip(request))
     return {"ok": True, "name": name}
 
@@ -808,19 +810,19 @@ def toggle_peer_client(request: Request, payload: dict = Body(default={}),
     interface = str(payload.get("interface") or "").strip()
     peer_id = str(payload.get("id") or "").strip()
     if not isinstance(payload.get("disabled"), bool):
-        return _error(request, user, "Некорректное значение disabled.", 400)
+        return _error(request, user, "The disabled value is invalid.", 400)
     from ..sessions import pool
 
     with pool.borrow(device) as mt:
         state = _read_state(mt)
         if _interface(state, interface) is None:
-            return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+            return _error(request, user, "The WireGuard interface is not active.", 400)
         if _find_peer(state["peers"], peer_id, interface) is None:
-            return _error(request, user, "Peer не найден.", 404)
+            return _error(request, user, "Peer not found.", 404)
         mt.cmd("/interface/wireguard/peers/set", **{
             ".id": peer_id, "disabled": "yes" if payload["disabled"] else "no",
         })
-    action = "Disabilitato" if payload["disabled"] else "Riattivato"
+    action = "Disabled" if payload["disabled"] else "Enabled"
     log_audit(user["username"], f"{action} peer client WireGuard", peer_id,
               f"{device['name']} · {interface}", ip=client_ip(request))
     return {"ok": True, "disabled": payload["disabled"]}
@@ -837,13 +839,13 @@ def delete_peer_client(request: Request, payload: dict = Body(default={}),
     with pool.borrow(device) as mt:
         state = _read_state(mt)
         if _interface(state, interface) is None:
-            return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+            return _error(request, user, "The WireGuard interface is not active.", 400)
         peer = _find_peer(state["peers"], peer_id, interface)
         if peer is None:
-            return _error(request, user, "Peer не найден.", 404)
+            return _error(request, user, "Peer not found.", 404)
         name = str(peer.get("name") or peer_id)
         mt.cmd("/interface/wireguard/peers/remove", **{".id": peer_id})
-    log_audit(user["username"], "Eliminato peer client WireGuard", name,
+    log_audit(user["username"], "WireGuard client peer deleted", name,
               f"{device['name']} · {interface}", ip=client_ip(request))
     return {"ok": True}
 
@@ -860,13 +862,13 @@ def regenerate_peer_client(request: Request, payload: dict = Body(default={}),
         state = _read_state(mt)
         interface = _interface(state, interface_name)
         if interface is None:
-            return _error(request, user, "Интерфейс WireGuard не активен.", 400)
+            return _error(request, user, "The WireGuard interface is not active.", 400)
         peer = _find_peer(state["peers"], peer_id, interface_name)
         if peer is None:
-            return _error(request, user, "Peer не найден.", 404)
+            return _error(request, user, "Peer not found.", 404)
         assigned_ip = clients.peer_ip(peer)
         if not assigned_ip:
-            return _error(request, user, "У peer не назначен IP-адрес хоста.", 400)
+            return _error(request, user, "The peer has no host IP address assigned.", 400)
         hub, allowed_ips, _ = _hub(device, state, interface)
         private, public = wg.generate_keypair()
         preshared_key = str(peer.get("preshared-key") or "") or wg.generate_psk()
@@ -884,7 +886,7 @@ def regenerate_peer_client(request: Request, payload: dict = Body(default={}),
         })
 
     name = str(peer.get("name") or peer_id)
-    log_audit(user["username"], "Rigenerata chiave peer client WireGuard", name,
+    log_audit(user["username"], "WireGuard client peer key regenerated", name,
               f"{device['name']} · {interface_name}", ip=client_ip(request))
     return JSONResponse({"peer": {"name": name, "ip": assigned_ip, **exports}},
                         headers={"Cache-Control": "no-store"})

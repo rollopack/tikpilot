@@ -54,7 +54,7 @@
 
     function clearCopyFeedback() {
         const button = root.getElementById('wg-peer-copy-button');
-        button.textContent = T('Скопировать');
+        button.textContent = T('Copy');
         button.classList.remove('copied');
         const feedback = root.getElementById('wg-peer-copy-feedback');
         feedback.textContent = '';
@@ -64,7 +64,7 @@
     function showCopyFeedback(text, error = false) {
         const button = root.getElementById('wg-peer-copy-button');
         const feedback = root.getElementById('wg-peer-copy-feedback');
-        button.textContent = error ? T('Скопировать') : T('Скопировано ✓');
+        button.textContent = error ? T('Copy') : T('Copied ✓');
         button.classList.toggle('copied', !error);
         feedback.textContent = text;
         feedback.classList.toggle('error', error);
@@ -102,7 +102,7 @@
         page = Math.min(page, pages);
         const visible = found.slice((page - 1) * pageSize, page * pageSize);
         tbody.innerHTML = visible.map((peer) => {
-            const pskLabel = T('Используется PSK');
+            const pskLabel = T('Uses a pre-shared key (PSK)');
             const pskIndicator = peer.uses_psk
                 ? `<span class="wg-peer-psk-indicator" role="img"
                     aria-label="${escapeHtml(pskLabel)}" title="${escapeHtml(pskLabel)}">
@@ -115,55 +115,55 @@
                 </span>`
                 : '';
             const disabled = peer.connection_status === 'disabled'
-                ? `<span class="badge offline">${escapeHtml(T('Отключён'))}${pskIndicator}</span>`
+                ? `<span class="badge offline">${escapeHtml(T('Disabled'))}${pskIndicator}</span>`
                 : '';
             const connection = peer.connection_status === 'connected'
-                ? `<span class="badge online"><span class="led"></span>${escapeHtml(T('Подключён'))}${pskIndicator}</span>`
+                ? `<span class="badge online"><span class="led"></span>${escapeHtml(T('Connected'))}${pskIndicator}</span>`
                 : peer.connection_status === 'disconnected'
-                    ? `<span class="badge unknown">${escapeHtml(T('Не подключён'))}${pskIndicator}</span>`
+                    ? `<span class="badge unknown">${escapeHtml(T('Disconnected'))}${pskIndicator}</span>`
                     : '';
             const handshake = peer.connection_status === 'connected' && peer.handshake
                 ? `<span class="wg-peer-handshake">${escapeHtml(peer.handshake)}</span>`
                 : '';
             const toggleLabel = format(
-                peer.disabled ? T('Возобновить %(p0)s') : T('Приостановить %(p0)s'),
+                peer.disabled ? T('Reactivate %(p0)s') : T('Suspend %(p0)s'),
                 peer.name,
             );
-            const renameLabel = format(T('Переименовать %(p0)s'), peer.name);
+            const renameLabel = format(T('Rename %(p0)s'), peer.name);
             const regenerateLabel = format(
-                T('Перевыпустить ключ и экспортировать для %(p0)s'), peer.name,
+                T('Regenerate the key and export a configuration for %(p0)s'), peer.name,
             );
-            const deleteLabel = format(T('Удалить peer %(p0)s'), peer.name);
+            const deleteLabel = format(T('Delete peer %(p0)s'), peer.name);
             const ipCell = peer.ip
                 ? `<button class="badge wg-peer-copy-value wg-peer-ip-badge" type="button"
                     data-copy-value="${escapeHtml(peer.ip)}"
-                    aria-label="${escapeHtml(T('Скопировать IP'))}: ${escapeHtml(peer.ip)}"
-                    title="${escapeHtml(T('Нажмите, чтобы скопировать'))}">${escapeHtml(peer.ip)}</button>`
+                    aria-label="${escapeHtml(T('Copy IP address'))}: ${escapeHtml(peer.ip)}"
+                    title="${escapeHtml(T('Click to copy'))}">${escapeHtml(peer.ip)}</button>`
                 : '—';
             const managedDevices = Array.isArray(peer.managed_devices)
                 ? peer.managed_devices.filter((device) => Number.isInteger(Number(device.id))
                     && Number(device.id) > 0)
                 : [];
             const managedDevice = managedDevices[0] || null;
-            const displayName = peer.name || T('Без имени');
+            const displayName = peer.name || T('Unnamed');
             const nameCell = managedDevice
                 ? `<a class="wg-peer-name-link" href="/devices/${Number(managedDevice.id)}"
-                    aria-label="${escapeHtml(format(T('Открыть карточку %(p0)s'), peer.name || managedDevice.name))}"
-                    title="${escapeHtml(T('Открыть карточку устройства'))}">${escapeHtml(displayName)}</a>`
+                    aria-label="${escapeHtml(format(T('Open the device page for %(p0)s'), peer.name || managedDevice.name))}"
+                    title="${escapeHtml(T('Open device page'))}">${escapeHtml(displayName)}</a>`
                 : peer.name
                     ? `<button class="wg-peer-copy-value wg-peer-name-copy" type="button"
                         data-copy-value="${escapeHtml(peer.name)}"
-                        aria-label="${escapeHtml(T('Скопировать имя'))}: ${escapeHtml(peer.name)}"
-                        title="${escapeHtml(T('Нажмите, чтобы скопировать'))}"><span class="wg-peer-name-copy-text">${escapeHtml(peer.name)}</span></button>`
-                    : escapeHtml(T('Без имени'));
+                        aria-label="${escapeHtml(T('Copy name'))}: ${escapeHtml(peer.name)}"
+                        title="${escapeHtml(T('Click to copy'))}"><span class="wg-peer-name-copy-text">${escapeHtml(peer.name)}</span></button>`
+                    : escapeHtml(T('Unnamed'));
             const addLink = managedDevices.length
                 ? ''
                 : table.dataset.canAddDevice === 'true'
                     ? `<a class="btn sm wg-peer-add-device"
                         href="/devices?add_name=${encodeURIComponent(peer.name || '')}&amp;add_host=${encodeURIComponent(peer.ip || '')}"
-                        aria-label="${escapeHtml(format(T('Добавить %(p0)s в парк'), peer.name || peer.ip || ''))}"
-                        title="${escapeHtml(T('Добавить устройство в парк'))}">+</a>`
-                    : `<span class="muted" title="${escapeHtml(T('Нет права добавлять устройства'))}">—</span>`;
+                        aria-label="${escapeHtml(format(T('Add %(p0)s to the fleet'), peer.name || peer.ip || ''))}"
+                        title="${escapeHtml(T('Add device to the fleet'))}">+</a>`
+                    : `<span class="muted" title="${escapeHtml(T('You do not have permission to add devices'))}">—</span>`;
             return `<tr data-peer-row="${escapeHtml(peer.id)}"${peer.disabled ? ' class="wg-peer-disabled"' : ''}>
                 <td><div class="wg-peer-name-cell"><strong>${nameCell}</strong>${addLink}</div></td>
                 <td class="mono">${ipCell}</td>
@@ -195,12 +195,12 @@
         const empty = root.getElementById('wg-peer-empty');
         empty.hidden = visible.length > 0;
         empty.textContent = peers.length === 0
-            ? T('На этом интерфейсе нет пиров.')
-            : T('По запросу ничего не найдено.');
+            ? T('There are no peers on this interface.')
+            : T('No peers match the search.');
         paginationControls.forEach((pagination) => {
             pagination.hidden = found.length <= pageSize;
             pagination.querySelector('[data-page-label]').textContent = format(
-                T('Страница %(p0)s из %(p1)s · пиров: %(p2)s'), page, pages, found.length,
+                T('Page %(p0)s of %(p1)s · peers: %(p2)s'), page, pages, found.length,
             );
             pagination.querySelector('[data-page-action="previous"]').disabled = page <= 1;
             pagination.querySelector('[data-page-action="next"]').disabled = page >= pages;
@@ -221,7 +221,7 @@
         });
         const body = await response.json();
         if (!response.ok) {
-            const message = body.error || format(T('Запрос не выполнен (код %(p0)s).'), response.status);
+            const message = body.error || format(T('Request failed (code %(p0)s).'), response.status);
             throw new Error(T(message));
         }
         return body;
@@ -235,7 +235,7 @@
             const response = await fetch(`/api/wg/peers?${params}`, { credentials: 'same-origin' });
             const body = await response.json();
             if (!response.ok) {
-                const message = body.error || T('Не удалось обновить список пиров.');
+                const message = body.error || T('Could not refresh the peer list.');
                 throw new Error(T(message));
             }
             peers = body.peers;
@@ -287,7 +287,7 @@
         const value = exportFormat === 'conf' ? exportData.config : exportData.script;
         try {
             await copyText(value || '');
-            showCopyFeedback(T('Конфигурация скопирована в буфер обмена.'));
+            showCopyFeedback(T('Configuration copied to the clipboard.'));
         } catch (error) {
             showCopyFeedback(error.message, true);
         }
@@ -321,10 +321,10 @@
             showExport(body.peer, form
                 ? root.getElementById('wg-peer-create-open')
                 : button,
-                T('Эта конфигурация содержит приватный ключ. Скопируйте или скачайте её сейчас; TikPilot его не сохраняет.'));
+                T('This configuration contains a private key. Copy or download it now; Tikpilot² does not store it.'));
             showMessage(refreshed
-                ? T('Peer создан. Конфигурация доступна только в этом окне.')
-                : T('Peer создан, но список не удалось обновить.'), !refreshed);
+                ? T('Peer created. The configuration is available only in this window.')
+                : T('Peer created, but the list could not be refreshed.'), !refreshed);
             return true;
         } catch (error) {
             if (form) {
@@ -363,7 +363,7 @@
         status.textContent = '';
         try {
             await post('/api/wg/peers/settings', settings);
-            status.textContent = T('Настройки WireGuard сохранены.');
+            status.textContent = T('WireGuard settings saved.');
             window.setTimeout(() => window.location.reload(), 500);
         } catch (error) {
             status.textContent = error.message;
@@ -385,9 +385,9 @@
         if (copyValue) {
             try {
                 await copyText(copyValue.dataset.copyValue);
-                showMessage(T('Скопировано'));
+                showMessage(T('Copied'));
             } catch {
-                showMessage(T('Копирование в буфер обмена не удалось.'), true);
+                showMessage(T('Could not copy to the clipboard.'), true);
             }
             return;
         }
@@ -407,32 +407,32 @@
                 case 'toggle': {
                     const disabled = button.dataset.disabled !== 'true';
                     const questionTemplate = disabled
-                        ? T('Приостановить %(p0)s?')
-                        : T('Возобновить %(p0)s?');
+                        ? T('Suspend %(p0)s?')
+                        : T('Resume %(p0)s?');
                     const question = format(questionTemplate, peer.name);
                     if (!window.confirm(question)) return;
                     await post('/api/wg/peers/toggle', { id: peer.id, disabled });
-                    showMessage(disabled ? T('Peer приостановлен.') : T('Peer возобновлён.'));
+                    showMessage(disabled ? T('Peer suspended.') : T('Peer reactivated.'));
                     await refresh();
                     break;
                 }
                 case 'delete':
-                    if (!window.confirm(format(T('Удалить peer %(p0)s без возможности восстановления?'), peer.name))) return;
+                    if (!window.confirm(format(T('Permanently delete peer %(p0)s?'), peer.name))) return;
                     await post('/api/wg/peers/delete', { id: peer.id });
-                    showMessage(T('Peer удалён.'));
+                    showMessage(T('Peer deleted.'));
                     await refresh();
                     break;
                 case 'regenerate': {
                     const question = format(
-                        T('Заменить ключ peer %(p0)s? Текущий ключ клиента сразу перестанет работать.'),
+                        T('Replace the key for peer %(p0)s? Its current client key will stop working immediately.'),
                         peer.name,
                     );
                     if (!window.confirm(question)) return;
                     button.disabled = true;
                     const body = await post('/api/wg/peers/regenerate', { id: peer.id });
                     showExport(body.peer, button,
-                        T('Ключ на роутере заменён. Сразу установите эту конфигурацию на клиент. TikPilot не сохраняет приватный ключ.'));
-                    showMessage(T('Ключ обновлён. Предыдущая конфигурация больше не работает.'));
+                        T('The router key has been replaced. Install this configuration on the client now. Tikpilot² does not store the private key.'));
+                    showMessage(T('The key has been regenerated. The previous configuration no longer works.'));
                     await refresh();
                     break;
                 }
@@ -453,7 +453,7 @@
                 name: form.elements.name.value.trim(),
             });
             closeModal(root.getElementById('wg-peer-rename-modal'));
-            showMessage(T('Имя peer обновлено.'));
+            showMessage(T('Peer name updated.'));
             await refresh();
         } catch (error) {
             showMessage(error.message, true);
@@ -538,18 +538,18 @@
             buffer.remove();
             previousFocus?.focus?.();
         }
-        if (!copied) throw new Error(T('Браузер не разрешил копирование.'));
+        if (!copied) throw new Error(T('The browser did not allow copying.'));
     }
 
     root.querySelector('[data-export-copy]').addEventListener('click', async () => {
         if (exportFormat === 'qr') return;
         try {
             await copyText(root.getElementById('wg-peer-export-text').value);
-            showCopyFeedback(T('Конфигурация скопирована в буфер обмена.'));
-            showMessage(T('Конфигурация скопирована.'));
+            showCopyFeedback(T('Configuration copied to the clipboard.'));
+            showMessage(T('Configuration copied.'));
         } catch (error) {
             showCopyFeedback(error.message, true);
-            showMessage(T('Не удалось получить доступ к буферу обмена.'), true);
+            showMessage(T('Could not access the clipboard.'), true);
         }
     });
     root.querySelector('[data-export-download]').addEventListener('click', () => {

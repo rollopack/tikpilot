@@ -5,45 +5,44 @@ services:
     container_name: tikpilot
     restart: unless-stopped
     ports:
-      # Слева порт на сервере, справа порт внутри контейнера. Внутренний
-      # менять незачем, наружу выставляйте любой: "6060:8080"
+      # Host port on the left, container port on the right. Keep the container
+      # port unchanged; choose any host port, for example "6060:8080".
       - "8080:8080"
-    # Все настройки из .env рядом с этим файлом попадают внутрь контейнера.
-    # Без этой строки доезжали бы только те, что перечислены ниже поимённо,
-    # а их полтора десятка из полусотни: ни ADMIN_NETWORKS, ни LATENCY_TARGETS,
-    # ни настроек приёма журнала. Файла может не быть, это не ошибка.
+    # Pass all settings from the adjacent .env file into the container.
+    # Without env_file, only the variables listed below would be passed;
+    # this would omit settings such as ADMIN_NETWORKS and LATENCY_TARGETS.
+    # The file is optional.
     env_file:
       - path: .env
         required: false
 
     volumes:
-      # Здесь живут база, ключи шифрования и скачанные бэкапы
+      # Database, encryption keys, and downloaded backups.
       - ./data:/data
 
-    # Полсотни постоянных сессий к роутерам, приём журнала, бэкапы и веб.
-    # Предел задаёт проект, а не настройки чужого демона Docker: упереться
-    # в него означает «Too many open files», а для SQLite ещё и «unable to
-    # open database file», то есть панель, которая жива, но молчит. То же
-    # самое задано в юните systemd (LimitNOFILE) и в plist для launchd.
+    # The panel keeps many router sessions open while handling syslog,
+    # backups, and web requests. Set the limit here rather than relying on
+    # daemon defaults; exhaustion can also prevent SQLite from opening files.
+    # The systemd unit and launchd plist set the same limit.
     ulimits:
       nofile:
         soft: 8192
         hard: 8192
     environment:
-      # Каталог данных задаётся здесь и только здесь: значения из этого
-      # блока сильнее .env, и путь с сервера не должен утечь внутрь
-      # контейнера, где его попросту нет
+      # The container data path is fixed here; these values override .env.
+      # A host filesystem path must not leak into the container, where it
+      # does not exist.
       DATA_DIR: /data
-      # Учётка администратора создаётся только при первом запуске
+      # The administrator account is created only on first startup.
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-admin}
-      # Ключи: если не задать, будут созданы автоматически в /data
+      # Missing keys are generated automatically in /data.
       SECRET_KEY: ${SECRET_KEY:-}
       FERNET_KEY: ${FERNET_KEY:-}
-      # Параллелизм опроса устройств и таймауты
+      # Device polling concurrency and timeouts.
       MAX_WORKERS: ${MAX_WORKERS:-12}
       API_TIMEOUT: ${API_TIMEOUT:-10}
       FTP_TIMEOUT: ${FTP_TIMEOUT:-30}
       JOB_RETENTION_DAYS: ${JOB_RETENTION_DAYS:-90}
-      # Включите, если ставите за HTTPS-прокси
+      # Set to 1 when running behind an HTTPS proxy.
       COOKIE_SECURE: ${COOKIE_SECURE:-0}

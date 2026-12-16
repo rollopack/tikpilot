@@ -58,139 +58,112 @@ class Field(NamedTuple):
 
 
 FIELDS: tuple[Field, ...] = (
-    Field("MONITOR_INTERVAL", "monitor_interval", "int", "Мониторинг",
-          "Проверка доступности, секунд",
-          "Как часто панель стучится к каждой точке. Реже значит меньше"
-          " нагрузки на слабый канал, чаще значит быстрее видно падение.",
+    Field("MONITOR_INTERVAL", "monitor_interval", "int", "Monitoring",
+          "Availability check, seconds",
+          "How often the panel knocks on each site. Less often means less load on a weak link, more often means an outage shows up sooner.",
           10, 3600),
-    Field("MONITOR_FULL_INTERVAL", "monitor_full_interval", "int", "Мониторинг",
-          "Полный опрос, секунд",
-          "Как часто, кроме проверки связи, забираются версия, аптайм,"
-          " клиенты и остальной паспорт точки.",
+    Field("MONITOR_FULL_INTERVAL", "monitor_full_interval", "int", "Monitoring",
+          "Full poll, seconds",
+          "How often, on top of the reachability check, the version, uptime, clients and the rest of the site details are collected.",
           60, 86400),
-    Field("MONITOR_FAIL_THRESHOLD", "monitor_fail_threshold", "int", "Мониторинг",
-          "Промахов подряд до статуса «офлайн»",
-          "Защита от дребезга: одна потерянная проба на плохом канале"
-          " не должна превращаться в падение площадки.",
+    Field("MONITOR_FAIL_THRESHOLD", "monitor_fail_threshold", "int", "Monitoring",
+          "Misses in a row before \"offline\"",
+          "Flap protection: one lost probe on a bad link should not turn into an outage for the site.",
           1, 10),
-    Field("MONITOR_MIN_OUTAGE", "monitor_min_outage", "int", "Мониторинг",
-          "Не считать падением короче, секунд",
-          "Такие провалы не попадут в отчёты и в историю. 0 значит"
-          " записывать все.",
+    Field("MONITOR_MIN_OUTAGE", "monitor_min_outage", "int", "Monitoring",
+          "Ignore outages shorter than, seconds",
+          "Dips shorter than this stay out of the reports and the history. 0 means record all of them.",
           0, 86400),
-    Field("MONITOR_SESSION_TIMEOUT", "monitor_session_timeout", "int", "Мониторинг",
-          "Ждать ответа от точки, секунд",
-          "Столько панель ждёт подключения и ответа по API. На канале"
-          " с большой задержкой и потерями восьми секунд бывает мало,"
-          " и живая точка выглядит упавшей.",
+    Field("MONITOR_SESSION_TIMEOUT", "monitor_session_timeout", "int", "Monitoring",
+          "Wait for the site to answer, seconds",
+          "How long the panel waits for the connection and the API answer. On a link with high latency and loss eight seconds can be too few, and a live site looks like a dead one.",
           2, 120),
-    Field("SSH_TIMEOUT", "ssh_timeout", "int", "Мониторинг",
-          "Ждать рукопожатия SSH, секунд",
-          "Столько панель ждёт приветствия и входа по SSH. На слабой плате"
-          " и на канале с потерями рукопожатие не укладывается в десять"
-          " секунд, и массовая команда падает с «No existing session».",
+    Field("SSH_TIMEOUT", "ssh_timeout", "int", "Monitoring",
+          "Wait for the SSH handshake, seconds",
+          "How long the panel waits for the SSH banner and login. On a weak board and a lossy link the handshake does not fit into ten seconds, and a fleet-wide command fails with “No existing session”.",
           5, 120),
-    Field("ICMP_CHECK_ENABLED", "icmp_check_enabled", "bool", "Мониторинг",
-          "Пинговать точку, если API не ответил",
-          "Второе мнение: статус остаётся про API, но становится видно,"
-          " жив ли сам роутер. Пинг делается только для неответивших,"
-          " то есть в обычный день не делается вовсе."),
+    Field("ICMP_CHECK_ENABLED", "icmp_check_enabled", "bool", "Monitoring",
+          "Ping the site when the API did not answer",
+          "A second opinion: the status still means the API, but it becomes visible whether the router itself is alive. Only sites that did not answer are pinged, so on a normal day nothing is pinged at all."),
 
-    Field("LATENCY_ENABLED", "latency_enabled", "bool", "Задержка и потери",
-          "Мерить задержку и потери",
-          "Пинг запускается на самой точке, панель только забирает итог."),
-    Field("LATENCY_INTERVAL", "latency_interval", "int", "Задержка и потери",
-          "Как часто мерить, секунд",
-          "Каждое измерение это команда на роутере, поэтому чаще"
-          " нескольких минут смысла нет.",
+    Field("LATENCY_ENABLED", "latency_enabled", "bool", "Latency and loss",
+          "Measure latency and loss",
+          "The ping runs on the site itself, the panel only collects the result."),
+    Field("LATENCY_INTERVAL", "latency_interval", "int", "Latency and loss",
+          "How often to measure, seconds",
+          "Every measurement is a command on the router, so more often than a few minutes makes little sense.",
           60, 86400),
-    Field("LATENCY_TARGETS", "latency_targets", "list", "Задержка и потери",
-          "Цели пинга",
-          "Через запятую. Шлюз точки добавляется сам, если это не выключено"
-          " отдельно в `.env`."),
+    Field("LATENCY_TARGETS", "latency_targets", "list", "Latency and loss",
+          "Ping targets",
+          "Comma separated. The site gateway is added on its own unless that is switched off separately in `.env`."),
 
-    Field("TRAFFIC_ENABLED", "traffic_enabled", "bool", "Трафик",
-          "Считать скорость на интерфейсах",
-          "Счётчики снимаются вместе с полным опросом, отдельных подключений"
-          " к роутеру не появляется."),
-    Field("TRAFFIC_ALL_INTERFACES", "traffic_all_interfaces", "bool", "Трафик",
-          "Следить за всеми интерфейсами",
-          "Обычно достаточно аплинка и того, что отмечено в карточке точки."
-          " На коробке с тремя десятками VLAN это тридцать рядов вместо одного."),
+    Field("TRAFFIC_ENABLED", "traffic_enabled", "bool", "Traffic",
+          "Measure interface throughput",
+          "Counters are read during the full poll, no extra connection to the router is made."),
+    Field("TRAFFIC_ALL_INTERFACES", "traffic_all_interfaces", "bool", "Traffic",
+          "Watch every interface",
+          "The uplink plus whatever is ticked on the device page is usually enough. On a box with thirty VLANs this means thirty rows instead of one."),
 
-    Field("NOTIFY_ENABLED", "notify_enabled", "bool", "Уведомления",
-          "Отправлять уведомления",
-          "Пока выключено, панель наружу не ходит и события просто копятся"
-          " на странице порогов."),
-    Field("NOTIFY_DIGEST_MINUTES", "notify_digest_minutes", "int", "Уведомления",
-          "Сводка не чаще чем раз в, минут",
-          "Всё накопившееся уходит одним сообщением. На парке с дребезжащими"
-          " каналами это единственный режим, который читают через месяц.",
+    Field("NOTIFY_ENABLED", "notify_enabled", "bool", "Notifications",
+          "Send notifications",
+          "While this is off the panel makes no outbound requests and events simply pile up on the thresholds page."),
+    Field("NOTIFY_DIGEST_MINUTES", "notify_digest_minutes", "int", "Notifications",
+          "Digest no more often than once every, minutes",
+          "Everything that piled up goes out in one message. On a fleet with flapping links this is the only mode people still read a month later.",
           1, 1440),
-    Field("NOTIFY_QUIET_FROM", "notify_quiet_from", "int", "Уведомления",
-          "Тихие часы с",
-          "По времени сервера. Ночью события копятся и уходят утром.",
+    Field("NOTIFY_QUIET_FROM", "notify_quiet_from", "int", "Notifications",
+          "Quiet hours from",
+          "Server time. At night events pile up and go out in the morning.",
           0, 23),
-    Field("NOTIFY_QUIET_TO", "notify_quiet_to", "int", "Уведомления",
-          "Тихие часы до",
-          "Совпадающие границы означают, что тихих часов нет.",
+    Field("NOTIFY_QUIET_TO", "notify_quiet_to", "int", "Notifications",
+          "Quiet hours to",
+          "Equal bounds mean there are no quiet hours.",
           0, 23),
-    Field("NOTIFY_COOLDOWN_MINUTES", "notify_cooldown_minutes", "int", "Уведомления",
-          "Не повторять одно и то же чаще чем раз в, минут",
-          "Считается по паре «правило и точка». Дребезжащая точка не должна"
-          " заслонять собой всё остальное.",
+    Field("NOTIFY_COOLDOWN_MINUTES", "notify_cooldown_minutes", "int", "Notifications",
+          "Do not repeat the same thing more often than once every, minutes",
+          "Counted per rule and site. A flapping site must not drown out everything else.",
           0, 1440),
-    Field("NOTIFY_RESOLVED", "notify_resolved", "bool", "Уведомления",
-          "Сообщать о возвращении в норму",
-          "Иначе непонятно, закончилось ли то, о чём написали час назад."),
+    Field("NOTIFY_RESOLVED", "notify_resolved", "bool", "Notifications",
+          "Report a return to normal",
+          "Otherwise there is no telling whether what was reported an hour ago is over."),
 
-    Field("HEARTBEAT_URL", "heartbeat_url", "text", "Уведомления",
-          "Адрес сигнала живости",
-          "Панель раз в несколько минут дёргает этот адрес. Смысл в обратном:"
-          " если сигнал перестал приходить, значит умерла сама панель или"
-          " сервер, и сказать вам об этом она уже не сможет. Подходит любой"
-          " сторож, который умеет ждать запрос: healthchecks.io, свой скрипт,"
-          " задача в кроне на другой машине. Пусто значит выключено."),
-    Field("HEARTBEAT_MINUTES", "heartbeat_minutes", "int", "Уведомления",
-          "Как часто подавать сигнал, минут",
-          "Сторож должен ждать заметно дольше этого срока, иначе он будет"
-          " срабатывать на каждую перезагрузку панели.",
+    Field("HEARTBEAT_URL", "heartbeat_url", "text", "Notifications",
+          "Liveness signal URL",
+          "The panel pings this address every few minutes. The point is the other way round: if the ping stops arriving, the panel or the server is dead, and it can no longer tell you so. Any watchdog that can wait for a request will do: healthchecks.io, your own script, a cron job on another machine. Empty means off."),
+    Field("HEARTBEAT_MINUTES", "heartbeat_minutes", "int", "Notifications",
+          "How often to ping, minutes",
+          "The watchdog should wait noticeably longer than this, otherwise it will fire on every restart of the panel.",
           1, 1440),
 
-    Field("OPERATOR_LOOKUP", "operator_lookup", "bool", "Операторы",
-          "Спрашивать оператора в реестре адресов",
-          "Единственное место, где панель ходит в интернет: запрос RDAP"
-          " о публичном адресе точки. Модем опрашивается в любом случае."),
+    Field("OPERATOR_LOOKUP", "operator_lookup", "bool", "Operators",
+          "Ask the address registry for the operator",
+          "The only place where the panel reaches the internet: an RDAP query about the public address of the site. The modem is polled either way."),
 
-    Field("UI_REFRESH_INTERVAL", "ui_refresh_interval", "int", "Интерфейс",
-          "Обновление страниц, секунд",
-          "Как часто открытая страница подтягивает свежие данные."
-          " На дашборде и в списке устройств это заметнее всего.",
+    Field("UI_REFRESH_INTERVAL", "ui_refresh_interval", "int", "Interface",
+          "Page refresh, seconds",
+          "How often an open page pulls fresh data. Most noticeable on the dashboard and in the device list.",
           5, 600),
 
-    Field("SYSLOG_RETENTION_DAYS", "syslog_retention_days", "int", "Сроки хранения",
-          "Логи с устройств, дней",
-          "Старше этого срока строки удаляются при ночной уборке.",
+    Field("SYSLOG_RETENTION_DAYS", "syslog_retention_days", "int", "Retention",
+          "Device logs, days",
+          "Lines older than this are removed by the nightly cleanup.",
           1, 3650),
-    Field("METRICS_RETENTION_DAYS", "metrics_retention_days", "int", "Сроки хранения",
-          "Задержка и потери, дней",
-          "На парке в полсотни точек это самая объёмная таблица в базе.",
+    Field("METRICS_RETENTION_DAYS", "metrics_retention_days", "int", "Retention",
+          "Latency and loss, days",
+          "On a fleet of fifty sites this is the largest table in the database.",
           1, 3650),
-    Field("CLIENT_RETENTION_DAYS", "client_retention_days", "int", "Сроки хранения",
-          "Пропавшие клиенты, дней",
-          "Клиент, которого столько не видели, забывается. Подписанные"
-          " руками не трогаются никогда.",
+    Field("CLIENT_RETENTION_DAYS", "client_retention_days", "int", "Retention",
+          "Vanished clients, days",
+          "A client not seen for this long is forgotten. The ones labelled by hand are never touched.",
           1, 3650),
-    Field("JOB_RETENTION_DAYS", "job_retention_days", "int", "Сроки хранения",
-          "Задачи, дней",
-          "История массовых действий вместе с результатами по устройствам.",
+    Field("JOB_RETENTION_DAYS", "job_retention_days", "int", "Retention",
+          "Jobs, days",
+          "The history of bulk actions together with the per-device results.",
           1, 3650),
 
-    Field("DISK_MIN_FREE_PERCENT", "disk_min_free_percent", "int", "Сроки хранения",
-          "Предупреждать, когда свободно меньше, %",
-          "Свободное место на диске, где лежит база. Кончилось место -"
-          " панель перестаёт писать вовсе: ни журнала с устройств,"
-          " ни истории, ни отметок об отправке. Ноль выключает проверку.",
+    Field("DISK_MIN_FREE_PERCENT", "disk_min_free_percent", "int", "Retention",
+          "Warn when free space drops below, %",
+          "Free space on the disk holding the database. Once it runs out the panel stops writing altogether: no device logs, no history, no delivery marks. Zero turns the check off.",
           0, 90),
 )
 
@@ -218,7 +191,7 @@ def parse(field: Field, raw: Any) -> Any:
     """
     text = str(raw if raw is not None else "").strip()
     if field.kind == "bool":
-        return text.lower() in ("1", "true", "yes", "on", "да")
+        return text.lower() in ("1", "true", "yes", "on", "yes")
     if field.kind == "list":
         return [part.strip() for part in text.split(",") if part.strip()]
     if field.kind == "text":
@@ -316,7 +289,7 @@ def save(values: dict[str, Any], username: str = "") -> list[str]:
             )
         touched.append(field.key)
         if username:
-            log_audit(username, "Изменена настройка", field.key, f"{was} -> {text}")
+            log_audit(username, "Setting changed", field.key, f"{was} -> {text}")
 
     apply()
     return touched
@@ -328,7 +301,7 @@ def reset(username: str = "") -> int:
 
     removed = execute_changes("DELETE FROM panel_settings")
     if removed and username:
-        log_audit(username, "Настройки сброшены к .env", "", f"снято: {removed}")
+        log_audit(username, "Settings reset to .env", "", f"cleared: {removed}")
     apply()
     return removed
 

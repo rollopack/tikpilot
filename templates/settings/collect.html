@@ -6,14 +6,14 @@
    вопрос у человека один. #}
 {% if can("users.manage") %}
 <div class="panel">
-    <h2>Параметры сбора</h2>
+    <h2>Collection parameters</h2>
     <div class="panel-body">
         {# «Раньше правилось в .env» это заметка к релизу: кто пришёл сегодня,
            не знает, что было раньше #}
         <div class="hint">
-            Действует сразу после сохранения. Ключи, адреса и доверенные сети
-            правятся только в <span class="mono">.env</span>: они нужны раньше,
-            чем панель поднимется, а границы доступа не должны меняться изнутри.
+            Changes take effect immediately. Keys, addresses, and trusted networks
+            can only be changed in <span class="mono">.env</span>: they are needed
+            before the panel starts, and access boundaries must not be changed from inside.
         </div>
         {% include "partials/prefs_form.html" %}
     </div>
@@ -21,39 +21,39 @@
 {% endif %}
 
 <div class="panel">
-    <h2>Мониторинг доступности</h2>
+    <h2>Availability monitoring</h2>
     <div class="table-wrap">
         <table>
             <tbody>
             <tr>
-                <td class="muted" style="width:260px">Состояние</td>
+                <td class="muted" style="width:260px">State</td>
                 <td>
                     {% if diag.monitor.enabled %}
-                        <span class="badge online"><span class="led"></span>работает</span>
+                        <span class="badge online"><span class="led"></span>running</span>
                     {% else %}
-                        <span class="badge unknown">выключен</span>
-                        <span class="small muted">чтобы включить, уберите
-                        <span class="mono">MONITOR_ENABLED=0</span> из .env и перезапустите</span>
+                        <span class="badge unknown">switched off</span>
+                        <span class="small muted">to enable it, remove
+                        <span class="mono">MONITOR_ENABLED=0</span> from .env and restart</span>
                     {% endif %}
                 </td>
             </tr>
             <tr>
-                <td class="muted">Способ проверки</td>
+                <td class="muted">Probe method</td>
                 <td>
                     {% if diag.monitor.method == 'tcp' %}
-                        открыть и закрыть порт API
-                        <span class="small" style="color:var(--warn)">на слабых устройствах вызывает
-                        предупреждения «possible SYN flooding»</span>
+                        open and close the API port
+                        <span class="small" style="color:var(--warn)">may trigger
+                        "possible SYN flooding" warnings on weaker devices</span>
                     {% else %}
-                        постоянная API-сессия
-                        <span class="small muted">один вход на устройство, дальше команды в открытом соединении</span>
+                        persistent API session
+                        <span class="small muted">one login per device, then commands use the open connection</span>
                     {% endif %}
                 </td>
             </tr>
-            <tr><td class="muted">Быстрая проверка</td><td>каждые {{ diag.monitor.interval }} с</td></tr>
-            <tr><td class="muted">Полный опрос по API</td><td>каждые {{ diag.monitor.full_interval }} с</td></tr>
+            <tr><td class="muted">Quick check</td><td>every {{ diag.monitor.interval }} s</td></tr>
+            <tr><td class="muted">Full API poll</td><td>every {{ diag.monitor.full_interval }} s</td></tr>
             <tr>
-                <td class="muted">Цели пинга</td>
+                <td class="muted">Ping targets</td>
                 <td>
                     {% if diag.latency.enabled %}
                         {% if diag.latency.targets %}
@@ -61,44 +61,44 @@
                                 <span class="badge tag-blue mono">{{ t }}</span>
                             {% endfor %}
                         {% else %}
-                            <span style="color:var(--warn)">не задано ни одной цели</span>
+                            <span style="color:var(--warn)">no targets configured</span>
                         {% endif %}
                         {% if diag.latency.ping_gateway %}
-                            <span class="badge">+ шлюз каждой точки</span>
+                            <span class="badge">+ each site's gateway</span>
                         {% endif %}
                         <div class="hint">
-                            Задаётся переменной <span class="mono">LATENCY_TARGETS</span> в .env,
-                            формат <span class="mono">адрес=подпись</span> через запятую.
-                            По {{ diag.latency.count }} пакетов на цель.
+                            Set with <span class="mono">LATENCY_TARGETS</span> in .env;
+                            format <span class="mono">address=label</span>, comma-separated.
+                            {{ diag.latency.count }} packets per target.
                             {% if diag.latency.custom %}
-                                Свои цели заданы у {{ diag.latency.custom }} {{ diag.latency.custom | plural('устройства', 'устройств', 'устройств') }}.
+                                Custom targets are set on {{ diag.latency.custom }} {{ diag.latency.custom | plural('device', 'devices', 'devices') }}.
                             {% endif %}
                         </div>
                     {% else %}
-                        <span class="muted">проверки задержки выключены</span>
+                        <span class="muted">latency checks are off</span>
                     {% endif %}
                 </td>
             </tr>
             <tr>
-                <td class="muted">Открытых сессий</td>
+                <td class="muted">Open sessions</td>
                 <td>{{ diag.monitor.sessions }}
-                    <span class="small muted">(входов в систему с момента запуска: {{ diag.monitor.logins }})</span>
+                    <span class="small muted">(logins since startup: {{ diag.monitor.logins }})</span>
                 </td>
             </tr>
-            <tr><td class="muted">Порог недоступности</td><td>{{ diag.monitor.threshold }} {{ diag.monitor.threshold | plural('промах', 'промаха', 'промахов') }} подряд</td></tr>
-            <tr><td class="muted">Одновременных проверок</td><td>{{ diag.monitor.workers }}</td></tr>
-            <tr><td class="muted">Последний цикл</td>
-                <td>{{ diag.monitor.last_cycle | dt }} · {{ diag.monitor.checked }} {{ diag.monitor.checked | plural('устройство', 'устройства', 'устройств') }} за {{ diag.monitor.last_duration }} с{% if diag.monitor.skipped %}, пропущено занятых задачей: {{ diag.monitor.skipped }}{% endif %}</td></tr>
-            <tr><td class="muted">Последний полный опрос</td><td>{{ diag.monitor.last_full_cycle | dt }}</td></tr>
+            <tr><td class="muted">Offline threshold</td><td>{{ diag.monitor.threshold }} {{ diag.monitor.threshold | plural('miss in a row', 'misses in a row', 'misses in a row') }}</td></tr>
+            <tr><td class="muted">Concurrent checks</td><td>{{ diag.monitor.workers }}</td></tr>
+            <tr><td class="muted">Last cycle</td>
+                <td>{{ diag.monitor.last_cycle | dt }} · {{ diag.monitor.checked }} {{ diag.monitor.checked | plural('device', 'devices', 'devices') }} in {{ diag.monitor.last_duration }} s{% if diag.monitor.skipped %}, busy jobs skipped: {{ diag.monitor.skipped }}{% endif %}</td></tr>
+            <tr><td class="muted">Last full poll</td><td>{{ diag.monitor.last_full_cycle | dt }}</td></tr>
             </tbody>
         </table>
     </div>
     <div class="panel-body"><div class="hint">
         {# Абзац про то, как устроен пул сессий, читателю этой таблицы не нужен.
            Нужно одно: какое число здесь нормально и что делать, если оно больше #}
-        Входов должно быть примерно по одному на устройство за запуск сервера.
-        Заметный избыток означает, что связь с частью точек рвётся: посмотрите
-        «Нестабильные точки» на дашборде. Счётчик обнуляется при перезапуске.
+        There should be roughly one login per device since the server started.
+        A much higher number means some connections are dropping: check
+        "Unstable sites" on the dashboard. The counter resets on restart.
     </div></div>
 </div>
 {% endblock %}

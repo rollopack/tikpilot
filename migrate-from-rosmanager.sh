@@ -3,6 +3,10 @@
 # Move an existing ROSmanager install to Tikpilot.
 # Перенос установленного ROSmanager на новое имя Tikpilot.
 #
+# LEGACY SCOPE: this helper migrates ROSmanager to the original Tikpilot
+# installation layout. It is not a migration or upgrade tool for an existing
+# Tikpilot installation to Tikpilot².
+#
 #   sudo bash migrate-from-rosmanager.sh
 #
 # The project used to be called ROSmanager. The name collided with an existing

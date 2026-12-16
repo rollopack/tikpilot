@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Deploy Tikpilot from a panel archive onto a clean Ubuntu machine.
-# Разворачивание Tikpilot из архива панели на чистой Ubuntu.
+# Deploy Tikpilot² from a panel archive onto a clean Ubuntu machine.
+# Разворачивание Tikpilot² из архива панели на чистой Ubuntu.
 #
 #   sudo bash restore.sh          from inside the unpacked archive
 #   sudo bash restore.sh --yes    without the confirmation question

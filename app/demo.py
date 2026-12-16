@@ -58,18 +58,7 @@ COOKIE = "tikpilot_demo"
 #: режим уже погашен, и панель не встречает чужими именами.
 HOURS = 8
 
-#: Вымышленные названия точек. Нейтральные и разные по длине: короткое
-#: имя рядом с длинным показывает, как таблица ведёт себя на самом деле.
-SITES = (
-    "Кафе Ромашка", "Магазин Берёзка", "Склад Северный", "Пекарня на Речной",
-    "Столовая Радуга", "Офис Центральный", "Буфет Ясень", "Магазин Уют",
-    "Пункт выдачи Клён", "Кафе Тополь", "Склад Южный", "Магазин Огонёк",
-    "Столовая Дубрава", "Офис Приморский", "Буфет Ивушка", "Магазин Заря",
-    "Пекарня Колосок", "Кафе Лесное", "Склад Восточный", "Магазин Смена",
-)
-
-#: То же на английском: скриншоты для README снимаются на нём, и русское
-#: «Кафе Ромашка» посреди английской таблицы выглядит случайностью.
+#: Neutral fictional site names for public English and Italian screenshots.
 SITES_EN = (
     "Cafe Daisy", "Birch Store", "North Depot", "Riverside Bakery",
     "Rainbow Canteen", "Central Office", "Ash Buffet", "Cosy Store",
@@ -77,19 +66,26 @@ SITES_EN = (
     "Oakwood Canteen", "Seaside Office", "Willow Buffet", "Dawn Store",
     "Wheatear Bakery", "Forest Cafe", "East Depot", "Relay Store",
 )
+SITES_IT = (
+    "Caffè Girasole", "Negozio Betulla", "Deposito Nord", "Panificio sul Fiume",
+    "Mensa Arcobaleno", "Ufficio Centrale", "Buffet Frassino", "Negozio Accogliente",
+    "Punto Ritiro Acero", "Caffè Pioppo", "Deposito Sud", "Negozio Scintilla",
+    "Mensa Querceto", "Ufficio sul Mare", "Buffet Salice", "Negozio Alba",
+    "Panificio Spiga", "Caffè del Bosco", "Deposito Est", "Negozio Turno",
+)
 
 #: Названия групп. Их мало, и они короткие: в таблице это узкая колонка.
-GROUPS = ("Север", "Юг", "Центр", "Запад", "Восток", "Резерв")
 GROUPS_EN = ("North", "South", "Centre", "West", "East", "Reserve")
+GROUPS_IT = ("Nord", "Sud", "Centro", "Ovest", "Est", "Riserva")
 
 #: Операторы связи. Названия нарочно безликие, а не выдуманные похожими
 #: на настоящие: в отчёте по операторам видно, кто из провайдеров хуже,
 #: и снимок такой таблицы с реальными именами это публичная претензия
 #: к названной компании. Буква сохраняет смысл картинки, не называя никого
-CARRIERS = ("Провайдер А", "Провайдер Б", "Провайдер В",
-            "Провайдер Г", "Провайдер Д", "Провайдер Е")
 CARRIERS_EN = ("Carrier A", "Carrier B", "Carrier C",
                "Carrier D", "Carrier E", "Carrier F")
+CARRIERS_IT = ("Operatore A", "Operatore B", "Operatore C",
+               "Operatore D", "Operatore E", "Operatore F")
 
 #: Имена администраторов. Роли, а не люди: в журнале действий важно,
 #: что действие сделал человек, а не какой именно.
@@ -200,7 +196,7 @@ def _mac(source: str) -> str:
     return f"02:{tail}".upper()
 
 
-def alias(text: str, lang: str = "ru") -> str:
+def alias(text: str, lang: str = "en") -> str:
     """
     Вымышленное имя для строки, которой нет в базе панели.
 
@@ -212,7 +208,7 @@ def alias(text: str, lang: str = "ru") -> str:
     source = str(text or "").strip()
     if len(source) < 3:
         return source
-    pool = SITES_EN if lang == "en" else SITES
+    pool = SITES_IT if lang == "it" else SITES_EN
     return _pick(pool, _index(source, len(pool) * 3))
 
 
@@ -227,7 +223,7 @@ def _rows(sql: str) -> list:
     try:
         return query(sql)
     except sqlite3.Error as exc:
-        log.warning("Режим витрины: не удалось прочитать данные: %s", exc)
+        log.warning("Demo mode could not read data: %s", exc)
         return []
 
 
@@ -311,7 +307,7 @@ def _add(table: dict[str, str], real: Any, fake: str) -> None:
     table[text] = fake
 
 
-def build(lang: str = "ru") -> dict[str, str]:
+def build(lang: str = "en") -> dict[str, str]:
     """Собрать словарь подмен по текущему составу парка."""
     global _built_for
 
@@ -323,13 +319,12 @@ def build(lang: str = "ru") -> dict[str, str]:
     if lang in _tables:
         return _tables[lang]
 
-    english = lang == "en"
-    sites = SITES_EN if english else SITES
-    groups = GROUPS_EN if english else GROUPS
-    carriers = CARRIERS_EN if english else CARRIERS
-    note = "a note about the group" if english else "заметка о группе"
-    device_note = "internal note" if english else "служебная заметка"
-    guest = "Wi-Fi guest" if english else "Wi-Fi гостевой"
+    if lang == "it":
+        sites, groups, carriers = SITES_IT, GROUPS_IT, CARRIERS_IT
+        note, device_note, guest = "nota sul gruppo", "nota interna", "Wi-Fi ospiti"
+    else:
+        sites, groups, carriers = SITES_EN, GROUPS_EN, CARRIERS_EN
+        note, device_note, guest = "a note about the group", "internal note", "Wi-Fi guest"
     table: dict[str, str] = {}
 
     for i, row in enumerate(_rows(
@@ -411,7 +406,7 @@ def build(lang: str = "ru") -> dict[str, str]:
     return table
 
 
-def mask(text: str, lang: str = "ru") -> str:
+def mask(text: str, lang: str = "en") -> str:
     """
     Заменить в готовой странице всё, что показывает настоящий парк.
 

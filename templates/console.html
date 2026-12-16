@@ -1,34 +1,32 @@
 {% extends "base.html" %}
-{% block title %}Логи панели · Tikpilot{% endblock %}
+{% block title %}Panel log · Tikpilot²{% endblock %}
 
 {% block content %}
 {% include "partials/log_tabs.html" %}
 
 <div class="page-head">
     <div>
-        <h1>Логи панели</h1>
-        <div class="sub">
-            Что панель делает прямо сейчас · последние {{ capacity }} строк
-        </div>
+        <h1>Panel log</h1>
+        <div class="sub">{{ _("What the panel is doing right now · last %(p0)s lines", p0=capacity) }}</div>
     </div>
     <div class="btn-row">
         <label class="check">
             <input type="checkbox" id="c-follow" checked>
-            <span>Следить за концом</span>
+            <span>Follow the tail</span>
         </label>
         <select id="c-level" style="width:auto" onchange="consoleReload()">
-            <option value="">Всё подряд</option>
-            <option value="warning">Предупреждения и ошибки</option>
-            <option value="error">Только ошибки</option>
+            <option value="">Everything</option>
+            <option value="warning">Warnings and errors</option>
+            <option value="error">Errors only</option>
         </select>
-        <input type="search" id="c-q" placeholder="фильтр по тексту"
+        <input type="search" id="c-q" placeholder="filter by text"
                style="width:200px" oninput="consoleReload()">
-        <button class="btn" onclick="consoleClear()">Очистить</button>
+        <button class="btn" onclick="consoleClear()">Clear</button>
     </div>
 </div>
 
 <div class="now-strip" id="now-strip">
-    <span class="now-item muted">собираю сведения…</span>
+    <span class="now-item muted">gathering…</span>
 </div>
 
 <div class="panel">
@@ -40,7 +38,7 @@
                 <span class="c-text">{{ row.text | t }}</span>
             </div>
         {% else %}
-            <div class="c-line c-info c-empty">Пока тихо. Строки появятся, как только панель что-нибудь сделает</div>
+            <div class="c-line c-info c-empty">Quiet so far. Lines appear as soon as the panel does something</div>
         {% endfor %}
     </div>
 </div>
@@ -48,11 +46,8 @@
 {# Перечисление, где лежит история падений, задач и действий, было картой
    сайта внутри подсказки. Кто ищет историю, идёт в меню #}
 <div class="hint">
-    Строки живут в памяти и пропадают при перезапуске: консоль показывает
-    настоящее, а не историю.
-    <br>
-    Пароли и ключи в консоль не попадают: значения таких полей вырезаются
-    до того, как строка окажется в буфере.
+    <p>Console lines are kept in memory and lost on restart; the console shows current activity, not history.</p>
+    <p>Passwords and keys never appear in the console: sensitive values are removed before a line enters the buffer.</p>
 </div>
 {% endblock %}
 
@@ -101,29 +96,29 @@
                     item(`${job.action_label}: ${job.done}/${job.total} (${percent}%)`, 'busy');
                 });
             } else {
-                item(T('Задач нет'), 'calm');
+                item(T('No jobs running'), 'calm');
             }
-            if (data.pending) { item(T('в очереди: %s').replace('%s', data.pending)); }
+            if (data.pending) { item(T('queued: %s').replace('%s', data.pending)); }
 
             const m = data.monitor;
             if (!m.enabled) {
-                item(T('Мониторинг выключен'), 'warn');
+                item(T('Monitoring is off'), 'warn');
             } else if (m.last_cycle) {
                 // Время в UTC: считаем, сколько прошло, и показываем секунды.
                 // «Проверка была 3 с назад» отвечает на вопрос «жива ли она»
                 // лучше, чем время последнего цикла.
                 const ago = Math.max(0, Math.round(
                     (Date.now() - new Date(m.last_cycle.replace(' ', 'T') + 'Z')) / 1000));
-                item(T('проверка %s с назад, за %s с').replace('%s', ago).replace('%s', m.duration));
-                item(T('устройств: %s').replace('%s', m.checked));
-                item(T('сессий: %s').replace('%s', m.sessions));
+                item(T('checked %s s ago, took %s s').replace('%s', ago).replace('%s', m.duration));
+                item(T('devices: %s').replace('%s', m.checked));
+                item(T('sessions: %s').replace('%s', m.sessions));
             } else {
-                item(T('проверок ещё не было'));
+                item(T('no checks yet'));
             }
 
             if (data.schedule.at) {
                 const when = new Date(data.schedule.at.replace(' ', 'T') + 'Z');
-                item(T('бэкап: %s в %s')
+                item(T('backup: %s at %s')
                     .replace('%s', data.schedule.what)
                     .replace('%s', when.toLocaleString([], {
                         day: '2-digit', month: '2-digit',
@@ -165,7 +160,7 @@
     }
 
     async function consoleClear() {
-        if (!confirm(T('Очистить консоль? Журнал сервера и история задач останутся.'))) { return; }
+        if (!confirm(T('Clear the console? The server log and the job history stay.'))) { return; }
         try {
             await api('/api/console/clear', { method: 'POST' });
             consoleReload();

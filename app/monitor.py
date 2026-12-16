@@ -83,7 +83,7 @@ def start() -> None:
     _stop.clear()
 
     if not settings.monitor_enabled:
-        log.info("Мониторинг отключён (MONITOR_ENABLED=0)")
+        log.info("Monitoring disabled (MONITOR_ENABLED=0)")
         return
     if _thread is not None:
         return
@@ -92,8 +92,8 @@ def start() -> None:
     _thread = threading.Thread(target=_loop, name="monitor", daemon=True)
     _thread.start()
     log.info(
-        "Мониторинг запущен: проба каждые %s с, полный опрос каждые %s с, "
-        "порог недоступности %s промаха(ов)",
+        "Monitoring started: quick probe every %s s, full poll every %s s, "
+        "offline threshold %s missed checks",
         settings.monitor_interval,
         settings.monitor_full_interval,
         settings.monitor_fail_threshold,
@@ -128,7 +128,7 @@ def _loop() -> None:
             if full:
                 last_full = started
         except Exception:  # noqa: BLE001 — монитор не должен умирать
-            log.exception("Ошибка цикла мониторинга")
+            log.exception("Monitor cycle failed")
 
         # Спим остаток интервала: если цикл занял много времени, следующий
         # начнётся сразу, но не чаще, чем раз в пять секунд.
@@ -188,8 +188,8 @@ def run_cycle(full: bool = False, stop_event: threading.Event | None = None) -> 
     offline = query_one(
         "SELECT COUNT(*) AS c FROM devices WHERE enabled = 1 AND status = 'offline'")
     log.info(
-        "%s: устройств %d, недоступно %d, за %s с",
-        "полный опрос" if full else "проверка",
+        "%s: %d devices, %d unreachable, in %s s",
+        "full poll" if full else "check",
         len(targets), offline["c"] if offline else 0,
         round(time.monotonic() - started, 1),
     )
@@ -213,7 +213,7 @@ def _check_device(device: dict[str, Any], full: bool) -> None:
             return
         apply_result(device, alive, error)
     except Exception:  # noqa: BLE001 — сбой на одном устройстве не ломает цикл
-        log.exception("Ошибка проверки устройства %s", device.get("host"))
+        log.exception("Device check failed for %s", device.get("host"))
 
 
 def _quick_check(device: dict[str, Any]) -> tuple[bool, str]:
@@ -237,13 +237,13 @@ def _tcp_probe(device: dict[str, Any]) -> tuple[bool, str]:
         with socket.create_connection((host, port), timeout=settings.monitor_probe_timeout):
             return True, ""
     except socket.timeout:
-        return False, "Таймаут подключения"
+        return False, "Connection timeout"
     except ConnectionRefusedError:
-        return False, "Соединение отклонено (API-сервис выключен или другой порт?)"
+        return False, "Connection refused (is the API service off, or is the port different?)"
     except socket.gaierror:
-        return False, "Не удалось разрешить имя хоста"
+        return False, "Could not resolve the host name"
     except OSError as exc:
-        return False, f"Хост недоступен ({exc.strerror or exc})"
+        return False, f"Host unreachable ({exc.strerror or exc})"
 
 
 def _collect_clients(device: dict[str, Any]) -> None:
@@ -260,12 +260,12 @@ def _collect_clients(device: dict[str, Any]) -> None:
         with pool.borrow(device) as mt:
             rows = client_list.collect(mt)
     except DeviceError as exc:
-        log.debug("Клиенты не прочитаны для %s: %s", device.get("host"), exc)
+        log.debug("Could not read clients from %s: %s", device.get("host"), exc)
         return
 
     if rows:
         client_list.save(device["id"], rows)
-        log.info("%s: клиентов %d", device.get("name"), len(rows))
+        log.info("%s: %d clients", device.get("name"), len(rows))
 
 
 def _collect_inventory(device: dict[str, Any]) -> None:
@@ -283,7 +283,7 @@ def _collect_inventory(device: dict[str, Any]) -> None:
         with pool.borrow(device) as mt:
             data = inventory.collect(mt)
     except DeviceError as exc:
-        log.debug("Паспорт не прочитан для %s: %s", device.get("host"), exc)
+        log.debug("Could not read inventory from %s: %s", device.get("host"), exc)
         return
 
     if data.get("ports") or data.get("services"):
@@ -332,7 +332,7 @@ def _collect_traffic(device: dict[str, Any]) -> None:
                     device["uplink_interface"] = name
             traffic.collect(device, mt)
     except DeviceError as exc:
-        log.debug("Трафик не прочитан для %s: %s", device.get("host"), exc)
+        log.debug("Could not read traffic from %s: %s", device.get("host"), exc)
 
 
 def _latency_targets(device: dict[str, Any]) -> list[tuple[str, str]]:
@@ -348,7 +348,7 @@ def _latency_targets(device: dict[str, Any]) -> list[tuple[str, str]]:
     if settings.latency_ping_gateway:
         gateway = str(device.get("gateway") or "").strip()
         if gateway and all(gateway != t for t, _ in targets):
-            targets.insert(0, (gateway, "шлюз"))
+            targets.insert(0, (gateway, "gateway"))
     return targets
 
 
@@ -450,14 +450,14 @@ def _collect_operator(device: dict[str, Any]) -> None:
         with pool.borrow(device) as mt:
             name, note = operator.collect(mt, device)
     except DeviceError as exc:
-        log.debug("Оператор не определён для %s: %s", device.get("host"), exc)
+        log.debug("Could not identify the operator for %s: %s", device.get("host"), exc)
         return
 
     if not name:
         # Причину помним: пустая колонка без объяснения выглядит как
         # сломанная возможность. Заодно не спрашиваем снова каждый час
         operator.remember_miss(device["id"], note)
-        log.debug("Оператор не определён для %s: %s", device.get("host"), note)
+        log.debug("Operator not identified for %s: %s", device.get("host"), note)
 
 
 def _full_poll(device: dict[str, Any]) -> tuple[bool, str]:
@@ -488,7 +488,7 @@ def _full_poll(device: dict[str, Any]) -> tuple[bool, str]:
                 with pool.borrow(device) as mt:
                     _check_latency(device, mt)
             except DeviceError as exc:
-                log.debug("Проверка задержки не удалась для %s: %s", device.get("host"), exc)
+                log.debug("Latency check failed for %s: %s", device.get("host"), exc)
     return alive, error
 
 
@@ -585,7 +585,7 @@ def _icmp_answer(device: dict[str, Any]) -> bool | None:
 
         return icmp.alive(str(device.get("host") or ""))
     except Exception as exc:  # noqa: BLE001 - подсказка не важнее самой проверки
-        log.debug("Пинг не выполнился для %s: %s", device.get("host"), exc)
+        log.debug("Ping failed for %s: %s", device.get("host"), exc)
         return None
 
 
@@ -626,15 +626,16 @@ def _record_event(device: dict[str, Any], status: str, reason: str) -> None:
             "  ORDER BY id DESC LIMIT 1)",
             (device["id"],),
         )
-        log.info("Моргание: %s (%s), %s", device["name"], device["host"],
+        log.info("Flapping: %s (%s), %s", device["name"], device["host"],
                  _human_duration(downtime))
         return
 
     if status == "offline":
-        log.warning("Устройство недоступно: %s (%s), причина: %s", device["name"], device["host"], reason)
+        log.warning("Device unreachable: %s (%s), reason: %s",
+                    device["name"], device["host"], reason)
     else:
-        extra = f", лежало {_human_duration(downtime)}" if downtime else ""
-        log.info("Устройство вернулось: %s (%s)%s", device["name"], device["host"], extra)
+        extra = f", was down {_human_duration(downtime)}" if downtime else ""
+        log.info("Device came back: %s (%s)%s", device["name"], device["host"], extra)
 
 
 def _seconds_since(value: str | None) -> int | None:
@@ -649,19 +650,19 @@ def _seconds_since(value: str | None) -> int | None:
 
 
 def _human_duration(seconds: int | None) -> str:
-    """Секунды → «5 мин», «2 ч 13 мин», «3 дн 4 ч»."""
+    """Format seconds as compact English duration units."""
     if not seconds:
         return "—"
     minutes, sec = divmod(int(seconds), 60)
     hours, minutes = divmod(minutes, 60)
     days, hours = divmod(hours, 24)
     if days:
-        return f"{days} дн {hours} ч"
+        return f"{days} d {hours} h"
     if hours:
-        return f"{hours} ч {minutes} мин"
+        return f"{hours} h {minutes} min"
     if minutes:
-        return f"{minutes} мин"
-    return f"{sec} с"
+        return f"{minutes} min"
+    return f"{sec} s"
 
 
 #: Область видимости пользователя: кусок SQL и его параметры.
@@ -1036,7 +1037,7 @@ def status_map(scope: Scope = NO_SCOPE) -> list[dict[str, Any]]:
     order = {"offline": 0, "unknown": 1, "online": 2}
     groups: dict[str, dict[str, Any]] = {}
     for device in devices:
-        key = device["group_name"] or "Без группы"
+        key = device["group_name"] or "No group"
         group = groups.setdefault(key, {
             "name": key,
             "color": device["group_color"] or "slate",
@@ -1177,7 +1178,7 @@ def device_timeline(device_id: int, limit: int = 60) -> list[dict[str, Any]]:
             "ts": row["ts"],
             "kind": "status",
             "status": row["status"],
-            "title": "Устройство поднялось" if row["status"] == "online" else "Устройство недоступно",
+            "title": "Device came back" if row["status"] == "online" else "Device unreachable",
             "details": row["reason"] or "",
             "downtime": row["downtime"],
         })
@@ -1205,7 +1206,7 @@ def device_timeline(device_id: int, limit: int = 60) -> list[dict[str, Any]]:
             "ts": row["created_at"],
             "kind": "backup",
             "status": "ok",
-            "title": "Снят бэкап" + (" (бинарный)" if row["kind"] == "binary" else " (export)"),
+            "title": "Backup taken" + (" (binary)" if row["kind"] == "binary" else " (export)"),
             "details": str(row["filename"]).split("/")[-1],
         })
 

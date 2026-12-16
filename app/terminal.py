@@ -83,10 +83,10 @@ def _explain(exc: Exception) -> str:
     lowered = text.lower()
     if "no existing session" in lowered or "banner" in lowered or not text:
         return (
-            "роутер не завершил рукопожатие SSH за %d с. Так бывает на слабой"
-            " плате и на канале с потерями, особенно когда команда идёт"
-            " на весь парк сразу. Увеличьте ожидание в настройках"
-            " или запускайте группами поменьше" % _timeout()
+            "The router did not complete the SSH handshake within %d s. This can "
+            "happen on slower devices or lossy links, especially when a command "
+            "runs across the whole fleet. Increase the timeout in Settings or "
+            "run the action on smaller groups." % _timeout()
         )
     return text
 
@@ -155,8 +155,9 @@ def _private_key(stored: str) -> Any:
     text = decrypt(stored) if stored else ""
     if not text.strip():
         raise TerminalError(
-            "Для этой точки выбран вход по ключу, но ключ не задан. "
-            "Загрузите его в карточке устройства или вернитесь к паролю."
+            "Key-based login is selected for this device, but no private key is "
+            "configured. Upload one on the device page or switch back to password "
+            "authentication."
         )
 
     # DSA сюда не входит: в paramiko 4 его класса больше нет, а RouterOS
@@ -167,17 +168,17 @@ def _private_key(stored: str) -> Any:
             return тип.from_private_key(io.StringIO(text))
         except paramiko.PasswordRequiredException as exc:
             raise TerminalError(
-                "Ключ защищён паролем. Панель ходит на точки сама, вводить "
-                "пароль к ключу будет некому: снимите его "
-                "(ssh-keygen -p -N \"\" -f ключ) и загрузите заново."
+                "The private key is passphrase-protected. The panel connects "
+                "without a person present to enter it. Remove the passphrase "
+                '(ssh-keygen -p -N "" -f key) and upload the key again.'
             ) from exc
         except Exception as exc:  # noqa: BLE001 — не этот формат, пробуем дальше
             последняя = exc
 
     raise TerminalError(
-        "Не удалось разобрать ключ. Нужна приватная часть целиком, вместе "
-        "со строками BEGIN и END. Поддерживаются ed25519, ecdsa и rsa. "
-        f"Разбор сообщил: {последняя}"
+        "Could not parse the private key. Provide the complete private key, "
+        "including the BEGIN and END lines. Supported formats are ed25519, "
+        f"ecdsa, and rsa. Parser error: {последняя}"
     )
 
 
@@ -206,10 +207,10 @@ def connect(device: dict[str, Any]) -> Any:
             seen["fingerprint"] = fingerprint_of(key)
             if known and seen["fingerprint"] != known:
                 raise TerminalError(
-                    "Ключ устройства изменился. Так выглядит и подмена, "
-                    "и обычная перезаливка роутера. Если устройство "
-                    "переустанавливали, забудьте прежний ключ в его "
-                    "карточке и подключитесь заново."
+                    "The device's SSH host key has changed. This can indicate "
+                    "a key substitution or a legitimate router reinstall. If "
+                    "the device was reinstalled, forget the old key on its "
+                    "device page and connect again."
                 )
 
     client = paramiko.SSHClient()
@@ -252,24 +253,23 @@ def connect(device: dict[str, Any]) -> Any:
         except paramiko.AuthenticationException as exc:
             if by_key:
                 raise TerminalError(
-                    "Устройство не приняло ключ. Публичная часть должна быть "
-                    "у пользователя RouterOS: «/user ssh-keys print» покажет, "
-                    "что там лежит. И политика «ssh» тоже нужна: панели "
-                    "хватает «api», а терминалу нет."
+                    'The device rejected the SSH key. Add its public key to the '
+                    'RouterOS user (check with "/user ssh-keys print") and ensure '
+                    'the user has the "ssh" policy; the panel only needs "api".'
                 ) from exc
             raise TerminalError(
-                "Устройство не приняло логин или пароль. Для входа по SSH "
-                "у пользователя RouterOS должна быть политика «ssh»: панели "
-                "хватает «api», а терминалу нет."
+                'The device rejected the username or password. The RouterOS user '
+                'needs the "ssh" policy for SSH; the panel only needs "api".'
             ) from exc
         except (paramiko.SSHException, socket.error, OSError) as exc:
             last = exc
-            log.debug("SSH к %s не удался (попытка %s): %s", host, attempt, exc)
+            log.debug("SSH connection to %s failed (attempt %s): %s",
+                      host, attempt, exc)
             if attempt == 1:
                 time.sleep(1.0)
 
     if last is not None:
-        raise TerminalError("Не удалось подключиться по SSH: %s" % _explain(last)) from last
+        raise TerminalError("Could not connect over SSH: %s" % _explain(last)) from last
 
     if seen.get("fingerprint") and not known:
         remember_fingerprint(device_id, seen["fingerprint"])
@@ -302,11 +302,13 @@ def download_file(device: dict[str, Any], remote_name: str, local_path: Path) ->
     except TerminalError:
         raise
     except FileNotFoundError as exc:
-        raise TerminalError(f"SFTP: на устройстве нет файла {remote_name}") from exc
+        raise TerminalError(f"SFTP: remote file not found: {remote_name}") from exc
     except Exception as exc:  # noqa: BLE001 — paramiko бросает и OSError, и своё
         # Подсистему SFTP можно выключить в /ip ssh, и тогда канал просто
         # не открывается. Человеку нужно знать, что дело в ней, а не в сети.
-        raise TerminalError(f"SFTP: не удалось скачать {remote_name} ({_explain(exc)})") from exc
+        raise TerminalError(
+            f"SFTP: could not download {remote_name} ({_explain(exc)})"
+        ) from exc
     finally:
         try:
             client.close()
@@ -345,7 +347,7 @@ class Session:
             term="vt100", width=self.cols, height=self.rows)
         self.channel.settimeout(0.0)
 
-        log_audit(self.username, "Открыт терминал", str(self.device["name"]),
+        log_audit(self.username, "Terminal opened", str(self.device["name"]),
                   f"{host}:{port}", "")
 
     def close(self) -> None:
@@ -413,7 +415,7 @@ class Session:
                 line = _CONTROL.sub("", self._typed).strip()
                 self._typed = ""
                 if line:
-                    log_audit(self.username, "Команда в терминале",
+                    log_audit(self.username, "Terminal command",
                               str(self.device["name"]), line[:500], "")
             elif char in ("\x7f", "\x08"):
                 self._typed = self._typed[:-1]

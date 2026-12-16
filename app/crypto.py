@@ -30,7 +30,7 @@ def decrypt_strict(token: str) -> str:
     try:
         return _fernet.decrypt(token.encode("ascii")).decode("utf-8")
     except (InvalidToken, ValueError, UnicodeError) as exc:
-        raise ValueError("Не удалось расшифровать пароль устройства") from exc
+        raise ValueError("Could not decrypt a device password.") from exc
 
 
 def decrypt(token: str) -> str:

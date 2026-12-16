@@ -6,7 +6,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <title>{{ group.name }} · состояние сети</title>
+    <title>{{ _("%(p0)s · Network status", p0=group.name) }}</title>
     <link rel="stylesheet" href="/static/app.css">
     {# Страница висит на экране целый день, поэтому обновляется сама #}
     <meta http-equiv="refresh" content="60">
@@ -17,16 +17,16 @@
     <div class="public-head">
         <div>
             <h1>{{ group.name }}</h1>
-            <div class="sub">Состояние сети · обновляется каждую минуту</div>
+            <div class="sub">Network status · refreshed every minute</div>
         </div>
         <div>
             <div class="public-counts">
-                <span class="badge online"><span class="led"></span>{{ counts.online }} в сети</span>
+                <span class="badge online"><span class="led"></span>{{ _("%(p0)s online", p0=counts.online) }}</span>
                 {% if counts.offline %}
-                    <span class="badge offline"><span class="led"></span>{{ counts.offline }} не отвечают</span>
+                    <span class="badge offline"><span class="led"></span>{{ _("%(p0)s not responding", p0=counts.offline) }}</span>
                 {% endif %}
                 {% if counts.unknown %}
-                    <span class="badge unknown">{{ counts.unknown }} не проверялись</span>
+                    <span class="badge unknown">{{ _("%(p0)s not checked", p0=counts.unknown) }}</span>
                 {% endif %}
             </div>
             <div class="public-lang small">
@@ -45,10 +45,10 @@
        на вопрос «как сегодня было», а не только «как сейчас». #}
     <div class="public-downtime {% if not downtime_total %}quiet{% endif %}">
         {% if downtime_total %}
-            Общий простой за сутки: <strong>{{ downtime_total | duration }}</strong>
-            <span class="muted">· затронуто точек: {{ downtime_points }} из {{ total }}</span>
+            {{ _("Total downtime in the last 24 hours:") }} <strong>{{ downtime_total | duration }}</strong>
+            <span class="muted">· {{ _("sites affected: %(p0)s of %(p1)s", p0=downtime_points, p1=total) }}</span>
         {% else %}
-            За сутки простоев не было
+            No outages in the last 24 hours
         {% endif %}
     </div>
 
@@ -58,11 +58,11 @@
             <table class="sortable">
                 <thead>
                 <tr>
-                    <th>Точка</th>
-                    {% if show_operator %}<th class="nowrap">Оператор</th>{% endif %}
-                    <th class="nowrap">Состояние</th>
-                    <th class="nowrap">С какого времени</th>
-                    <th class="nowrap">Простой за сутки</th>
+                    <th>Site</th>
+                    {% if show_operator %}<th class="nowrap">Operator</th>{% endif %}
+                    <th class="nowrap">State</th>
+                    <th class="nowrap">Since</th>
+                    <th class="nowrap">Downtime, 24 h</th>
                 </tr>
                 </thead>
                 <tbody>
@@ -86,11 +86,11 @@
                            ради них страницу и открывают #}
                         <td class="nowrap" data-sort="{% if d.status == 'offline' %}0{% elif d.status == 'online' %}2{% else %}1{% endif %}">
                             {% if d.status == 'online' %}
-                                <span class="badge online"><span class="led"></span>в сети</span>
+                                <span class="badge online"><span class="led"></span>online</span>
                             {% elif d.status == 'offline' %}
-                                <span class="badge offline"><span class="led"></span>не отвечает</span>
+                                <span class="badge offline"><span class="led"></span>unreachable</span>
                             {% else %}
-                                <span class="badge unknown">не проверялась</span>
+                                <span class="badge unknown">{{ _("not checked") }}</span>
                             {% endif %}
                         </td>
                         <td class="nowrap small muted" data-sort="{{ d.status_changed_at or '' }}">
@@ -105,7 +105,7 @@
                             {% if d.down_seconds %}
                                 {{ d.down_seconds | duration }}
                                 {% if d.outages > 1 %}
-                                    <span class="muted">· {{ d.outages }} {{ d.outages | plural('пропадание', 'пропадания', 'пропаданий') }}</span>
+                                    <span class="muted">· {{ d.outages }} {{ d.outages | plural('outage', 'outages', 'outages') }}</span>
                                 {% endif %}
                             {% else %}
                                 <span class="muted">—</span>
@@ -118,11 +118,11 @@
         </div>
     </div>
     {% else %}
-    <div class="panel"><div class="empty">В этой группе пока нет точек</div></div>
+    <div class="panel"><div class="empty">This group has no sites yet</div></div>
     {% endif %}
 
     <div class="public-foot muted small">
-        Страница только для просмотра. Управление сетью отсюда невозможно.
+        This page is read-only. The network cannot be managed from here.
     </div>
 </div>
 {# Только сортировка таблицы. Логика панели сюда не подключается: здесь нет

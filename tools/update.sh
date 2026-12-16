@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ---------------------------------------------------------------------------
-# Update a copy-installed Tikpilot in place.
-# Обновление установленной копированием панели Tikpilot.
+# Update a copy-installed Tikpilot² in place.
+# Обновление установленной копированием панели Tikpilot².
 #
 #   bash tools/update.sh              latest release / последний выпуск
 #   bash tools/update.sh v1.75.0      a particular one / конкретный
@@ -12,7 +12,7 @@
 # Without the script on disk yet, from the panel directory:
 # Если скрипта в каталоге панели ещё нет, из него же:
 #
-#   curl -fsSL https://raw.githubusercontent.com/maximdr86/tikpilot/main/tools/update.sh \
+#   curl -fsSL https://raw.githubusercontent.com/rollopack/tikpilot2/main/tools/update.sh \
 #       | bash -s -- main
 #
 # Why this script exists: the panel is installed by copying files, not with
@@ -26,7 +26,7 @@
 # ---------------------------------------------------------------------------
 set -euo pipefail
 
-REPO="maximdr86/tikpilot"
+REPO="rollopack/tikpilot2"
 
 # Скрипт обновляет и сам себя, а bash читает файл по мере выполнения:
 # подмена tools/update.sh на ходу рвёт разбор где-то на середине. Поэтому
@@ -65,8 +65,8 @@ die()  { echo "ОШИБКА: $*" >&2; exit 1; }
 
 cd "$ROOT"
 [ -f app/main.py ] && [ -f app/__init__.py ] || die "$(t \
-    "$ROOT does not look like a Tikpilot directory" \
-    "в $ROOT не похоже на каталог панели Tikpilot")"
+    "$ROOT does not look like a Tikpilot² directory" \
+    "в $ROOT не похоже на каталог панели Tikpilot²")"
 
 # --- что просили ------------------------------------------------------------
 WANT=""
@@ -100,7 +100,7 @@ else
         TAG="$WANT"
     else
         say "$(t "Asking GitHub for the latest release" "Спрашиваю у GitHub последний выпуск")"
-        TAG="$(curl -fsSL -H 'User-Agent: tikpilot' \
+        TAG="$(curl -fsSL -H 'User-Agent: tikpilot2' \
                "https://api.github.com/repos/$REPO/releases/latest" \
                | sed -n 's/.*"tag_name" *: *"\([^"]*\)".*/\1/p' | head -1)" \
             || die "$(t "GitHub is unreachable" "GitHub недоступен")"

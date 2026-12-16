@@ -140,7 +140,10 @@ def current_user(request: Request) -> dict[str, Any]:
     user = read_session(request)
     if user is None:
         if request.headers.get("HX-Request") or request.url.path.startswith("/api/"):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Требуется вход")
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sign-in required",
+            )
         raise RedirectException(f"/login?next={request.url.path}")
     return user
 
@@ -168,7 +171,7 @@ def client_ip(request: Request) -> str:
 class Forbidden(Exception):
     """Не хватает прав. Перехватывается обработчиком в main.py."""
 
-    def __init__(self, detail: str = "Недостаточно прав") -> None:
+    def __init__(self, detail: str = "Not enough rights") -> None:
         self.detail = detail
         super().__init__(detail)
 

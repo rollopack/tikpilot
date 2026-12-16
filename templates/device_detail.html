@@ -1,8 +1,8 @@
 {% extends "base.html" %}
-{% block title %}{{ device.name }} · Tikpilot{% endblock %}
+{% block title %}{{ device.name }} · Tikpilot²{% endblock %}
 
 {% block content %}
-{% set action_target_label = _("устройство «%(p0)s»", p0=(device.name)) %}
+{% set action_target_label = _("device “%(p0)s”", p0=(device.name)) %}
 <div class="page-head">
     <div>
         <h1>{{ device.name }}</h1>
@@ -15,18 +15,18 @@
     <div class="btn-row">
         <button class="btn primary"
                 onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }})">
-            Выполнить действие
+            Run action
         </button>
         <button class="btn"
-                onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'check')">Проверить</button>
+                onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'check')">Check</button>
         <button class="btn"
-                onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'check_updates')">Обновления</button>
+                onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'check_updates')">Updates</button>
         {# Замер полосы до другой точки парка. Кнопка здесь, а не в общем
            списке действий, потому что спрашивают про конкретную площадку:
            «почему у них тормозит». Дальше та же модалка, что и везде. #}
         <button class="btn"
-                onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'speedtest')">Скорость</button>
-        <a class="btn" href="/devices/{{ device.id }}/report">Отчёт</a>
+                onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'speedtest')">Speed test</button>
+        <a class="btn" href="/devices/{{ device.id }}/report">Report</a>
         {# Веб-интерфейс самой точки. Кнопка появляется только если www или
            www-ssl там включён, и ведёт на тот порт, который записан
            в паспорте. Ссылка открывается с машины человека, а не с сервера
@@ -37,8 +37,8 @@
         <a class="btn" href="{{ passport.webfig }}"
            target="_blank" rel="noopener noreferrer">WebFig</a>
         {% endif %}
-        <button class="btn" onclick="editDevice({{ device.id }})">Изменить</button>
-        <a class="btn" href="{{ return_to }}">{{ _("К списку") }}</a>
+        <button class="btn" onclick="editDevice({{ device.id }})">Edit</button>
+        <a class="btn" href="{{ return_to }}">{{ _("Back to list") }}</a>
     </div>
 </div>
 
@@ -47,14 +47,14 @@
    которой нет. Состояние надо назвать прямо, а не прятать в диалоге правки #}
 {% if not device.enabled %}
 <div class="alert">
-    <strong>Точка не в работе.</strong>
-    Панель её не опрашивает, и в карту, мониторинг и отчёты она не входит.
-    {% if device.disabled_at %}Выключена {{ device.disabled_at | dt }}.{% endif %}
+    <strong>Site is out of service.</strong>
+    The panel does not poll it, and it is excluded from the map, monitoring, and reports.
+    {% if device.disabled_at %}Disabled {{ device.disabled_at | dt }}.{% endif %}
     {% if device.comment %}
         <div class="small" style="margin-top:4px">{{ device.comment }}</div>
     {% endif %}
     <div class="small" style="margin-top:4px">
-        Вернуть в работу: «Изменить», галочка «Точка в работе».
+        To put it back in service, choose "Edit" and check "Site in service".
     </div>
 </div>
 {% endif %}
@@ -64,21 +64,19 @@
    перезагрузится. Поэтому блок стоит выше всего остального. #}
 {% if armed_rollback %}
 <div class="alert warn">
-    <strong>Страховка взведена.</strong>
-    Если не подтвердить до {{ armed_rollback.expires_at | dt }}, устройство
-    восстановит прежнюю конфигурацию и перезагрузится.
+    {{ _("<strong>A rollback is armed.</strong> Unless you confirm by %(p0)s, the device restores its previous configuration and reboots.", p0=(armed_rollback.expires_at | dt)) }}
     {% if armed_rollback.note %}
         <div class="small mono" style="margin-top:4px">{{ armed_rollback.note }}</div>
     {% endif %}
     <div class="small" style="margin-top:4px">
-        Если сомневаетесь, откатите сами, не дожидаясь срока.
+        {{ _("If in doubt, roll it back yourself without waiting for the deadline.") }}
     </div>
     <div class="btn-row" style="margin-top:8px">
         <button class="btn primary" onclick="decideRollback({{ device.id }}, 'confirm')">
-            Всё работает, подтвердить
+            It works, confirm
         </button>
         <button class="btn danger" onclick="decideRollback({{ device.id }}, 'now')">
-            Откатить сейчас
+            Roll back now
         </button>
     </div>
 </div>
@@ -87,13 +85,13 @@
 <!-- ------------------------------------------------------------- состояние -->
 <div class="grid cols-4">
     <div class="stat">
-        <div class="label">Статус</div>
+        <div class="label">Status</div>
         <div class="value" style="font-size:20px;margin-top:10px">
-            {% if device.status == 'online' %}<span class="badge online"><span class="led"></span>онлайн</span>
-            {% elif device.status == 'offline' %}<span class="badge offline"><span class="led"></span>оффлайн</span>
-            {% else %}<span class="badge unknown"><span class="led"></span>неизвестно</span>{% endif %}
+            {% if device.status == 'online' %}<span class="badge online"><span class="led"></span>online</span>
+            {% elif device.status == 'offline' %}<span class="badge offline"><span class="led"></span>offline</span>
+            {% else %}<span class="badge unknown"><span class="led"></span>unknown</span>{% endif %}
             {% if device.status == 'online' and device.api_ok is not none and not device.api_ok %}
-                <span class="badge pending">без API</span>
+                <span class="badge pending">API unavailable</span>
             {% endif %}
         </div>
         {# Оператор рядом со статусом: когда точка лежит, следующий вопрос
@@ -116,21 +114,21 @@
         {% if update_available or routerboard_update_available %}
             <div class="small" style="color:var(--warn);margin-top:6px">
                 {% if update_available %}
-                    {{ _("RouterOS: доступна %(p0)s", p0=device.latest_version) }}
+                    {{ _("RouterOS: %(p0)s available", p0=device.latest_version) }}
                 {% endif %}
                 {% if routerboard_update_available %}
                     {% if update_available %}<br>{% endif %}
-                    {{ _("RouterBOOT: доступна %(p0)s", p0=device.upgrade_firmware) }}
+                    {{ _("RouterBOOT: %(p0)s available", p0=device.upgrade_firmware) }}
                 {% endif %}
                 <button class="btn sm danger" style="margin-left:6px"
                         onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'upgrade_ros', {{ {'upgrade_routerboard': '1'} | tojson | forceescape if routerboard_update_available else 'null' }})">
-                    Обновить
+            Update
                 </button>
             </div>
         {% endif %}
     </div>
     <div class="stat">
-        <div class="label">Модель</div>
+        <div class="label">Model</div>
         <div class="value" style="font-size:20px">{{ (device.board_name | model_alias) if device.board_name else '—' }}</div>
     </div>
     <div class="stat">
@@ -143,7 +141,7 @@
         <div class="small muted" style="margin-top:6px">
             {% if device.temperature %}{{ device.temperature }} °C{% endif %}
             {% if device.temperature and device.voltage %} · {% endif %}
-            {% if device.voltage %}{{ device.voltage }} В{% endif %}
+            {% if device.voltage %}{{ device.voltage }} V{% endif %}
         </div>
         {% endif %}
     </div>
@@ -155,34 +153,34 @@
 <div class="grid cols-2 pair">
 
 <div class="panel">
-    <h2>Параметры подключения</h2>
+     <h2>Connection details</h2>
     <div class="table-wrap">
         <table>
             <tbody>
-            <tr><td class="muted" style="width:220px">Адрес</td><td class="mono">{{ device.host }}</td></tr>
-            <tr><td class="muted">Порт API</td><td class="mono">{{ device.api_port }}{% if device.use_ssl %} (SSL){% endif %}</td></tr>
-            <tr><td class="muted">Порт FTP</td><td class="mono">{{ device.ftp_port }}</td></tr>
-            <tr><td class="muted">Порт SSH</td><td class="mono">{{ device.ssh_port or 22 }}</td></tr>
-            <tr><td class="muted">Пользователь</td><td class="mono">{{ device.username }}</td></tr>
-            <tr><td class="muted">Пароль</td><td class="mono">•••••••• <span class="small muted">(хранится зашифрованным)</span></td></tr>
+            <tr><td class="muted" style="width:220px">Address</td><td class="mono">{{ device.host }}</td></tr>
+            <tr><td class="muted">API port</td><td class="mono">{{ device.api_port }}{% if device.use_ssl %} (SSL){% endif %}</td></tr>
+            <tr><td class="muted">FTP port</td><td class="mono">{{ device.ftp_port }}</td></tr>
+            <tr><td class="muted">SSH port</td><td class="mono">{{ device.ssh_port or 22 }}</td></tr>
+            <tr><td class="muted">User</td><td class="mono">{{ device.username }}</td></tr>
+            <tr><td class="muted">Password</td><td class="mono">•••••••• <span class="small muted">(stored encrypted)</span></td></tr>
             <tr><td class="muted">Identity</td><td class="mono">{{ device.identity or '—' }}</td></tr>
-            <tr><td class="muted">Архитектура</td><td class="mono">{{ device.architecture or '—' }}</td></tr>
+            <tr><td class="muted">Architecture</td><td class="mono">{{ device.architecture or '—' }}</td></tr>
             <tr>
-                <td class="muted">Обновления</td>
+                <td class="muted">Updates</td>
                 <td class="mono">
                     {% if not device.latest_version %}—
                     {% elif update_available %}
-                        доступна {{ device.latest_version }}, канал {{ device.update_channel or '?' }}
+                        version {{ device.latest_version }} available on {{ device.update_channel or '?' }}
                         <span class="small muted">({{ device.update_status }})</span>
                     {% elif ahead_of_channel %}
-                        <span style="color:var(--warn)">установлена версия новее, чем {{ device.latest_version }}
-                        в канале {{ device.update_channel or '?' }}</span>
+                        <span style="color:var(--warn)">installed version is newer than {{ device.latest_version }}
+                        in the {{ device.update_channel or '?' }} channel</span>
                         <div class="small muted">
-                            Обновлять нечего. Переход на {{ device.latest_version }} был бы откатом назад:
-                            он не выполняется через обновление и может испортить конфигурацию.
+                            No update is available. Installing {{ device.latest_version }} would be a downgrade:
+                            it cannot be done through the update command and could damage the configuration.
                         </div>
                     {% else %}
-                        актуальная версия, канал {{ device.update_channel or '?' }}
+                        up to date, channel {{ device.update_channel or '?' }}
                     {% endif %}
                 </td>
             </tr>
@@ -191,16 +189,16 @@
                 <td class="mono">
                     {% if device.current_firmware %}
                         {{ device.current_firmware }}
-                    {% else %}{{ _("недоступно") }}{% endif %}
+                    {% else %}{{ _("unavailable") }}{% endif %}
                     {% if routerboard_update_available %}
-                        · {{ _("доступна %(p0)s", p0=device.upgrade_firmware) }}
+                        · {{ _("available %(p0)s", p0=device.upgrade_firmware) }}
                     {% elif device.current_firmware and device.upgrade_firmware %}
-                        · {{ _("актуальная версия") }}
+                        · {{ _("up to date") }}
                     {% endif %}
                 </td>
             </tr>
             <tr>
-                <td class="muted">{{ _("Другие IP-адреса") }}</td>
+                <td class="muted">{{ _("Other IP addresses") }}</td>
                 <td>
                     {% if device_addresses %}
                         {% for address in device_addresses %}
@@ -224,30 +222,30 @@
                             <div>
                                 <a href="{{ connection.url }}">{{ connection.peer_name }}</a>
                                 {% if connection.disabled %}
-                                    <span class="badge offline">{{ _("выключен") }}</span>
+                                    <span class="badge offline">{{ _("disabled") }}</span>
                                 {% elif connection.connected %}
-                                    <span class="badge online">{{ _("подключен") }}</span>
+                                    <span class="badge online">{{ _("connected") }}</span>
                                 {% else %}
-                                    <span class="badge pending">{{ _("не подключен") }}</span>
+                                    <span class="badge pending">{{ _("not connected") }}</span>
                                 {% endif %}
                             </div>
                         {% endfor %}
-                    {% else %}{{ _("не обнаружен") }}{% endif %}
+                    {% else %}{{ _("not detected") }}{% endif %}
                 </td>
             </tr>
             {% endif %}
-            <tr><td class="muted">Загрузка CPU</td><td class="mono">{{ device.cpu_load or '—' }}{% if device.cpu_load %} %{% endif %}</td></tr>
-            <tr><td class="muted">Свободно памяти</td><td class="mono">{{ device.free_memory | t or '—' }}</td></tr>
-            <tr><td class="muted">Последняя проверка</td><td>{{ device.last_check | dt }}</td></tr>
-            <tr><td class="muted">Последний раз отвечало</td><td>{{ device.last_seen | dt }}</td></tr>
+            <tr><td class="muted">CPU load</td><td class="mono">{{ device.cpu_load or '—' }}{% if device.cpu_load %} %{% endif %}</td></tr>
+            <tr><td class="muted">Free memory</td><td class="mono">{{ device.free_memory | t or '—' }}</td></tr>
+            <tr><td class="muted">Last checked</td><td>{{ device.last_check | dt }}</td></tr>
+            <tr><td class="muted">Last response</td><td>{{ device.last_seen | dt }}</td></tr>
             <tr>
-                <td class="muted">В текущем статусе</td>
+                <td class="muted">In current state</td>
                 <td>{{ device.status_changed_at | since }}{% if device.fail_streak %}
-                    <span class="badge pending">промахов подряд: {{ device.fail_streak }}</span>{% endif %}
+                    <span class="badge pending">misses in a row: {{ device.fail_streak }}</span>{% endif %}
 </td>
             </tr>
             {% if device.last_error %}
-            <tr><td class="muted">Последняя ошибка</td><td style="color:var(--err)">{{ device.last_error | t }}</td></tr>
+            <tr><td class="muted">Last error</td><td style="color:var(--err)">{{ device.last_error | t }}</td></tr>
             {% endif %}
             {# Статус точки отвечает на вопрос «работает ли площадка»,
                и на него отвечает ping. Управление по API это второй,
@@ -256,56 +254,56 @@
                сервиса. Раньше эти два ответа были склеены в один, и
                живая точка висела «оффлайн». #}
             <tr>
-                <td class="muted">Управление по API</td>
+                <td class="muted">API control</td>
                 <td>
                     {% if device.api_ok %}
-                        <span class="badge online"><span class="led"></span>панель управляет</span>
+                        <span class="badge online"><span class="led"></span>controlled by panel</span>
                     {% elif device.api_ok is not none %}
-                        <span class="badge pending"><span class="led"></span>API не отвечает</span>
+                        <span class="badge pending"><span class="led"></span>API is not responding</span>
                         <span class="small muted">
                             {% if device.status == 'online' %}
-                                точка на связи, но команды до неё не доходят:
-                                канал, туннель или сервис на роутере
+                                the site responds, but commands cannot reach it:
+                                check the link, tunnel, or router service
                             {% else %}
-                                как и сама точка
+                                the site is also unreachable
                             {% endif %}
                         </span>
                     {% else %}
                         <span class="muted">—</span>
                     {% endif %}
                     {% if device.api_seen %}
-                        <span class="small muted">· последний ответ {{ device.api_seen | dt_short }}</span>
+                        <span class="small muted">· last response {{ device.api_seen | dt_short }}</span>
                     {% endif %}
                 </td>
             </tr>
             {% if device.icmp_at %}
             <tr>
-                <td class="muted">Проверка ping</td>
+                <td class="muted">Ping check</td>
                 <td>
                     {% if device.icmp_ok %}
-                        <span class="badge online"><span class="led"></span>хост отвечает</span>
+                        <span class="badge online"><span class="led"></span>host responds</span>
                     {% else %}
-                        <span class="badge offline"><span class="led"></span>хост молчит</span>
+                        <span class="badge offline"><span class="led"></span>host is not responding</span>
                     {% endif %}
                     <span class="small muted">· {{ device.icmp_at | dt_short }}</span>
                 </td>
             </tr>
             {% endif %}
-            <tr><td class="muted">Добавлено</td><td>{{ device.created_at | dt }}</td></tr>
+            <tr><td class="muted">Added</td><td>{{ device.created_at | dt }}</td></tr>
             </tbody>
         </table>
     </div>
 </div>
 
 <div class="panel">
-    <h2>Клиенты
+    <h2>Clients
         {% if clients_total > clients | length %}
-            <span class="h2-extra muted">показаны {{ clients | length }} из {{ clients_total }}</span>
+            <span class="h2-extra muted">showing {{ clients | length }} of {{ clients_total }}</span>
         {% elif clients %}
-            <span class="h2-extra muted">всего {{ clients | length }}</span>
+            <span class="h2-extra muted">total {{ clients | length }}</span>
         {% endif %}
         {% if clients %}
-            <span class="h2-extra"><a href="/clients?device_id={{ device.id }}">поиск и подписи</a></span>
+            <span class="h2-extra"><a href="/clients?device_id={{ device.id }}">search and labels</a></span>
         {% endif %}
     </h2>
     {% if clients %}
@@ -323,24 +321,24 @@
                            подпись важнее комментария с роутера, а тот важнее
                            имени, которое устройство сообщает о себе само #}
                         {% set title = c.label or c.comment or c.hostname %}
-                        <strong>{{ title or ('без имени' | t) }}</strong>
-                        {% if not c.dynamic %}<span class="badge" title="Адрес закреплён за этим MAC">закреплён</span>{% endif %}
+                         <strong>{{ title or ('no name' | t) }}</strong>
+                         {% if not c.dynamic %}<span class="badge" title="The address is reserved for this MAC">reserved</span>{% endif %}
                         {% if c.vendor %}<div class="small muted">{{ c.vendor | t }}</div>{% endif %}
                         <div class="mono small muted">{{ c.mac }}</div>
                     </td>
                     <td class="mono nowrap">{{ c.ip or '—' }}</td>
                     <td class="nowrap small">
                         {% if c.link == 'wireless' %}
-                            <span class="badge air">по воздуху</span>
-                            {% if c.signal %}<div class="small muted">{{ c.signal }} дБм</div>{% endif %}
+                             <span class="badge air">wireless</span>
+                             {% if c.signal %}<div class="small muted">{{ c.signal }} dBm</div>{% endif %}
                         {% else %}
-                            <span class="badge">по кабелю</span>
+                            <span class="badge">wired</span>
                         {% endif %}
                     </td>
                     <td class="mono nowrap small">{{ c.port or '—' }}</td>
                     <td class="nowrap small muted">
                         {{ c.last_seen | since }}
-                        <div class="small">{{ c.first_seen | dt_short }}<span class="muted"> впервые</span></div>
+                        <div class="small">{{ c.first_seen | dt_short }}<span class="muted"> first seen</span></div>
                     </td>
                 </tr>
             {% endfor %}
@@ -350,8 +348,8 @@
     {% else %}
     <div class="panel-body">
         <div class="hint">
-            Клиентов пока не собирали: дождитесь полного опроса или запустите
-            действие «Собрать клиентов».
+            Clients have not been collected yet. Wait for a full poll or run
+            the "Collect clients" action.
         </div>
     </div>
     {% endif %}
@@ -362,24 +360,24 @@
 <!-- ------------------------------------------------------------- графики -->
 <div class="panel">
     <h2>
-        Задержка и потери
+         Latency and loss
         <span class="h2-extra">
-            <a href="?hours=6" {% if hours == 6 %}style="font-weight:600"{% endif %}>6 ч</a> ·
-            <a href="?hours=24" {% if hours == 24 %}style="font-weight:600"{% endif %}>сутки</a> ·
-            <a href="?hours=168" {% if hours == 168 %}style="font-weight:600"{% endif %}>неделя</a>
+            <a href="?hours=6" {% if hours == 6 %}style="font-weight:600"{% endif %}>6 h</a> ·
+            <a href="?hours=24" {% if hours == 24 %}style="font-weight:600"{% endif %}>24 hours</a> ·
+            <a href="?hours=168" {% if hours == 168 %}style="font-weight:600"{% endif %}>week</a>
         </span>
     </h2>
     <div class="panel-body">
         {% if charts.has_latency %}
-            <div class="small muted" style="margin-bottom:2px">Средняя задержка</div>
+            <div class="small muted" style="margin-bottom:2px">Average latency</div>
             {{ charts.rtt | safe }}
             {{ charts.rtt_legend | safe }}
-            <div class="small muted" style="margin:12px 0 2px">Потери пакетов</div>
+            <div class="small muted" style="margin:12px 0 2px">Packet loss</div>
             {{ charts.loss | safe }}
         {% else %}
             <div class="hint">
-                Замеров пока нет, они появятся после полного опроса.
-                Цели настраиваются в карточке устройства и переменной
+                No measurements yet; they appear after a full poll.
+                Targets are configured in the device card and with
                 <span class="mono">LATENCY_TARGETS</span>.
             </div>
         {% endif %}
@@ -391,20 +389,20 @@
    карточка обязана открываться мгновенно и работать, когда точка лежит.
    Как раз про упавшую точку и спрашивают «что там было настроено». #}
 <div class="panel" data-fold="passport">
-    <h2>Порты и сервисы
+     <h2>Ports and services
         <span class="h2-extra muted">
             {% if device.inventory_at %}
-                собрано {{ device.inventory_at | dt_short }}
+                 collected {{ device.inventory_at | dt_short }}
             {% else %}
-                ещё не собирали
+                not collected yet
             {% endif %}
         </span>
         <span class="h2-extra">
-            <button class="btn sm" onclick="collectPassport({{ device.id }})">Собрать сейчас</button>
+            <button class="btn sm" onclick="collectPassport({{ device.id }})">Collect now</button>
             {% if passport.has_data %}
                 {# Нужна, когда в снимке ерунда, а точка на связь не выходит:
                    заменить его нечем, а лежит он и в карточке, и в сводке #}
-                <button class="btn sm" onclick="forgetPassport({{ device.id }})">Забыть</button>
+                <button class="btn sm" onclick="forgetPassport({{ device.id }})">Forget</button>
             {% endif %}
         </span>
     </h2>
@@ -412,10 +410,10 @@
     {% if passport.risky %}
     <div class="panel-body">
         <div class="alert warn">
-            Открыты небезопасные сервисы:
+            Unsafe services are open:
             {% for s in passport.risky %}<span class="mono">{{ s.name }}:{{ s.port }}</span>{% if not loop.last %}, {% endif %}{% endfor %}.
-            Они передают пароль в открытом виде или пускают к управлению,
-            и ограничения по адресам у них нет.
+            They transmit passwords in plain text or allow management access
+            without address restrictions.
         </div>
     </div>
     {% endif %}
@@ -423,13 +421,13 @@
     {% if passport.has_data %}
     <div class="panel-body">
         {% if passport.services %}
-        <div class="small muted" style="margin-bottom:5px">Сервисы</div>
+        <div class="small muted" style="margin-bottom:5px">Services</div>
         <div class="chip-row" style="margin-bottom:10px">
             {% for s in passport.services %}
                 <span class="chip {% if not s.enabled %}off{% elif s.risky %}risk{% else %}on{% endif %}"
-                      title="{% if s.address %}только с {{ s.address }}{% elif s.enabled %}доступен отовсюду{% else %}выключен{% endif %}">
+                      title="{% if s.address %}only from {{ s.address }}{% elif s.enabled %}available from anywhere{% else %}disabled{% endif %}">
                     {{ s.name }}:{{ s.port }}{% if s.risky %} !{% endif %}
-                    {% if s.address %}<span class="muted small">по списку</span>{% endif %}
+                    {% if s.address %}<span class="muted small">restricted by address</span>{% endif %}
                 </span>
             {% endfor %}
         </div>
@@ -440,7 +438,7 @@
            wireguard. Через /ip/service их не выключить, и в один ряд
            с настроенными они не встают. #}
         <div class="small muted" style="margin-bottom:5px">
-            Динамические <span class="muted">(их поднял сам роутер)</span>
+            Dynamic <span class="muted">(started by the router)</span>
         </div>
         <div class="chip-row" style="margin-bottom:14px">
             {% for s in passport.dynamic %}
@@ -451,7 +449,7 @@
 
         {% if passport.ports %}
         <div class="small muted" style="margin-bottom:5px">
-            Порты <span class="muted">({{ passport.ports | length }})</span>
+            Ports <span class="muted">({{ passport.ports | length }})</span>
         </div>
         <div class="ports">
             {% for p in passport.ports %}
@@ -460,7 +458,7 @@
                     <div class="port-box sp-{{ p.speed_class or 'down' }}
                                 {% if p.disabled %}port-off{% endif %}
                                 {% if poe == 'fault' %}port-poe-bad{% endif %}"
-                         title="{{ p.name }}{% if p.speed %} · {{ p.speed }} Мбит{% endif %}{% if p.poe_status %} · PoE: {{ p.poe_status }}{% if poe == 'fault' %} (неисправность){% elif poe == 'busy' %} (перезапуск){% endif %}{% endif %}{% if p.comment %} · {{ p.comment }}{% endif %}">
+                         title="{{ p.name }}{% if p.speed %} · {{ p.speed }} Mbps{% endif %}{% if p.poe_status %} · PoE: {{ p.poe_status }}{% if poe == 'fault' %} (fault){% elif poe == 'busy' %} (restarting){% endif %}{% endif %}{% if p.comment %} · {{ p.comment }}{% endif %}">
                         {% if poe == 'on' %}
                             <span class="port-poe">PoE</span>
                         {% elif poe == 'fault' %}
@@ -472,22 +470,22 @@
             {% endfor %}
         </div>
         <div class="port-legend small muted">
-            <span><i class="sp-down"></i>нет линка</span>
+            <span><i class="sp-down"></i>no link</span>
             <span><i class="sp-10m"></i>10M</span>
             <span><i class="sp-100m"></i>100M</span>
             <span><i class="sp-1g"></i>1G</span>
             <span><i class="sp-25g"></i>2.5G</span>
-            <span><i class="sp-10g"></i>10G и выше</span>
-            <span><i class="sp-up"></i>линк есть, скорость не сказали</span>
+            <span><i class="sp-10g"></i>10G and above</span>
+            <span><i class="sp-up"></i>link is up; speed not reported</span>
             {% if passport.ports | selectattr('poe_status') | list %}
-            <span><i class="port-poe-bad"></i>PoE неисправен</span>
+            <span><i class="port-poe-bad"></i>PoE fault</span>
             {% endif %}
         </div>
         {% endif %}
 
         {% if passport.logical %}
         <div class="small muted" style="margin:14px 0 5px">
-            Мосты, VLAN и бонды <span class="muted">({{ passport.logical | length }})</span>
+            Bridges, VLANs and bonds <span class="muted">({{ passport.logical | length }})</span>
         </div>
         <div class="chip-row">
             {% for p in passport.logical %}
@@ -502,15 +500,15 @@
 
         {% if passport.scripts %}
         <div class="small muted" style="margin:14px 0 5px">
-            Скрипты и расписания <span class="muted">({{ passport.scripts | length }})</span>
+            Scripts and schedulers <span class="muted">({{ passport.scripts | length }})</span>
         </div>
         <div class="chip-row">
             {% for s in passport.scripts %}
                 <span class="chip {% if s.disabled %}off{% endif %}"
                       title="{{ s.detail }}{% if s.comment %} · {{ s.comment }}{% endif %}">
                     <span class="mono">{{ s.name }}</span>
-                    <span class="muted small">{% if s.kind == 'scheduler' %}расписание{% else %}скрипт{% endif %}</span>
-                    {% if s.runs %}<span class="muted small">запусков: {{ s.runs }}</span>{% endif %}
+                    <span class="muted small">{% if s.kind == 'scheduler' %}{{ _('scheduler') }}{% else %}{{ _('script') }}{% endif %}</span>
+                    {% if s.runs %}<span class="muted small">runs: {{ s.runs }}</span>{% endif %}
                 </span>
             {% endfor %}
         </div>
@@ -518,7 +516,7 @@
 
         {% if passport.neighbors %}
         <div class="small muted" style="margin:14px 0 5px">
-            Соседи <span class="muted">({{ passport.neighbors | length }})</span>
+            Neighbors <span class="muted">({{ passport.neighbors | length }})</span>
         </div>
         <div class="chip-row">
             {% for n in passport.neighbors %}
@@ -539,8 +537,8 @@
     {% else %}
     <div class="panel-body">
         <div class="hint">
-            Паспорт ещё не собран: дождитесь полного опроса или нажмите
-            «Собрать сейчас». Сбор выключается переменной
+            Inventory has not been collected yet. Wait for a full poll or click
+            "Collect now". Inventory collection is disabled with
             <span class="mono">INVENTORY_ENABLED</span>.
         </div>
     </div>
@@ -549,11 +547,11 @@
 
 <div class="grid cols-2">
     <div class="panel">
-        <h2>Загрузка процессора</h2>
+        <h2>CPU load</h2>
         <div class="panel-body">{{ charts.cpu | safe }}</div>
     </div>
     <div class="panel">
-        <h2>Свободная память</h2>
+        <h2>Free memory</h2>
         <div class="panel-body">{{ charts.memory | safe }}</div>
     </div>
 </div>
@@ -562,13 +560,13 @@
 {# Скорость считается из разницы счётчиков между обходами, поэтому первая
    точка на графике появляется только после второго полного опроса. #}
 <div class="panel" data-fold="traffic">
-    <h2>Трафик на интерфейсах
-        <span class="h2-extra muted">средняя скорость между обходами</span>
+    <h2>Interface traffic
+        <span class="h2-extra muted">average rate between polls</span>
     </h2>
 
     {% if traffic.interfaces %}
     <div class="panel-body">
-        <div class="small muted" style="margin-bottom:5px">За чем следим</div>
+        <div class="small muted" style="margin-bottom:5px">Interfaces being monitored</div>
         <div class="chip-row">
             {% for i in traffic.interfaces if not i.minor %}
                 {% include "partials/traffic_chip.html" %}
@@ -578,7 +576,7 @@
         {% if hidden %}
         <details style="margin-top:8px">
             <summary class="small muted" style="cursor:pointer">
-                Служебные интерфейсы ({{ hidden | length }})
+                Minor interfaces ({{ hidden | length }})
             </summary>
             <div class="chip-row" style="margin-top:8px">
                 {% for i in hidden %}
@@ -588,18 +586,19 @@
         </details>
         {% endif %}
         <div class="hint" style="margin-top:10px">
-            Аплинк выбирается сам, по маршруту по умолчанию, и снимается всегда.
-            Значения рядом с именем это последняя скорость: приём и передача.
+            The uplink is selected automatically from the default route and is
+            always sampled. Values beside each name show the latest receive and
+            transmit rates.
         </div>
     </div>
     {% endif %}
 
     <div class="panel-body">
         {% if traffic.has_data %}
-            <div class="small muted" style="margin-bottom:2px">Приём</div>
+            <div class="small muted" style="margin-bottom:2px">Receive</div>
             {{ traffic.rx | safe }}
             {{ traffic.legend | safe }}
-            <div class="small muted" style="margin:12px 0 2px">Передача</div>
+            <div class="small muted" style="margin:12px 0 2px">Transmit</div>
             {{ traffic.tx | safe }}
 
             {% if traffic.totals %}
@@ -611,10 +610,10 @@
                 <table>
                     <thead>
                         <tr>
-                            <th>Интерфейс</th>
-                            <th class="nowrap">Принято</th>
-                            <th class="nowrap">Передано</th>
-                            <th class="nowrap">Всего</th>
+                            <th>Interface</th>
+                            <th class="nowrap">Received</th>
+                            <th class="nowrap">Sent</th>
+                            <th class="nowrap">Total</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -632,8 +631,9 @@
             {% set gaps = traffic.totals | selectattr("share", "lt", 90) | list %}
             {% if gaps %}
             <div class="hint">
-                Замеры покрывают не весь период: пока точка была недоступна,
-                считать было нечего. Объём в таблице занижен ровно на это время.
+                Samples do not cover the entire period: none could be collected
+                while the site was unreachable. The table totals are lower by
+                exactly that amount of time.
             </div>
             {% endif %}
             {% endif %}
@@ -643,13 +643,14 @@
                и пара «прошлое и текущее» не сложилась. Молчаливое «замеров
                нет» тут врало бы: сбор идёт, считать не из чего. #}
             <div class="hint">
-                Счётчики снимаются, но замеров пока нет: точка не держится
-                на связи два полных обхода подряд, а без пары считать нечего.
+                Counters are being collected, but no samples are available yet:
+                the site must stay connected for two complete polls before a
+                rate can be calculated.
             </div>
             {% else %}
             <div class="hint">
-                Замеров пока нет, первый появится после второго полного обхода.
-                Сбор выключается переменной
+                No samples yet; the first will appear after the second full poll.
+                Traffic collection is disabled with
                 <span class="mono">TRAFFIC_ENABLED</span>.
             </div>
             {% endif %}
@@ -659,32 +660,32 @@
 
 <!-- ---------------------------------------------------------------- лента -->
 <div class="panel">
-    <h2>Хронология <span class="h2-extra muted">статусы, операции и бэкапы вместе</span></h2>
+    <h2>Timeline <span class="h2-extra muted">statuses, operations, and backups</span></h2>
     {% if timeline %}
     <div class="table-wrap">
         <table>
-            <thead><tr><th class="nowrap">Время</th><th class="nowrap">Событие</th><th>Что произошло</th></tr></thead>
+            <thead><tr><th class="nowrap">Time</th><th class="nowrap">Event</th><th>What happened</th></tr></thead>
             <tbody>
             {% for e in timeline %}
                 <tr>
                     <td class="nowrap small muted">{{ e.ts | dt }}</td>
                     <td class="nowrap">
                         {% if e.kind == 'status' and e.status == 'online' %}
-                            <span class="badge online"><span class="led"></span>поднялось</span>
+                            <span class="badge online"><span class="led"></span>came online</span>
                         {% elif e.kind == 'status' %}
-                            <span class="badge offline"><span class="led"></span>упало</span>
+                            <span class="badge offline"><span class="led"></span>went offline</span>
                         {% elif e.kind == 'backup' %}
-                            <span class="badge">бэкап</span>
+                            <span class="badge">backup</span>
                         {% elif e.status == 'ok' %}
-                            <span class="badge ok">операция</span>
+                            <span class="badge ok">operation</span>
                         {% else %}
-                            <span class="badge error">операция</span>
+                            <span class="badge error">operation</span>
                         {% endif %}
                     </td>
                     <td>
                         <strong>{{ e.title | t }}</strong>
                         {% if e.who %}<span class="small muted">· {{ e.who }}</span>{% endif %}
-                        {% if e.downtime %}<span class="small muted">· лежало {{ e.downtime | duration }}</span>{% endif %}
+                        {% if e.downtime %}<span class="small muted">· down for {{ e.downtime | duration }}</span>{% endif %}
                         {% if e.details %}<div class="small muted result-cell">{{ e.details | t }}</div>{% endif %}
                     </td>
                 </tr>
@@ -693,32 +694,32 @@
         </table>
     </div>
     {% else %}
-    <div class="empty">Событий пока нет</div>
+    <div class="empty">No events yet</div>
     {% endif %}
 </div>
 
 <div class="grid cols-2">
     <!-- --------------------------------------------------------- бэкапы -->
     <div class="panel">
-        <h2>Бэкапы</h2>
+        <h2>Backups</h2>
         {% if backups %}
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Файл</th><th class="nowrap">Тип</th><th class="nowrap">Размер</th><th></th></tr></thead>
+                <thead><tr><th>File</th><th class="nowrap">Kind</th><th class="nowrap">Size</th><th></th></tr></thead>
                 <tbody>
                 {% for b in backups %}
                     <tr>
                         <td class="mono small">{{ b.filename.split('/')[-1] }}<div class="muted small">{{ b.created_at | dt_short }}</div></td>
-                        <td class="nowrap"><span class="badge">{{ ('бинарный' if b.kind == 'binary' else 'export') | t }}</span></td>
+                        <td class="nowrap"><span class="badge">{{ ('binary' if b.kind == 'binary' else 'export') | t }}</span></td>
                         <td class="nowrap small">{{ b.size | size }}</td>
-                        <td class="nowrap"><a class="btn sm" href="/backups/{{ b.id }}/download">Скачать</a></td>
+                        <td class="nowrap"><a class="btn sm" href="/backups/{{ b.id }}/download">Download</a></td>
                     </tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
         {% else %}
-        <div class="empty">Бэкапов ещё нет</div>
+        <div class="empty">No backups yet</div>
         {% endif %}
     </div>
 
@@ -742,7 +743,7 @@
      */
     async function decideRollback(deviceId, what) {
         if (what !== 'confirm' &&
-            !confirm(T('Откатить конфигурацию? Устройство перезагрузится.'))) {
+            !confirm(T('Roll the configuration back? The device will reboot.'))) {
             return;
         }
         try {
@@ -772,19 +773,19 @@
     async function collectPassport(deviceId) {
         const button = event.target;
         button.disabled = true;
-        button.textContent = T('Собираю...');
+        button.textContent = T('Collecting...');
         try {
             await api(`/api/devices/${deviceId}/inventory`, { method: 'POST' });
             window.location.reload();
         } catch (err) {
             toast(err.message, 'error');
             button.disabled = false;
-            button.textContent = T('Собрать сейчас');
+            button.textContent = T('Collect now');
         }
     }
 
     async function forgetPassport(deviceId) {
-        if (!confirm(T('Забыть собранный паспорт? На устройстве ничего не изменится, следующий обход соберёт всё заново.'))) {
+        if (!confirm(T('Forget the collected inventory? Nothing changes on the device, the next walk will collect it again.'))) {
             return;
         }
         try {

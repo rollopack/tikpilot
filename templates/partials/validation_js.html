@@ -15,7 +15,7 @@ window.I18N = window.I18N || {{ js_i18n | tojson }};
     document.addEventListener('invalid', function (e) {
         var el = e.target;
         if (!el.setCustomValidity || !el.validity) { return; }
-        el.setCustomValidity(el.validity.valueMissing ? T('Заполните это поле.') : '');
+        el.setCustomValidity(el.validity.valueMissing ? T('Fill in this field.') : '');
     }, true);
 
     // Свой текст остаётся на поле навсегда, поэтому снимаем его при вводе,

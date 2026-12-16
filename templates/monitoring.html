@@ -1,59 +1,59 @@
 {% extends "base.html" %}
-{% block title %}Мониторинг · Tikpilot{% endblock %}
+{% block title %}Monitoring · Tikpilot²{% endblock %}
 
 {% block content %}
-{% set period_name = _({1: 'час', 24: 'сутки', 168: 'неделю', 720: 'месяц'}.get(hours, 'сутки')) %}
+{% set period_name = _({1: 'an hour', 24: '24 hours', 168: 'week', 720: 'month'}.get(hours, '24 hours')) %}
 
 <div class="page-head">
     <div>
-        <h1>Мониторинг</h1>
+        <h1>Monitoring</h1>
         <div class="sub">
             {% if monitor_on %}
-                Проверка каждые {{ monitor_state.interval or '—' }} с ·
-                последний проход {{ monitor_state.last_cycle | dt_short }},
-                {{ monitor_state.checked }} {{ monitor_state.checked | plural('устройство', 'устройства', 'устройств') }} за {{ monitor_state.last_duration }} с ·
-                открытых сессий {{ monitor_state.sessions }}
+                {{ _("Check every %(p0)s s", p0=(monitor_state.interval or '—')) }} ·
+                {{ _("last cycle %(p0)s", p0=(monitor_state.last_cycle | dt_short)) }},
+                {{ _("%(p0)s %(p1)s in %(p2)s s", p0=monitor_state.checked, p1=(monitor_state.checked | plural('device', 'devices', 'devices')), p2=monitor_state.last_duration) }} ·
+                {{ _("open sessions %(p0)s", p0=monitor_state.sessions) }}
             {% else %}
-                <span class="badge unknown">мониторинг выключен</span>
-                чтобы включить, добавьте <span class="mono">MONITOR_ENABLED=1</span> в файл .env
+                <span class="badge unknown">monitoring is off</span>
+                to enable it, set <span class="mono">MONITOR_ENABLED=1</span> in .env
             {% endif %}
         </div>
     </div>
     <div class="btn-row">
-        <a class="btn {% if hours == 24 %}primary{% endif %}" href="/monitoring?hours=24">Сутки</a>
-        <a class="btn {% if hours == 168 %}primary{% endif %}" href="/monitoring?hours=168">Неделя</a>
-        <a class="btn {% if hours == 720 %}primary{% endif %}" href="/monitoring?hours=720">Месяц</a>
+        <a class="btn {% if hours == 24 %}primary{% endif %}" href="/monitoring?hours=24">24 hours</a>
+        <a class="btn {% if hours == 168 %}primary{% endif %}" href="/monitoring?hours=168">Week</a>
+        <a class="btn {% if hours == 720 %}primary{% endif %}" href="/monitoring?hours=720">Month</a>
         <a class="btn" href="/monitoring/report?hours={{ hours }}" target="_blank"
-           title="Готовый к печати документ: сводка, график, таблица по точкам и журнал падений">Отчёт</a>
+           title="Print-ready document: summary, chart, site table, and outage log">Report</a>
         <a class="btn" href="/monitoring/summary?hours={{ hours }}" target="_blank"
-           title="Короткий документ без технических подробностей: состояние сети, масштаб проблем и что требует внимания">Кратко для руководителя</a>
-        <button class="btn" onclick="openActionModal({all:true}, '{{ _("ВСЕ устройства") }}', 'check')">Проверить все</button>
+           title="Short report without technical details: network state, scale of problems, and items needing attention">Executive summary</a>
+        <button class="btn" onclick="openActionModal({all:true}, '{{ _("ALL devices") }}', 'check')">Check all</button>
     </div>
 </div>
 
 <!-- ------------------------------------------------------------- сводка -->
 <div class="grid cols-5">
     <div class="stat info">
-        <div class="label">Всего в работе</div>
+        <div class="label">In service</div>
         <div class="value" id="m-total">{{ summary.total or 0 }}</div>
     </div>
     <div class="stat ok">
-        <div class="label">В сети</div>
+        <div class="label">Online</div>
         <div class="value" id="m-online">{{ summary.online or 0 }}</div>
     </div>
     <div class="stat err">
-        <div class="label">Не отвечают</div>
+        <div class="label">Unreachable</div>
         <div class="value" id="m-offline">{{ summary.offline or 0 }}</div>
     </div>
     <div class="stat warn">
-        <div class="label">Под подозрением</div>
+        <div class="label">At risk</div>
         <div class="value">{{ summary.shaky or 0 }}</div>
-        <div class="note">есть промахи, но порог не достигнут</div>
+        <div class="note">misses recorded, but the threshold has not been reached</div>
     </div>
     <div class="stat">
-        <div class="label">Средняя доступность</div>
+        <div class="label">Average availability</div>
         <div class="value">{{ average }}<span style="font-size:15px">%</span></div>
-        <div class="note">за {{ period_name }} · событий за сутки: {{ summary.events_24h }}</div>
+        <div class="note">over {{ period_name }} · events in the last 24 hours: {{ summary.events_24h }}</div>
     </div>
 </div>
 
@@ -63,11 +63,11 @@
    и чаты переехали в настройки, сюда осталось только горящее. #}
 <!-- ------------------------------------------------------------ что горит -->
 <div class="panel">
-    <h2>Сейчас за порогом
+     <h2>Currently over threshold
         <span class="h2-extra">
             <span class="muted">{{ firing | length }}</span>
             {% if can("alerts.manage") %}
-            · <a href="/settings/alerts">правила и уведомления</a>
+             · <a href="/settings/alerts">rules and notifications</a>
             {% endif %}
         </span>
     </h2>
@@ -75,8 +75,8 @@
     <div class="table-wrap">
         <table>
             <thead><tr>
-                <th>Точка</th><th>Правило</th><th class="nowrap">Значение</th>
-                <th class="nowrap">С какого времени</th>
+                <th>Site</th><th>Rule</th><th class="nowrap">Value</th>
+                <th class="nowrap">Since</th>
             </tr></thead>
             <tbody>
             {% for row in firing %}
@@ -91,7 +91,7 @@
         </table>
     </div>
     {% else %}
-    <div class="panel-body"><div class="hint">Всё в норме.</div></div>
+     <div class="panel-body"><div class="hint">Everything is within limits.</div></div>
     {% endif %}
 </div>
 
@@ -99,12 +99,12 @@
 {# Показываем и то, что ещё выдерживается: иначе панель выглядит так,
    будто она проспала, хотя она как раз считает минуты. #}
 <div class="panel">
-    <h2>Держится, но выдержка не вышла</h2>
+     <h2>Condition holds, but the wait period has not elapsed</h2>
     <div class="table-wrap">
         <table>
             <thead><tr>
-                <th>Точка</th><th>Правило</th><th class="nowrap">Значение</th>
-                <th class="nowrap">Ждём с</th><th class="nowrap">Выдержка</th>
+                <th>Site</th><th>Rule</th><th class="nowrap">Value</th>
+                <th class="nowrap">Since</th><th class="nowrap">Hold</th>
             </tr></thead>
             <tbody>
             {% for row in pending %}
@@ -126,10 +126,10 @@
 <!-- --------------------------------------------------------- карта статусов -->
 <div class="panel" data-fold="map">
     <h2>
-        Карта парка
-        <span class="h2-extra muted">
-            обновлено в <span id="refreshed-at">—</span> ·
-            цвет слева: зелёный «в сети», красный «не отвечает», жёлтый «есть промахи»
+         Fleet map
+         <span class="h2-extra muted">
+             updated at <span id="refreshed-at">—</span> ·
+             left-hand colours: green "online", red "unreachable", yellow "misses recorded"
         </span>
     </h2>
     <div class="panel-body" id="status-map">
@@ -140,9 +140,9 @@
 <!-- ------------------------------------------------------------ доступность -->
 <div class="panel" data-fold="uptime">
     <h2>
-        Доступность за {{ period_name }}
-        <span class="h2-extra muted">
-            без единого сбоя: {{ perfect }} из {{ rows | length }}
+         Availability over {{ period_name }}
+         <span class="h2-extra muted">
+             with no outages: {{ perfect }} of {{ rows | length }}
         </span>
     </h2>
 
@@ -151,13 +151,13 @@
         <table class="sortable">
             <thead>
             <tr>
-                <th>Устройство</th>
-                <th>Адрес</th>
-                <th>Группа</th>
-                <th style="width:210px">Доступность</th>
-                <th class="nowrap">Простой</th>
-                <th class="nowrap">Падений</th>
-                <th>Сейчас</th>
+                <th>Device</th>
+                <th>Address</th>
+                <th>Group</th>
+                <th style="width:210px">Availability</th>
+                <th class="nowrap">Downtime</th>
+                <th class="nowrap">Outages</th>
+                <th>Current state</th>
             </tr>
             </thead>
             <tbody>
@@ -177,16 +177,16 @@
                         {# Точку могли завести уже внутри окна: процент считается
                            с этого момента, а не с начала суток или недели #}
                         {% if r.covered < 100 %}
-                        <span class="muted small">за {{ r.covered }}% окна</span>
+                         <span class="muted small">over {{ r.covered }}% of the period</span>
                         {% endif %}
                     </td>
                     <td class="nowrap" data-sort="{{ r.down_seconds }}">{{ r.down_seconds | duration }}</td>
                     <td class="nowrap">{{ r.outages }}{% if r.flaps %}
-                        <span class="badge pending" title="Короткие пропадания: в простой не считаются">+{{ r.flaps }} {{ r.flaps | plural('моргание', 'моргания', 'морганий') }}</span>{% endif %}</td>
+                        <span class="badge pending" title="Brief dropouts are not counted as downtime">+{{ r.flaps }} {{ r.flaps | plural('brief dropout', 'brief dropouts', 'brief dropouts') }}</span>{% endif %}</td>
                     <td>
-                        {% if r.status == 'online' %}<span class="badge online"><span class="led"></span>в сети</span>
-                        {% elif r.status == 'offline' %}<span class="badge offline"><span class="led"></span>не отвечает</span>
-                        {% else %}<span class="badge unknown">неизвестно</span>{% endif %}
+                        {% if r.status == 'online' %}<span class="badge online"><span class="led"></span>online</span>
+                        {% elif r.status == 'offline' %}<span class="badge offline"><span class="led"></span>unreachable</span>
+                        {% else %}<span class="badge unknown">unknown</span>{% endif %}
                     </td>
                 </tr>
             {% endfor %}
@@ -195,8 +195,8 @@
     </div>
     {% else %}
     <div class="empty">
-        {% if rows %}Все {{ rows | length }} {{ rows | length | plural('устройство', 'устройства', 'устройств') }} были в сети без перерывов
-        {% else %}Нет данных, устройства ещё не проверялись{% endif %}
+        {% if rows %}All {{ rows | length }} {{ rows | length | plural('device', 'devices', 'devices') }} stayed online without interruption
+        {% else %}No data; devices have not been checked yet{% endif %}
     </div>
     {% endif %}
 </div>
@@ -204,15 +204,15 @@
 <!-- --------------------------------------------------------- задержка канала -->
 <div class="panel" data-fold="latency">
     <h2>
-        Задержка и потери
+        Latency and loss
         <span class="h2-extra muted">
             {% if latency.problems %}
                 {% set points = latency.problems | map(attribute='device_id') | unique | list | length %}
                 {{ latency.problems | length }}
-                {{ latency.problems | length | plural('измерение', 'измерения', 'измерений') }} ·
-                {{ points }} {{ points | plural('устройство', 'устройства', 'устройств') }} ·
+                {{ latency.problems | length | plural('measurement', 'measurements', 'measurements') }} ·
+                {{ points }} {{ points | plural('device', 'devices', 'devices') }} ·
             {% endif %}
-            пинг с самих устройств · сначала худшие, сортировка по клику
+            pinged from the devices · worst first, click headers to sort
         </span>
     </h2>
     {% if latency.problems %}
@@ -220,12 +220,12 @@
         <table class="sortable">
             <thead>
             <tr>
-                <th>Устройство</th>
-                <th>Цель</th>
-                <th class="nowrap">Потери</th>
-                <th class="nowrap">Задержка</th>
-                <th class="nowrap">Максимум</th>
-                <th class="nowrap">Замеров</th>
+                <th>Device</th>
+                <th>Target</th>
+                <th class="nowrap">Loss</th>
+                <th class="nowrap">Latency</th>
+                <th class="nowrap">Maximum</th>
+                <th class="nowrap">Samples</th>
             </tr>
             </thead>
             <tbody>
@@ -240,7 +240,7 @@
                             <strong style="color:{{ 'var(--err)' if r.loss >= 5 else 'var(--warn)' }}">{{ r.loss }}%</strong>
                         {% else %}<span class="muted">0%</span>{% endif %}
                     </td>
-                    <td class="nowrap" data-sort="{{ r.rtt if r.rtt is not none else -1 }}">{{ r.rtt if r.rtt is not none else '—' }}{% if r.rtt is not none %} мс{% endif %}</td>
+                    <td class="nowrap" data-sort="{{ r.rtt if r.rtt is not none else -1 }}">{{ r.rtt if r.rtt is not none else '—' }}{% if r.rtt is not none %} ms{% endif %}</td>
                     <td class="nowrap muted">{{ r.rtt_max if r.rtt_max is not none else '—' }}</td>
                     <td class="nowrap muted small">{{ r.samples }}</td>
                 </tr>
@@ -250,10 +250,10 @@
     </div>
     {% elif not latency.mute %}
     <div class="empty">
-        Замеров пока нет. Устройства пингуют цели во время полного опроса, подождите цикл.
+        No measurements yet. Devices ping targets during a full poll; wait for one cycle.
     </div>
     {% else %}
-    <div class="empty">Отвечающих целей с потерями нет</div>
+    <div class="empty">No responding targets are experiencing packet loss</div>
     {% endif %}
 </div>
 
@@ -261,22 +261,21 @@
 {% if latency.mute %}
 <div class="panel" data-fold="mute">
     <h2>
-        Цели, не отвечающие на ICMP
-        <span class="h2-extra muted">{{ latency.mute | length }} шт. · это не проблема канала</span>
+        Targets not responding to ICMP
+        <span class="h2-extra muted">{{ latency.mute | length }} · these are not link problems</span>
     </h2>
     <div class="panel-body">
         <div class="hint" style="margin-bottom:9px">
-            Эти адреса не ответили ни разу. Обычно причина одна из двух: провайдер
-            блокирует ICMP (частый случай для шлюзов) либо у площадки нет маршрута
-            до этой цели. Проверки приостановлены, раз в час выполняется повторная
-            попытка. Убрать совсем: снять цель из
-            <span class="mono">LATENCY_TARGETS</span> или из карточки устройства;
-            записи исчезнут сразу после перезапуска.
+            These addresses have never responded. Usually either the provider
+            blocks ICMP (common for gateways), or the site has no route to the
+            target. Checks are paused and retried once an hour. To remove a target,
+            delete it from <span class="mono">LATENCY_TARGETS</span> or the device
+            card; its entry disappears after restart.
         </div>
         <div class="map-grid">
             {% for r in latency.mute %}
                 <a class="map-cell unknown" href="/devices/{{ r.device_id }}"
-                   title="{{ r.device_name }}: {{ r.target }} не отвечает на ICMP">
+                    title="{{ r.device_name }}: {{ r.target }} does not respond to ICMP">
                     <div class="n">{{ r.device_name }}</div>
                     <div class="a">{{ r.target }}</div>
                 </a>
@@ -289,16 +288,16 @@
 {% if can("alerts.view") %}
 <!-- ---------------------------------------------------------------- лента -->
 <div class="panel" data-fold="alert-events">
-    <h2>Что срабатывало
-        <span class="h2-extra muted">пороги</span>
+        <h2>Alert history
+        <span class="h2-extra muted">thresholds</span>
     </h2>
     {% if alert_events %}
     <div class="table-wrap">
         <table>
             <thead><tr>
-                <th class="nowrap">Время</th><th>Точка</th><th>Правило</th>
-                <th class="nowrap">Что случилось</th><th class="nowrap">Значение</th>
-                <th class="nowrap">Началось</th><th class="nowrap">Длилось</th>
+                <th class="nowrap">Time</th><th>Site</th><th>Rule</th>
+                <th class="nowrap">Event</th><th class="nowrap">Value</th>
+                <th class="nowrap">Started</th><th class="nowrap">Duration</th>
             </tr></thead>
             <tbody>
             {% for e in alert_events %}
@@ -312,9 +311,9 @@
                     <td>{{ e.rule_name | t }}</td>
                     <td class="nowrap">
                         {% if e.kind == 'fired' %}
-                            <span class="badge offline">вышло за порог</span>
+                            <span class="badge offline">threshold crossed</span>
                         {% else %}
-                            <span class="badge online">вернулось в норму</span>
+                            <span class="badge online">back to normal</span>
                         {% endif %}
                     </td>
                     {# У выздоровления значение всегда нормальное: «0 мин»
@@ -331,7 +330,7 @@
         </table>
     </div>
     {% else %}
-    <div class="panel-body"><div class="hint">Событий пока не было.</div></div>
+        <div class="panel-body"><div class="hint">No events yet.</div></div>
     {% endif %}
 </div>
 {% endif %}
@@ -339,10 +338,10 @@
 <div class="grid cols-2">
     <!-- ----------------------------------------------------------- события -->
     <div class="panel" data-fold="events">
-        <h2>Последние изменения статуса</h2>
+        <h2>Recent status changes</h2>
         <div class="table-wrap">
             <table>
-                <thead><tr><th class="nowrap">Время</th><th>Устройство</th><th>Событие</th><th>Подробности</th></tr></thead>
+                <thead><tr><th class="nowrap">Time</th><th>Device</th><th>Event</th><th>Details</th></tr></thead>
                 <tbody id="events-rows">
                     {% include "partials/status_events.html" %}
                 </tbody>
@@ -352,13 +351,13 @@
 
     <!-- ------------------------------------------------- нестабильные точки -->
     <div class="panel" data-fold="flapping">
-        <h2>Нестабильные точки
-            <span class="h2-extra muted">за сутки{% if flapping | length >= 10 %} · первые 10{% endif %}</span>
+        <h2>Unstable sites
+            <span class="h2-extra muted">in the last 24 hours{% if flapping | length >= 10 %} · first 10{% endif %}</span>
         </h2>
         {% if flapping %}
         <div class="table-wrap">
             <table>
-                <thead><tr><th>Устройство</th><th>Адрес</th><th class="nowrap">Смен статуса</th><th class="nowrap">из них морганий</th></tr></thead>
+                <thead><tr><th>Device</th><th>Address</th><th class="nowrap">Status changes</th><th class="nowrap">brief dropouts</th></tr></thead>
                 <tbody>
                 {% for f in flapping %}
                     <tr>
@@ -373,11 +372,11 @@
         </div>
         <div class="panel-body">
             <div class="hint">
-                Частые смены статуса это обычно проблема канала, а не самого роутера.
+                Frequent status changes usually indicate a link problem, not a router problem.
             </div>
         </div>
         {% else %}
-        <div class="empty">Мигающих точек нет</div>
+        <div class="empty">No unstable sites</div>
         {% endif %}
     </div>
 </div>

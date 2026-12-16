@@ -6,13 +6,13 @@
         <td><input type="checkbox" class="row-check" value="{{ d.id }}"></td>
         <td>
             <a href="/devices/{{ d.id }}?return_to={{ return_to | urlencode }}"><strong>{{ d.name }}</strong></a>
-            {% if not d.enabled %}<span class="badge" title="Устройство отключено в Tikpilot">выкл</span>{% endif %}
+            {% if not d.enabled %}<span class="badge" title="The device is disabled in Tikpilot²">{{ _("disabled") }}</span>{% endif %}
             {% if d.comment %}<div class="small muted">{{ d.comment }}</div>{% endif %}
         </td>
         <td class="mono nowrap">
             {{ d.host }}
             {% if not d.use_ssl %}
-            <span class="api-ssl-warning" title="{{ _('API без SSL') }}" aria-label="{{ _('API без SSL') }}">
+            <span class="api-ssl-warning" title="{{ _('API without SSL') }}" aria-label="{{ _('API without SSL') }}">
                 <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16">
                     <path d="M5 7V5a3 3 0 0 1 5.8-1"/>
                     <rect x="3" y="7" width="10" height="8" rx="1.5"/>
@@ -56,7 +56,7 @@
                 {# Причина вместо молчаливого прочерка: пустая клетка
                    выглядит как сломанная возможность, а тут видно,
                    что именно мешает узнать оператора #}
-                <span class="muted small" title="{{ d.operator_detail }}">не определён</span>
+                <span class="muted small" title="{{ d.operator_detail }}">{{ _("not identified") }}</span>
             {% else %}<span class="muted small">—</span>{% endif %}
         </td>
         <td class="mono nowrap" data-sort="{{ d.ros_version | sort_version }}">
@@ -71,54 +71,58 @@
                 <div class="small">
                     {% if d.update_available %}
                     <span class="badge pending"
-                          title="{{ _('Обновление RouterOS доступно') }} · {{ d.update_channel or '?' }}"
-                          aria-label="{{ _('Обновление RouterOS доступно') }}: {{ d.latest_version }}">
+                          title="{{ _('RouterOS update available') }} · {{ d.update_channel or '?' }}"
+                          aria-label="{{ _('RouterOS update available') }}: {{ d.latest_version }}">
                         RouterOS &#8593; {{ d.latest_version }}
                     </span>
                     {% endif %}
                     {% if d.routerboard_update_available %}
-                    <span class="badge pending" title="{{ _('Обновление RouterBOOT доступно') }}"
-                          aria-label="{{ _('Обновление RouterBOOT доступно') }}: {{ d.upgrade_firmware }}">
+                    <span class="badge pending" title="{{ _('RouterBOOT update available') }}"
+                          aria-label="{{ _('RouterBOOT update available') }}: {{ d.upgrade_firmware }}">
                         RouterBOOT &#8593; {{ d.upgrade_firmware }}
                     </span>
                     {% endif %}
                 </div>
             {% endif %}
             {% if d.ahead_of_channel %}
-                <span class="badge" title="В канале {{ d.update_channel or '?' }} доступна только {{ d.latest_version }}, переход на неё был бы откатом назад">
-                    новее канала
+                    <span class="badge" title="{{ _('Only %(p0)s is available on channel %(p1)s; switching to it would be a downgrade.', p0=d.latest_version, p1=(d.update_channel or '?')) }}">
+                    {{ _("newer than channel") }}
                 </span>
             {% endif %}
         </td>
         <td class="nowrap small" data-sort="{{ d.uptime | uptime_seconds }}">{{ d.uptime | uptime_display }}</td>
         <td class="nowrap" data-sort="{{ d.status | status_rank }}">
             {% if d.status == 'online' %}
-                <span class="badge online"><span class="led"></span>онлайн</span>
+                <span class="badge online"><span class="led"></span>{{ _("online") }}</span>
                 {# Точка на связи, но панель ею не управляет: пинг доходит,
                    API нет. Это не падение площадки, а проблема канала или
                    сервиса, и в списке она должна выглядеть иначе. #}
-                {% if d.api_ok is not none and not d.api_ok %}
-                    <span class="badge pending" title="{{ d.last_error | t }}">без API</span>
-                {% endif %}
-                {# Промахи есть, но порога ещё не достигли — точка под подозрением #}
-                {% if d.fail_streak %}
-                    <span class="badge pending" title="{{ d.last_error | t }}">не отвечает {{ d.fail_streak }}×</span>
+                {% if (d.api_ok is not none and not d.api_ok) or d.fail_streak %}
+                <div class="device-status-notes">
+                    {% if d.api_ok is not none and not d.api_ok %}
+                        <span class="badge pending" title="{{ d.last_error | t }}">{{ _("API unavailable") }}</span>
+                    {% endif %}
+                    {# Промахи есть, но порога ещё не достигли — точка под подозрением #}
+                    {% if d.fail_streak %}
+                        <span class="badge pending" title="{{ d.last_error | t }}">{{ _("not responding %(p0)s×", p0=d.fail_streak) }}</span>
+                    {% endif %}
+                </div>
                 {% endif %}
             {% elif d.status == 'offline' %}
-                <span class="badge offline" title="{{ d.last_error | t }}"><span class="led"></span>оффлайн</span>
+                <span class="badge offline" title="{{ d.last_error | t }}"><span class="led"></span>{{ _("offline") }}</span>
                 <div class="small muted">{{ d.status_changed_at | since }}</div>
             {% else %}
-                <span class="badge unknown"><span class="led"></span>неизвестно</span>
+                <span class="badge unknown"><span class="led"></span>{{ _("unknown") }}</span>
             {% endif %}
         </td>
         <td class="nowrap">
             {# Имя передаётся через data-атрибут: любые кавычки в названии безопасны #}
-            <button class="btn sm" data-edit-device="{{ d.id }}">Изменить</button>
+            <button class="btn sm" data-edit-device="{{ d.id }}">Edit</button>
             <button class="btn sm danger" data-delete-device="{{ d.id }}" data-name="{{ d.name }}"
-                    title="Удалить из Tikpilot">×</button>
+                    title="Remove from Tikpilot²">×</button>
         </td>
     </tr>
     {% endfor %}
 {% else %}
-    <tr><td colspan="10" class="empty">Устройства не найдены. Добавьте первое или измените фильтры.</td></tr>
+    <tr><td colspan="10" class="empty">No devices found. Add the first one or change the filters.</td></tr>
 {% endif %}

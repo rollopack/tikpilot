@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Терминал · Tikpilot{% endblock %}
+{% block title %}Terminal · Tikpilot²{% endblock %}
 
 {% block head %}
 <link rel="stylesheet" href="/static/vendor/xterm.css">
@@ -8,29 +8,29 @@
 {% block content %}
 <div class="page-head">
     <div>
-        <h1>Терминал</h1>
+        <h1>Terminal</h1>
         <div class="sub">
             {% if enabled %}
-                Полная командная строка RouterOS по SSH · сессия закрывается
-                после {{ idle_minutes }} минут без нажатий
+                Full RouterOS command line over SSH · session closes after
+                {{ idle_minutes }} min without input
             {% else %}
-                <span class="badge unknown">терминал выключен</span>
-                чтобы включить, уберите <span class="mono">TERMINAL_ENABLED=0</span> из .env
+                <span class="badge unknown">terminal is off</span>
+                to enable it, remove <span class="mono">TERMINAL_ENABLED=0</span> from .env
             {% endif %}
         </div>
     </div>
     <div class="btn-row">
         <select id="t-device" style="width:auto" onchange="pickDevice()">
-            <option value="">Выберите точку</option>
+            <option value="">Choose a site</option>
             {% for d in devices %}
                 <option value="{{ d.id }}" {% if device and device.id == d.id %}selected{% endif %}>
-                    {{ d.name }}{% if d.status != 'online' %} (не отвечает){% endif %}
+                    {{ d.name }}{% if d.status != 'online' %} (unreachable){% endif %}
                 </option>
             {% endfor %}
         </select>
         {% if device %}
-            <button class="btn primary" id="t-connect" onclick="connect()">Подключиться</button>
-            <button class="btn" id="t-disconnect" onclick="disconnect()" style="display:none">Отключиться</button>
+            <button class="btn primary" id="t-connect" onclick="connect()">Connect</button>
+            <button class="btn" id="t-disconnect" onclick="disconnect()" style="display:none">Disconnect</button>
         {% endif %}
     </div>
 </div>
@@ -41,10 +41,10 @@
         <div class="hint" id="t-status">
             {{ device.name }} · <span class="mono">{{ device.host }}:{{ device.ssh_port or 22 }}</span>
             {% if fingerprint %}
-                · ключ запомнен <span class="mono small">{{ fingerprint }}</span>
-                <button class="btn sm" onclick="forgetKey()">Забыть ключ</button>
+                · key remembered <span class="mono small">{{ fingerprint }}</span>
+                <button class="btn sm" onclick="forgetKey()">Forget the key</button>
             {% else %}
-                · ключ ещё не запоминался, он будет записан при первом подключении
+                · the key has not been remembered yet, it will be recorded on the first connection
             {% endif %}
         </div>
     </div>
@@ -60,38 +60,36 @@
     <div class="term-state small muted" id="t-state"></div>
 
     <div class="term-input">
-        <input type="text" id="t-line" placeholder="команда и Enter"
+        <input type="text" id="t-line" placeholder="command, then Enter"
                autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false"
                onkeydown="if (event.key === 'Enter') { sendLine(); }">
         <button class="btn sm" type="button" onclick="sendKey('\t')">Tab</button>
         <button class="btn sm" type="button" onclick="sendKey('?')">?</button>
         <button class="btn sm" type="button" onclick="sendKey('\u0003')">Ctrl+C</button>
-        <button class="btn sm primary" type="button" onclick="sendLine()">Ввод</button>
+        <button class="btn sm primary" type="button" onclick="sendLine()">Enter</button>
     </div>
 </div>
 {% else %}
 <div class="panel">
-    <div class="empty">Выберите точку вверху страницы</div>
+    <div class="empty">Choose a site at the top of the page</div>
 </div>
 {% endif %}
 
 {# Было ещё сравнение с массовыми действиями: как там устроены подтверждения
    и почему тут их нет. Устройство соседнего раздела читателю не нужно #}
 <div class="hint">
-    Это настоящая командная строка устройства, а не окно панели: работают
-    дополнение по табу, подсказка по <span class="mono">?</span> и команды
-    с бесконечным выводом.
+    This is the device's actual command line, not a panel window: tab
+    completion, <span class="mono">?</span> help, and commands with continuous
+    output are available.
     <br>
-    Подтверждений здесь нет, достаточно опечатки. Поэтому право на терминал
-    выдаётся отдельно, а всё набранное попадает в журнал действий строкой
-    на команду.
+    There are no confirmations here; a typo is enough. Terminal access is
+    granted separately, and every command is recorded in the audit log.
     <br>
-    Для входа по SSH у пользователя RouterOS должна быть политика
-    <span class="mono">ssh</span>: панели для остальной работы хватает
-    <span class="mono">api</span>, а терминалу нет. Ключ устройства
-    запоминается при первом подключении и сверяется при следующих: если он
-    сменился, панель откажется соединяться. После законной перезаливки
-    роутера ключ забывается кнопкой выше.
+    The RouterOS user must have the <span class="mono">ssh</span> policy for
+    SSH access: the panel only needs <span class="mono">api</span> for other
+    work. The device key is remembered on first connection and checked on
+    later connections; if it changes, the panel refuses to connect. After a
+    legitimate router reinstall, forget the key with the button above.
 </div>
 {% endblock %}
 
@@ -189,7 +187,7 @@
             }
         };
         socket.onclose = () => {
-            if (term) { term.write('\r\n\x1b[33mСоединение закрыто.\x1b[0m\r\n'); }
+             if (term) { term.write('\r\n\x1b[33m' + T('Connection closed.') + '\x1b[0m\r\n'); }
             socket = null;
             document.getElementById('t-connect').style.display = '';
             document.getElementById('t-disconnect').style.display = 'none';
@@ -267,11 +265,11 @@
         if (!term) { box.textContent = ''; return; }
         // Слова через T(): иначе они не попадают в словарь для браузера,
         // и на английской панели строка состояния остаётся русской
-        const states = [T('соединяется'), T('открыт'), T('закрывается'), T('закрыт')];
+        const states = [T('connecting'), T('open'), T('closing'), T('closed')];
         const buffer = term.buffer.active;
         box.textContent = term.cols + '×' + term.rows + ' · '
-            + T('сокет') + ': ' + (socket ? states[socket.readyState] : T('нет'))
-            + ' · ' + T('строк') + ': ' + buffer.length;
+            + T('socket') + ': ' + (socket ? states[socket.readyState] : T('no'))
+            + ' · ' + T('lines') + ': ' + buffer.length;
     }
 
     /** Отправить строку целиком, как будто её набрали и нажали Enter. */
@@ -294,7 +292,7 @@
 
     async function forgetKey() {
         const id = document.getElementById('t-device').value;
-        if (!confirm(T('Забыть ключ устройства? Делайте это только если роутер переустанавливали.'))) { return; }
+        if (!confirm(T('Forget the device key? Do this only if the router was reinstalled.'))) { return; }
         try {
             await api(`/api/terminal/${id}/forget-key`, { json: {} });
             window.location.reload();
