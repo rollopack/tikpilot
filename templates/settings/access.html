@@ -1,6 +1,17 @@
 {% extends "settings/layout.html" %}
 {% block tab_body %}
 {# People and permissions are frequently used, so this tab comes first. #}
+{% if can("users.manage") %}
+<div class="panel">
+    <h2>{{ _("Machine API credentials") }}</h2>
+    <div class="panel-body">
+        <p>{{ _("Create and revoke scoped WireGuard peer-client tokens.") }}</p>
+        <a class="btn" href="/settings/wireguard-api-tokens">
+            {{ _("Manage WireGuard API tokens") }}
+        </a>
+    </div>
+</div>
+{% endif %}
 <div class="grid cols-2">
     <!-- ------------------------------------------------------ change password -->
     <div class="panel">

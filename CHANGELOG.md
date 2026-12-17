@@ -2,6 +2,28 @@
 
 This changelog covers the independent Tikpilot² release line.
 
+## 1.1.0 — WireGuard peer M2M API
+
+### Added
+
+- Added a WireGuard Manager-compatible M2M API for checking, creating,
+  regenerating, toggling, and deleting WireGuard client peers.
+- Added administrator-managed Bearer tokens with per-action and per-interface
+  scope, one-time display, revocation, and optional expiry.
+
+### Changed
+
+- M2M credential regeneration now replaces both the peer key pair and PSK while
+  preserving its name and tunnel address.
+- M2M requests use the router/interface bound to the token; the `server`
+  selector is not part of the Tikpilot API contract.
+
+### Fixed
+
+- Prevented showcase-mode masking from rewriting M2M responses containing
+  configuration material or one-time bearer tokens.
+- Applied the shared text-input styling to the API token label field.
+
 ## 1.0.1 — Action button refinements
 
 ### Improved

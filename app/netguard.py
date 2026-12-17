@@ -1,26 +1,20 @@
 """
-Ограничение доступа к панели по сетям.
+Restrict panel access by network.
 
-Задача одна: публичный лист состояния должен открываться откуда угодно,
-а сама панель — только из доверенных сетей. Иначе, пробросив порт наружу
-ради ссылки для подрядчиков, вы заодно выставляете туда форму входа
-в систему управления парком.
+The public status page is available from anywhere; the administrative panel
+can be limited to trusted networks. Otherwise, publishing a port for a
+contractor's status link would also expose the fleet-management sign-in page.
 
-Настраивается переменной `ADMIN_NETWORKS` в `.env`:
+Configure `ADMIN_NETWORKS` in `.env`:
 
     ADMIN_NETWORKS=10.0.0.0/8,192.168.0.0/16
 
-Пустое значение означает «не ограничивать» — так работает установка
-по умолчанию, и обновление программы ни у кого ничего не отнимает.
+An empty value means no restriction, which is the default and preserves
+existing access when upgrading.
 
-Про заголовок X-Forwarded-For
------------------------------
-
-За обратным прокси настоящий адрес клиента приходит в заголовке, и его
-может подделать кто угодно. Поэтому заголовку доверяем, только если сам
-запрос пришёл от прокси, перечисленного в `TRUSTED_PROXIES`. Без этой
-оговорки проверка не стоила бы ничего: достаточно было бы отправить
-`X-Forwarded-For: 10.0.0.1` и попасть внутрь.
+Forwarded client addresses are trusted only when the request comes from a
+proxy listed in `TRUSTED_PROXIES`. Otherwise, a caller could spoof
+`X-Forwarded-For: 10.0.0.1` and bypass the network restriction.
 """
 
 from __future__ import annotations
@@ -31,25 +25,17 @@ from typing import Iterable
 
 log = logging.getLogger("tikpilot.access")
 
-#: Что открыто всем, независимо от настройки. Публичный лист состояния и
-#: файлы оформления к нему: без стилей страница выглядит сломанной.
+#: Paths open to everyone regardless of the network setting: the public status
+#: page and its assets, without which the page would appear broken.
 #:
-#: `/healthz` здесь потому, что спрашивающий обычно не человек: установщик
-#: сразу после запуска, systemd, монитор контейнера, внешняя проверка.
-#: Все они приходят с адреса, которого нет в списке доверенных сетей,
-#: и получали бы 403 от живой и здоровой панели. Ответ пустой настолько,
-#: насколько это возможно: слово «ok» и ничего о том, что внутри.
+#: `/healthz` is used by installers, systemd, container monitors, and external
+#: checks. They may not come from a trusted network, so the response is kept
+#: minimal: just `ok`, with no details about the panel.
 PUBLIC_PREFIXES = ("/status/", "/static/", "/favicon.ico", "/healthz")
 
 
 def parse_networks(raw: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
-    """
-    Разобрать список сетей из настройки.
-
-    Понимает и сети, и одиночные адреса: `10.0.0.0/8` и `10.0.0.5` одинаково
-    допустимы. Неразборчивое значение пропускается с записью в журнал:
-    опечатка в одной сети не должна отключать проверку целиком.
-    """
+    """Parse CIDR networks or individual IPs from the setting."""
     networks = []
     for item in str(raw or "").replace(";", ",").split(","):
         item = item.strip()
@@ -63,7 +49,7 @@ def parse_networks(raw: str) -> list[ipaddress.IPv4Network | ipaddress.IPv6Netwo
 
 
 def is_public_path(path: str) -> bool:
-    """Открыт ли адрес всем без ограничений."""
+    """Return whether a path is public without network restrictions."""
     return path.startswith(PUBLIC_PREFIXES)
 
 
@@ -107,7 +93,7 @@ def request_client_ip(request, trusted_proxies: Iterable) -> str:
 
 
 def allowed(peer: str, forwarded: str | list[str], networks: Iterable, trusted_proxies: Iterable) -> bool:
-    """Разрешён ли доступ к панели с этого адреса."""
+    """Return whether the request's actual client address is allowed."""
     if not networks:
         return True
     return _in_networks(real_client_ip(peer, forwarded, trusted_proxies), networks)
@@ -139,13 +125,12 @@ class TrustedProxyScheme:
 
 
 def _in_networks(address: str, networks: Iterable) -> bool:
-    """Входит ли адрес хотя бы в одну из сетей."""
+    """Return whether an IP address belongs to any configured network."""
     if not address:
         return False
     try:
         ip = ipaddress.ip_address(_canonical_ip(address))
     except ValueError:
-        # Не адрес вовсе. При включённой проверке это отказ: пропускать
-        # непонятное значение опаснее, чем отклонить.
+        # Fail closed when the request peer is not a valid IP address.
         return False
     return any(ip in network for network in networks)

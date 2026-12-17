@@ -1,0 +1,133 @@
+{% extends "settings/layout.html" %}
+{% block tab_body %}
+{% if fresh_token %}
+<div class="panel">
+    <h2>{{ _("New bearer token") }}</h2>
+    <div class="panel-body">
+        <div class="alert warn">
+            {{ _("Copy this token now. Tikpilot stores only its hash and cannot show it again.") }}
+        </div>
+        <input id="fresh-wg-api-token" class="mono" type="text"
+               value="{{ fresh_token }}" readonly autocomplete="off"
+               aria-label="{{ _('New bearer token') }}">
+        <p class="hint">{{ _("Send it in the Authorization: Bearer header. Use HTTPS and keep it secret.") }}</p>
+    </div>
+</div>
+{% endif %}
+
+<div class="grid cols-2">
+    <div class="panel">
+        <h2>{{ _("Create a WireGuard peer API token") }}</h2>
+        <div class="panel-body">
+            {% if not targets %}
+            <div class="alert warn">
+                {{ _("No active WireGuard interfaces are available in the inventory.") }}
+            </div>
+            {% else %}
+            <form method="post" action="/settings/wireguard-api-tokens">
+                <div class="field">
+                    <label for="wg-api-label">{{ _("Token label") }}</label>
+                    <input id="wg-api-label" name="label" type="text" maxlength="100" required
+                           autocomplete="off" placeholder="{{ _('For example: customer portal') }}">
+                </div>
+                <div class="field">
+                    <label for="wg-api-target">{{ _("Router and WireGuard interface") }}</label>
+                    <select id="wg-api-target" name="target" required>
+                        {% for target in targets %}
+                        <option value="{{ target.id }}:{{ target.interface }}">
+                            {{ target.name }} · {{ target.interface }}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="wg-api-expires">{{ _("Expires after") }}</label>
+                    <select id="wg-api-expires" name="expires_days">
+                        <option value="30">30 {{ _("days") }}</option>
+                        <option value="90" selected>90 {{ _("days") }}</option>
+                        <option value="365">365 {{ _("days") }}</option>
+                        <option value="never">{{ _("No expiration") }}</option>
+                    </select>
+                </div>
+                <fieldset class="field">
+                    <legend>{{ _("Allowed actions") }}</legend>
+                    {% for action in actions %}
+                    <label class="check-row">
+                        <input type="checkbox" name="scopes" value="{{ action }}">
+                        <span>{{ action }}</span>
+                    </label>
+                    {% endfor %}
+                </fieldset>
+                <button class="btn primary" type="submit">{{ _("Create token") }}</button>
+            </form>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="panel">
+        <h2>{{ _("WireGuard API compatibility") }}</h2>
+        <div class="panel-body">
+            <p>{{ _("This endpoint manages client peers on the selected interface, not site-to-site links.") }}</p>
+            <pre class="mono">POST /src/public-api.php?action=create_peer
+Authorization: Bearer &lt;token&gt;
+Content-Type: application/json
+
+            {"name":"peer-name"}</pre>
+            <p class="hint">
+                {{ _("Each token is bound to one router interface. Create a separate token for each target; requests cannot select another server.") }}
+            </p>
+        </div>
+    </div>
+</div>
+
+<div class="panel">
+    <h2>{{ _("Issued tokens") }}</h2>
+    {% if tokens %}
+    <div class="table-wrap">
+        <table>
+            <thead>
+            <tr>
+                <th>{{ _("Label") }}</th>
+                <th>{{ _("Router / interface") }}</th>
+                <th>{{ _("Actions") }}</th>
+                <th>{{ _("State") }}</th>
+                <th>{{ _("Expires") }}</th>
+                <th>{{ _("Last used") }}</th>
+                <th></th>
+            </tr>
+            </thead>
+            <tbody>
+            {% for token in tokens %}
+            <tr>
+                <td>
+                    <strong>{{ token.label }}</strong>
+                    <div class="small muted mono">{{ token.token_prefix }}…</div>
+                </td>
+                <td>{{ token.device_name or _("Unavailable") }} · {{ token.interface }}</td>
+                <td class="small">{{ token.scopes | join(", ") }}</td>
+                <td><span class="badge {% if token.state != 'active' %}unknown{% else %}online{% endif %}">
+                    {{ token.state | t }}
+                </span></td>
+                <td class="small">{{ token.expires_at | dt if token.expires_at else _("Never") }}</td>
+                <td class="small">{{ token.last_used_at | dt if token.last_used_at else _("Never") }}</td>
+                <td>
+                    {% if token.state == 'active' %}
+                    <form method="post" action="/settings/wireguard-api-tokens/{{ token.id }}/revoke"
+                          onsubmit="return confirm('{{ _('Revoke this API token?') }}')">
+                        <button class="btn sm danger" type="submit">{{ _("Revoke") }}</button>
+                    </form>
+                    {% endif %}
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="panel-body"><div class="empty">{{ _("No API tokens have been created.") }}</div></div>
+    {% endif %}
+    <div class="panel-body hint">
+        {{ _("The full token is never listed here. Revoke credentials that are no longer needed.") }}
+    </div>
+</div>
+{% endblock %}
