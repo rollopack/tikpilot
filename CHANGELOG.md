@@ -2,6 +2,15 @@
 
 This changelog covers the independent Tikpilot² release line.
 
+## 1.1.1 — Safer branch updates
+
+### Changed
+
+- The updater defaults to `main`, reports its source version, and asks for
+  confirmation before replacing the installed code.
+- Successful updates show the commands to restore shell-script permissions
+  and restart the panel.
+
 ## 1.1.0 — WireGuard peer M2M API
 
 ### Added

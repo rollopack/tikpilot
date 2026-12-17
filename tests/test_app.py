@@ -7416,7 +7416,8 @@ def test_update_script_protects_data_and_rolls_back():
         "скрипт умеет не оба источника: выпуск и ветку"
     assert 'REPO="rollopack/tikpilot2"' in текст
     assert "raw.githubusercontent.com/rollopack/tikpilot2/" in текст
-    assert "'User-Agent: tikpilot2'" in текст
+    assert 'WANT="main"' in текст
+    assert "releases/latest" not in текст
 
     # Синтаксис проверяем настоящим bash, если он есть: на Windows его может
     # не быть, а в CI он есть всегда
@@ -7425,6 +7426,130 @@ def test_update_script_protects_data_and_rolls_back():
         готово = subprocess.run([bash, "-n", "tools/update.sh"],
                                 capture_output=True, text=True)
         assert готово.returncode == 0, готово.stderr
+
+
+def test_update_script_defaults_to_main_without_checking_releases(tmp_path):
+    """The default update check uses the main branch, not GitHub releases."""
+    import os
+    import subprocess
+    from pathlib import Path
+
+    panel = tmp_path / "panel"
+    (panel / "app").mkdir(parents=True)
+    (panel / "app" / "main.py").write_text("", encoding="utf-8")
+    (panel / "app" / "__init__.py").write_text(
+        '__version__ = "1.0.0"\n', encoding="utf-8",
+    )
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    curl_log = tmp_path / "curl.log"
+    fake_curl = fake_bin / "curl"
+    fake_curl.write_text(
+        '#!/bin/sh\nprintf "%s\\n" "$*" >> "$UPDATE_CURL_LOG"\n'
+        'printf \'__version__ = "1.2.3"\\n\'\n',
+        encoding="utf-8",
+    )
+    fake_curl.chmod(0o755)
+
+    root = Path(__file__).resolve().parent.parent
+    env = os.environ.copy()
+    env.update({
+        "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
+        "TIKPILOT_UPDATE_COPY": "1",
+        "TIKPILOT_UPDATE_ROOT": str(panel),
+        "TIKPILOT_UPDATE_SELF": "",
+        "UPDATE_CURL_LOG": str(curl_log),
+        "LC_ALL": "C",
+    })
+    result = subprocess.run(
+        ["bash", str(root / "tools" / "update.sh"), "--check"],
+        cwd=panel, env=env, capture_output=True, text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "available: 1.2.3 (main)" in result.stdout
+    requests = curl_log.read_text(encoding="utf-8")
+    assert "https://raw.githubusercontent.com/rollopack/tikpilot2/main/app/__init__.py" \
+        in requests
+    assert "releases/latest" not in requests
+
+
+def test_update_requires_confirmation_and_prints_followup_commands(tmp_path):
+    """Updates prompt before replacing code and show permission/restart steps."""
+    import os
+    import shlex
+    import shutil
+    import subprocess
+    import tarfile
+    from pathlib import Path
+
+    if os.name != "posix":
+        pytest.skip("the updater uses /dev/tty for confirmation")
+    script = shutil.which("script")
+    if not script:
+        pytest.skip("the script command is required for terminal integration")
+
+    root = Path(__file__).resolve().parent.parent
+    panel = tmp_path / "panel"
+    (panel / "app").mkdir(parents=True)
+    (panel / "app" / "main.py").write_text("old\n", encoding="utf-8")
+    (panel / "app" / "__init__.py").write_text(
+        '__version__ = "1.1.0"\n', encoding="utf-8",
+    )
+    (panel / "requirements.txt").write_text("", encoding="utf-8")
+
+    source = tmp_path / "source"
+    (source / "app").mkdir(parents=True)
+    (source / "app" / "main.py").write_text("new\n", encoding="utf-8")
+    (source / "app" / "__init__.py").write_text(
+        '__version__ = "1.2.0"\n', encoding="utf-8",
+    )
+    (source / "requirements.txt").write_text("", encoding="utf-8")
+    archive = tmp_path / "release.tar.gz"
+    with tarfile.open(archive, "w:gz") as bundle:
+        bundle.add(source, arcname="tikpilot")
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for name in ("curl", "sudo"):
+        stub = fake_bin / name
+        stub.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        stub.chmod(0o755)
+
+    env = os.environ.copy()
+    env.update({
+        "PATH": f"{fake_bin}{os.pathsep}{env['PATH']}",
+        "TIKPILOT_UPDATE_COPY": "1",
+        "TIKPILOT_UPDATE_ROOT": str(panel),
+        "TIKPILOT_UPDATE_SELF": "",
+    })
+    unattended = subprocess.run(
+        ["/bin/bash", str(root / "tools" / "update.sh"), str(archive)],
+        cwd=panel, env=env, capture_output=True, text=True,
+        start_new_session=True,
+    )
+    assert unattended.returncode != 0
+    assert "interactive terminal is required" in unattended.stderr
+    assert (panel / "app" / "main.py").read_text(encoding="utf-8") == "old\n"
+
+    update_command = "cd -- " + shlex.quote(str(panel))
+    update_command += " && exec /bin/bash "
+    update_command += shlex.quote(str(root / "tools" / "update.sh"))
+    update_command += " " + shlex.quote(str(archive))
+    terminal_env = {**env, "SHELL": "/bin/bash"}
+    confirmed = subprocess.run(
+        [script, "-q", "-e", "-c", update_command, "/dev/null"],
+        input="yes\n", env=terminal_env, capture_output=True, text=True,
+        timeout=30,
+    )
+
+    transcript = confirmed.stdout + confirmed.stderr
+    assert confirmed.returncode == 0, transcript
+    assert "Apply this update? [y/N]" in transcript
+    assert (panel / "app" / "main.py").read_text(encoding="utf-8") == "new\n"
+    assert "chmod +x" in transcript
+    assert "sudo systemctl restart tikpilot" in transcript
 
 
 def test_untested_mark_reaches_the_form(client):
