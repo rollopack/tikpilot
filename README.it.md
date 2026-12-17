@@ -6,34 +6,49 @@
 [![licenza: GPL-3.0](https://img.shields.io/badge/licenza-GPL--3.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-Gestione indipendente di reti MikroTik: monitoraggio della flotta, operazioni
-di massa, backup più flessibili, esportazione per Winbox e due flussi distinti
-per WireGuard. Molte sezioni esistenti sono state riviste. Self-hosted, senza
-cloud e open source.
+![Social preview di Tikpilot²](docs/brand/social_preview.jpeg)
 
-Tikpilot² viene usato nell’installazione del manutentore per gestire un parco
-di circa **300 dispositivi**. È la dimensione della flotta operativa, non il
-numero di apparati di un test formale o un benchmark.
+Tikpilot² è un pannello self-hosted e open source per la gestione di flotte
+MikroTik: monitoraggio, operazioni RouterOS di massa, backup, esportazione
+Winbox e due flussi WireGuard distinti.
 
-L’interfaccia è disponibile in inglese e italiano. L’applicazione gira come
-singolo processo Python e non richiede Redis, Celery, Node.js né una fase di
-build del frontend. Non carica risorse da CDN e può funzionare in una rete senza
-accesso a Internet.
+Gira come singolo processo Python con SQLite; non richiede Redis, Celery,
+Node.js né una fase di build del frontend. L’interfaccia è in inglese e
+italiano, senza risorse di terze parti caricate a runtime.
 
-Tikpilot² è un’evoluzione indipendente di [Tikpilot di maximdr86](https://github.com/maximdr86/tikpilot).
-La gestione dei peer client WireGuard deriva da
-[rollopack/mikrotik-wireguard](https://github.com/rollopack/mikrotik-wireguard).
-Vedi [Origine, attribuzioni e licenza](#origine-attribuzioni-e-licenza).
-L’aggiornamento in-place dal Tikpilot originale dovrebbe funzionare, ma non è
-stato testato né garantito: prima fai un backup e consulta le
-[note di compatibilità (in inglese)](COMPATIBILITY.md). Una nuova installazione può
-importare l’inventario dei dispositivi da CSV, ma non la cronologia operativa.
+Tikpilot² è mantenuto indipendentemente dal progetto originale. Prima di
+aggiornare in-place da Tikpilot, fai un backup e leggi le
+[note di compatibilità (in inglese)](COMPATIBILITY.md): l’aggiornamento non è
+stato testato né garantito. Una nuova installazione può importare l’inventario
+da CSV, ma non la cronologia operativa. Vedi
+[Origine, attribuzioni e licenza](#origine-attribuzioni-e-licenza).
 
 ![Dashboard Tikpilot²](docs/screenshots/dashboard.png)
 
-*Tutte le schermate mostrano Tikpilot², inclusa la sezione WireGuard per i peer
-client. Illustrano l’interfaccia e non costituiscono un benchmark
-dell’installazione che gestisce circa 300 dispositivi.*
+| | |
+|---|---|
+| ![Dispositivi](docs/screenshots/devices.png) | ![Client connessi](docs/screenshots/clients.png) |
+| **Dispositivi.** Filtri, ricerca, ordinamento, versione RouterOS e uptime | **Client connessi.** Dispositivi collegati ai router |
+| ![Script](docs/screenshots/scripts.png) | ![Log dispositivi](docs/screenshots/logs.png) |
+| **Script.** Libreria e inventario degli script sui router | **Log dispositivi.** Syslog della flotta con filtri e regole |
+| ![Operazioni di massa](docs/screenshots/actions.png) | ![Job](docs/screenshots/jobs.png) |
+| **Operazioni di massa.** Riavvii, aggiornamenti, script e backup | **Job.** Storico con esito per dispositivo |
+| ![Dettaglio dispositivo](docs/screenshots/device.png) | ![Peer client WireGuard](docs/screenshots/wireguard-links.png) |
+| **Dispositivo.** Stato, client, latenza e perdita | **Peer client WireGuard.** Gestione dei dispositivi client sull’interfaccia WireGuard |
+
+<details>
+<summary>Altre schermate: backup, gruppi, audit, permessi, porte, servizi e WireGuard site-to-site</summary>
+
+![Backup](docs/screenshots/backups.png)
+![Gruppi](docs/screenshots/groups.png)
+![Registro audit](docs/screenshots/history.png)
+![Permessi](docs/screenshots/permissions.png)
+![Porte e servizi](docs/screenshots/device-ports.png)
+![WireGuard site-to-site](docs/screenshots/wireguard.png)
+
+</details>
+
+*Le schermate illustrano l’interfaccia; non sono un benchmark delle prestazioni.*
 
 ## Funzioni principali
 
@@ -147,8 +162,29 @@ ripristinato.
 
 ## Requisiti e installazione
 
-Python 3.10 o successivo, oppure Docker. Il server deve poter raggiungere i
-router sulla RouterOS API e, per le funzioni corrispondenti, via SSH.
+È richiesto Python 3.10 o successivo. L’immagine Docker include Python 3.12 e
+SQLite; Tikpilot gira come singolo processo e non richiede un database o una
+coda di job separati. Per la produzione usa un servizio Linux o l’immagine
+Docker fornita.
+
+Non sono pubblicati requisiti minimi di CPU o RAM: l’uso dipende dalla
+dimensione della flotta, dagli intervalli di monitoraggio, dai job concorrenti
+e dalla conservazione dei backup. In Docker, database e backup si trovano sotto
+`/data`.
+
+Esempio indicativo dell’installazione Docker del manutentore, con **quasi 400
+dispositivi**:
+
+| Misurazione | Valore osservato |
+|---|---:|
+| RAM del container | 502,8 MiB dopo 2 minuti dall’avvio; una rilevazione precedente dopo 18 ore era 632,9 MiB |
+| Immagine `tikpilot:latest` | 285 MB, secondo Docker |
+| Dati persistenti `./data` | 357 MiB, inclusi database, chiavi e almeno tre backup dei router |
+
+Il container non ha limiti espliciti di CPU o memoria. Sono valori osservati,
+non requisiti minimi, raccomandazioni o benchmark: la RAM varia con l’attività e
+lo spazio su disco con la conservazione dei backup. Il server deve poter
+raggiungere i router via RouterOS API e, per le funzioni corrispondenti, via SSH.
 
 ### Docker
 

@@ -6,21 +6,21 @@
 [![license: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
 
-Tikpilot² is an independent evolution for managing MikroTik networks: fleet monitoring, bulk operations, resilient backups, Winbox export, and two distinct WireGuard workflows. Many existing sections have also been reworked. Self-hosted and open source.
+![Tikpilot² social preview](docs/brand/social_preview.jpeg)
 
-Runs on any server with Python, as a single process. No Redis, no Celery, no
-Node.js, no frontend build step. The panel itself needs no internet access:
-nothing is loaded from third-party sites.
+Tikpilot² is a self-hosted panel for managing MikroTik fleets: monitoring,
+bulk RouterOS operations, backups, Winbox export and two WireGuard workflows.
+It runs as a single Python process with SQLite: no Redis, Celery, Node.js or
+frontend build step.
 
-The interface is available in English and Italian.
+The interface is available in English and Italian, and loads no third-party
+assets at runtime.
 
-Tikpilot² is maintained independently from the original project. See
-[Project origin and credits](#project-origin-and-credits).
-An in-place upgrade from the original Tikpilot is expected to work, but has not
-been tested or guaranteed. Back up first; see the
-[compatibility and upgrade notes](COMPATIBILITY.md). A fresh installation can
-import its device inventory from CSV, but that does not transfer operational
-history.
+Tikpilot² is maintained independently from the original project; see
+[Project origin and credits](#project-origin-and-credits). In-place upgrades
+from the original Tikpilot are untested and not guaranteed. Back up first and
+read the [compatibility notes](COMPATIBILITY.md). A fresh install can import
+device inventory from CSV, but not operational history.
 
 ![Dashboard](docs/screenshots/dashboard.png)
 
@@ -32,173 +32,54 @@ history.
 | **Scripts.** A library of commands and what actually sits on the routers | **Device log.** Syslog from the whole fleet, with filters and hiding rules |
 | ![Bulk action](docs/screenshots/actions.png) | ![Jobs](docs/screenshots/jobs.png) |
 | **One action for the whole fleet.** Reboot, upgrade, a script, a backup, an API call | **Jobs.** History with per-device success and failure counts |
-| ![Device card](docs/screenshots/device.png) | ![WireGuard](docs/screenshots/wireguard.png) |
-| **Device card.** Status, clients behind the router, latency and loss | **WireGuard.** Site-to-site hub links plus a separate client-peer manager |
-
-Device model names can be given local aliases under **Settings → Reference**.
-The original RouterOS board name remains stored unchanged; the client inventory
-Excel export uses the alias when one is defined.
-
-The WireGuard client-peer manager is derived from
-[rollopack/mikrotik-wireguard](https://github.com/rollopack/mikrotik-wireguard)
-and integrated into Tikpilot². It is separate from the existing site-to-site
-link workflow.
+| ![Device card](docs/screenshots/device.png) | ![WireGuard peer clients](docs/screenshots/wireguard-links.png) |
+| **Device card.** Status, clients behind the router, latency and loss | **WireGuard peer clients.** Manage client devices on a router's WireGuard interface |
 
 <details>
-<summary>More screenshots: backups, groups, audit log, rights, ports, services and WireGuard client peers</summary>
+<summary>More screenshots: backups, groups, audit log, rights, ports, services and site-to-site WireGuard</summary>
 
 ![Backups](docs/screenshots/backups.png)
 ![Groups](docs/screenshots/groups.png)
 ![Audit log](docs/screenshots/history.png)
 ![Rights](docs/screenshots/permissions.png)
 ![Ports and services](docs/screenshots/device-ports.png)
-![WireGuard links](docs/screenshots/wireguard-links.png)
+![Site-to-site WireGuard](docs/screenshots/wireguard.png)
 
 </details>
 
-*All screenshots show Tikpilot², including the WireGuard client-peer section.
-They illustrate the interface and are not a benchmark of the maintainer's
-300-device deployment.*
+*Screenshots illustrate the interface; they are not a performance benchmark.*
 
 ---
 
 ## What it does
 
-**Device list.** Name, address, group, RouterOS version, uptime, status, time of
-the last check. Filter by operator, model, and RouterOS version; search and sort
-the list; add devices by hand or load a CSV file. Model aliases make inventory
-and reports easier to read without changing the board name reported by RouterOS.
-
-Tikpilot² is used in the maintainer's own installation to manage a fleet of
-around **300 devices**. This describes that live deployment, not a formal
-benchmark or a claim that every model has been tested at that scale.
-
-**Winbox export.** Devices → Export Winbox downloads a Winbox 4 `.cdb` with
-all devices visible to the user, regardless of filters. Passwords are omitted
-unless explicitly selected by a user with the `devices.export_secrets`
-permission; the resulting file contains them in plain text. Groups and
-custom Winbox ports are not exported. Names, addresses, usernames and passwords
-must each fit within 255 UTF-8 bytes.
-
-**Bulk operations.** Pick devices or a whole group and run:
-
-* a status check;
-* a reboot;
-* a script that already sits on the device;
-* pasted script source;
-* a script upload without running it;
-* any RouterOS API command;
-* a command in console syntax over SSH, exactly as in Winbox, with wrapped
-  lines joined back and the current menu remembered;
-* the same with a safety net: the router rolls back to its previous
-  configuration unless the change is confirmed;
-* a backup (binary and export) downloaded to the server;
-* setting the identity;
-* a RouterOS upgrade;
-* a speed test to another site in the fleet.
-
-Everything runs in the background. You see the progress and a separate result
-for each device. A job can be cancelled, or deferred to a chosen time such as
-02:00.
-
-**Needs attention.** The first block on the dashboard: offline and flapping
-sites, packet loss, stale backups, syslog gone quiet, armed rollbacks, failed
-jobs, CPU, memory and disk pressure, open services and available updates - one
-list ordered by severity. When everything is calm, the block is not there.
-
-**Monitoring.** The panel checks availability once a minute and keeps a history
-of outages with downtime totals. It shows a fleet map, uptime percentage over a
-day, a week or a month, and a separate list of sites that keep flapping.
-
-Short drops are told apart from real outages by `MONITOR_MIN_OUTAGE`: they are
-marked as flaps, kept out of the downtime figure and out of the feed, but still
-visible as a separate count.
-
-**Link latency.** The devices ping the configured targets and their own gateway
-themselves. The graphs show a link degrading before the site actually drops.
-
-Separately, the panel pings on its own, but only the sites that did not answer
-over the API. The status answers the question "is the site working": a router
-that answers ping stays online even when the panel cannot reach its API. An
-unreachable API is a separate mark, "no API" in the list and a line on the
-card: the site is up, but commands do not reach it - the link, the tunnel or a
-service on the router. Offline means both are silent.
-
-That is the right split: driving to a site and fixing a link are different
-jobs, and downtime in a report should be about the site, not about our API.
-Switch it off with `ICMP_CHECK_ENABLED=0` and the API decides everything again.
-
-**Clients.** What is connected at the sites: name, vendor, MAC, address, port,
-VLAN and when it was last seen. Built from DHCP leases, ARP and the bridge host
-table, so it also shows boxes with hand-set addresses and which port the cable
-is in. You can see whether a client is wired or wireless, and for wireless ones
-also the network and the signal level. A comment set on the router itself is
-shown as the name.
-
-**Backups.** Files are stored on the server, searchable and downloadable.
-Backups can be fetched over SFTP, with an optional FTP fallback, and scheduled
-rules can include RouterOS sensitive values only when explicitly enabled.
-The backup page also supports bulk deletion. In Docker, backup storage can be
-mounted on a separate disk or NAS.
-
-**Winbox address book.** Export visible devices as a Winbox 4 `.cdb` file.
-Passwords are excluded unless a user with the required permission explicitly
-chooses to include them; exported credentials are plain text and must be
-protected accordingly.
-
-**WireGuard client peers.** Manage client peers independently from site-to-site
-links: Tikpilot² assigns a free tunnel address, generates keys and a required
-pre-shared key, and offers the client configuration as `.conf`, RouterOS `.rsc`
-or a QR code. The private key is shown only when the configuration is created
-or regenerated and is not stored by the panel. Search, sort and paginate peers,
-inspect handshakes and traffic, and rename, enable, disable, delete or rotate a
-peer's keys.
-
-**Console.** A tab showing what the panel is doing right now: checks, jobs,
-device errors. Lines live in memory, and passwords never reach them.
-
-**Device inventory.** The device card shows ports as tiles coloured by link
-speed and marked where PoE is on, bridges and VLANs, neighbours from the
-discovery table, the router's enabled services, and sensor readings. A
-neighbour that also lives in the panel becomes a link to its own card.
-
-Services deserve a separate mention: telnet, ftp, www without ssl, or api with
-no address restriction are flagged as risky. One forgotten site with telnet
-open is a hole, and you cannot find it by eye across a large fleet.
-The bulk **Disable insecure services** action can turn off unsafe RouterOS
-services while preserving the secure management path and verifying connectivity.
-
-Collected during the full poll, in the same session, and rendered from the
-database: the card opens instantly and still works when the site is down.
-
-The **WebFig** button comes from the same data: if `www` or `www-ssl` is
-enabled on the router, the card header links to the router's own web
-interface, on the port recorded in the inventory and over https when that is
-configured. No web service, no button. The link opens from your machine
-rather than from the panel's server, so it only gets through from wherever
-the site is reachable anyway.
-
-**Device logs.** The panel receives syslog over UDP and TCP itself and keeps
-the lines next to everything else: a line is tied to its site right away, and
-you can jump from it to that device. Filters by text, site, severity and topic,
-a live feed that loads older lines as you scroll, and a text export.
-
-Rules decide what happens to a line: highlight it in one of nine colours, hide
-it (still in the database, brought back by a checkbox), or do not store it at
-all. The second is for what irritates the eye, the third for what is not worth
-keeping. The panel's own API logins come with a ready made hide rule, switched
-off.
-
-**On a phone.** The panel can be added to the home screen and opens like an
-app: no address bar, its own icon, a bottom tab bar within thumb reach and
-padding around the notch. Nothing to install, it is still a web page: Safari,
-Share, Add to Home Screen.
-
-**Audit log.** Who did what and when.
-
-**Security.** Login and password to get in. Administrator passwords are hashed
-(bcrypt), device passwords are encrypted (Fernet). After a few failed login
-attempts the address gets a pause that grows with every excess.
+- **Fleet inventory:** searchable device list, RouterOS status and versions,
+  model aliases, connected clients, ports, VLANs, neighbours and sensors. Risky
+  services are flagged; a bulk action can disable them safely.
+- **Monitoring:** minute-by-minute availability checks, outage history, uptime,
+  latency, packet loss and interface traffic. The dashboard highlights offline
+  sites, stale backups, failed jobs, resource pressure and security issues.
+- **Alerts:** configurable thresholds with hold times and optional Telegram
+  digests. API reachability is shown separately from whether the site itself is
+  online.
+- **Bulk operations:** scripts, API and SSH commands, backups, reboots, RouterOS
+  upgrades and site-to-site speed tests. Jobs run in the background, report
+  per-device results and can be scheduled or cancelled; risky changes can use a
+  rollback safeguard.
+- **Backups and reports:** searchable backups over SFTP (with optional FTP
+  fallback), scheduled retention, configuration search, printable availability
+  reports and CSV exports.
+- **WireGuard:** router-to-router hub links and a separate client-peer manager.
+- **Device details and logs:** connected clients, interface and sensor data,
+  WebFig links, live syslog filters and an audit history.
+- **Access:** per-user permissions scoped to groups and devices, plus public
+  status pages for selected groups.
+- **Winbox 4 export:** downloads a `.cdb` address book. Passwords are excluded
+  unless a permitted user explicitly includes them; exported passwords are
+  plaintext.
+- **Security and mobile:** administrator passwords are hashed, device passwords
+  encrypted, failed logins trigger an increasing pause, and the responsive
+  interface can be added to a phone's home screen.
 
 ---
 
@@ -228,28 +109,26 @@ or download it only to the intended device, and treat QR codes like credentials.
 
 ## What you need to run it
 
-The resource figures below are inherited reference measurements from an upstream
-installation with 50 devices. They are not a benchmark of Tikpilot² or of the
-maintainer's current 300-device deployment.
+Python 3.10 or newer is required. The Docker image bundles Python 3.12 and
+SQLite; Tikpilot runs as one process and needs no separate database or job-queue
+service. For production, use a Linux service or the provided Docker image.
 
-| Resource | Minimum | Recommended |
-|---|---|---|
-| CPU | 1 core | 2 cores |
-| RAM | 512 MB | 1 GB |
-| Disk | 2 GB | 10 GB and up if you keep backups |
-| Python | 3.10 | 3.12 |
-| OS | anything with systemd | Ubuntu 22.04 or 24.04 LTS |
+There is no published minimum CPU or RAM: actual use depends on fleet size,
+polling intervals, concurrent jobs and backup retention. Backups and the
+database live under `/data` in Docker, so provision disk space for the history
+and copies you intend to keep.
 
-The panel uses 57 MiB of memory at startup and 62 MiB with fifty devices. The
-install including the virtualenv takes 72 MiB. The database grows by about
-1.6 MiB per day and then stops: old rows are pruned automatically.
+As a point-in-time example, the maintainer's Docker deployment manages **nearly
+400 devices**:
 
-Backups take the most space. A hAP ac lite copy is 80 to 150 KiB, a text export
-15 to 60 KiB. On the 49-site reference fleet, seven daily copies took roughly
-67 MiB.
+| Measurement | Observed value |
+|---|---:|
+| Container RAM | 500 MiB |
+| `tikpilot:latest` image | 285 MB |
+| Persistent `./data` | 357 MiB, including the database and at least three router backups |
 
-A VM with one core and one gigabyte of RAM is plenty. The bottleneck is not the
-server, it is the links to the sites.
+These are observations, not minimum requirements, recommendations or a capacity benchmark; memory varies
+with activity and disk use with backup retention.
 
 ---
 
