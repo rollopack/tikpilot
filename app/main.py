@@ -20,6 +20,7 @@ from .auth import Forbidden, RedirectException, read_session, redirect_exception
 from .config import BASE_DIR, settings
 from . import activity
 from .database import init_db
+from .wireguard_api_tokens import ensure_schema as ensure_wireguard_api_schema
 from .netguard import TrustedProxyScheme
 from .routes.deps import LANG_COOKIE, resolve_lang
 from .routes import (
@@ -27,6 +28,7 @@ from .routes import (
     auth_routes, backups, clients, devices, groups, jobs, pages, public,
     snippets as snippet_routes, syslog as syslog_routes,
     terminal as terminal_routes, visits, wireguard, wireguard_peers,
+    wireguard_api,
 )
 
 logging.basicConfig(
@@ -61,6 +63,7 @@ def _self_check() -> None:
 async def lifespan(_app: FastAPI):
     """Initialize the database and background workers; stop them on shutdown."""
     init_db()
+    ensure_wireguard_api_schema()
     _self_check()
     # Suggested log rules are installed disabled and only once: people decide
     # whether to hide log entries. Install them before the receiver starts so
@@ -176,7 +179,12 @@ async def screenshot_mode(request: Request, call_next):
     middleware because they are saved rather than displayed in the browser.
     """
     response = await call_next(request)
-    if not demo.enabled(request) or request.url.path.startswith("/static"):
+    if (not demo.enabled(request) or request.url.path.startswith("/static")
+            or request.url.path == "/src/public-api.php"
+            or (
+                request.url.path == "/settings/wireguard-api-tokens"
+                and request.method == "POST"
+            )):
         return response
 
     kind = response.headers.get("content-type", "")
@@ -198,7 +206,8 @@ async def screenshot_mode(request: Request, call_next):
                     headers=headers, media_type=kind)
 
 
-# Router registration order does not matter; their paths do not overlap.
+# Register the nested API-token settings page before the generic settings tab route.
+app.include_router(wireguard_api.router)
 app.include_router(auth_routes.router)
 app.include_router(pages.router)
 app.include_router(devices.router)

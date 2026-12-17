@@ -10352,6 +10352,386 @@ def test_wireguard_peer_client_psk_is_preserved_when_regenerating_client_key(cli
     assert peer["preshared-key"] == psk
 
 
+def _wireguard_m2m_token(client, device_id, interface="wg-hub",
+                         scopes=None):
+    from app.wireguard_api_tokens import create_token
+
+    return create_token(
+        label="API test",
+        device_id=device_id,
+        interface=interface,
+        scopes=scopes or {
+            "check_peer", "create_peer", "regenerate_peer",
+            "delete_peer", "toggle_peer",
+        },
+        expires_days=30,
+        created_by="admin",
+    )
+
+
+def test_wireguard_m2m_matches_manager_peer_lifecycle_contract(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-m2m-contract")
+    token = _wireguard_m2m_token(client, device_id)
+    headers = {"Authorization": f"Bearer {token}"}
+    url = "https://testserver/src/public-api.php"
+
+    created = client.post(
+        f"{url}?action=create_peer",
+        headers=headers,
+        json={"name": "M2M client"},
+    )
+
+    assert created.status_code == 200, created.text
+    body = created.json()
+    assert body["success"] is True
+    peer_data = body["peer"]
+    assert set(peer_data) >= {
+        ".id", "name", "ip", "public_key", "private_key", "config", "script",
+    }
+    assert peer_data["name"] == "M2M client"
+    assert peer_data["ip"] == "10.30.0.2"
+    assert "server" not in peer_data
+    assert "server_key" not in peer_data
+    assert "PresharedKey = " in peer_data["config"]
+    assert "preshared-key=" in peer_data["script"]
+    assert "preshared_key" not in peer_data
+    assert created.headers["cache-control"] == "no-store"
+    old_private = peer_data["private_key"]
+    old_psk = re.search(r"^PresharedKey = (.+)$", peer_data["config"], re.MULTILINE).group(1)
+
+    checked = client.get(
+        f"{url}?action=check_peer&name=M2M%20client",
+        headers=headers,
+    )
+    assert checked.status_code == 200, checked.text
+    assert checked.json() == {
+        "success": True, "exists": True,
+        "peer": {"name": "M2M client", "ip": "10.30.0.2"},
+    }
+    missing_peer = client.get(
+        f"{url}?action=check_peer&name=not-present",
+        headers=headers,
+    )
+    assert missing_peer.json() == {
+        "success": True, "exists": False, "peer": None,
+    }
+
+    duplicate = client.post(
+        f"{url}?action=create_peer",
+        headers=headers,
+        json={"name": "m2m CLIENT"},
+    )
+    assert duplicate.status_code == 200
+    assert duplicate.json()["success"] is False
+    assert "already exists" in duplicate.json()["error"]
+
+    regenerated = client.post(
+        f"{url}?action=regenerate_peer",
+        headers=headers,
+        json={"name": "M2M client"},
+    )
+    assert regenerated.status_code == 200, regenerated.text
+    replacement = regenerated.json()["peer"]
+    new_psk = re.search(
+        r"^PresharedKey = (.+)$", replacement["config"], re.MULTILINE,
+    ).group(1)
+    assert replacement["ip"] == peer_data["ip"]
+    assert replacement["private_key"] != old_private
+    assert new_psk != old_psk
+
+    toggled = client.post(
+        f"{url}?action=toggle_peer",
+        headers=headers,
+        json={"name": "M2M client", "disabled": True},
+    )
+    assert toggled.status_code == 200, toggled.text
+    assert toggled.json() == {
+        "success": True,
+        "peer": {"name": "M2M client", "ip": "10.30.0.2", "disabled": True},
+    }
+
+    reactivated = client.post(
+        f"{url}?action=toggle_peer",
+        headers=headers,
+        json={"name": "M2M client", "disabled": "off"},
+    )
+    assert reactivated.status_code == 200, reactivated.text
+    assert reactivated.json()["peer"]["disabled"] is False
+
+    deleted = client.post(
+        f"{url}?action=delete_peer",
+        headers=headers,
+        json={"name": "M2M client"},
+    )
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json() == {
+        "success": True,
+        "deleted": {"name": "M2M client", "ip": "10.30.0.2"},
+    }
+    missing_delete = client.post(
+        f"{url}?action=delete_peer",
+        headers=headers,
+        json={"name": "M2M client"},
+    )
+    assert missing_delete.status_code == 200
+    assert missing_delete.json() == {
+        "success": False,
+        "error": "A peer with name 'M2M client' was not found.",
+    }
+
+
+def test_wireguard_m2m_requires_bearer_and_rejects_server_selector(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-m2m-auth")
+    token = _wireguard_m2m_token(client, device_id)
+    url = "https://testserver/src/public-api.php"
+
+    plain_http = client.post("/src/public-api.php?action=create_peer",
+                             json={"name": "No token"})
+    assert plain_http.status_code == 426
+    assert plain_http.json() == {"success": False, "error": "HTTPS is required."}
+
+    missing = client.post(f"{url}?action=create_peer", json={"name": "No token"})
+    assert missing.status_code == 401
+    assert missing.json() == {"success": False, "error": "Unauthorized"}
+
+    invalid = client.get(
+        f"{url}?action=check_peer&name=Nope",
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+    assert invalid.status_code == 401
+    assert invalid.json() == {"success": False, "error": "Unauthorized"}
+
+    server_parameter = client.post(
+        f"{url}?action=create_peer&server=not-configured",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"name": "No fallback"},
+    )
+    assert server_parameter.status_code == 400
+    assert server_parameter.json() == {
+        "success": False,
+        "error": "The server parameter is not supported; this token targets one router interface.",
+    }
+    server_in_body = client.post(
+        f"{url}?action=create_peer",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"name": "No fallback", "server": "not-configured"},
+    )
+    assert server_in_body.status_code == 400
+    assert server_in_body.json() == server_parameter.json()
+    assert not any(peer.get("name") == "No fallback" for peer in router.wg_peers)
+
+    malformed = client.post(
+        f"{url}?action=create_peer",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/json",
+        },
+        content="{",
+    )
+    assert malformed.status_code == 200
+    assert malformed.json() == {"success": False, "error": "Invalid JSON body"}
+
+    invalid_toggle = client.post(
+        f"{url}?action=toggle_peer",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"name": "unknown", "disabled": "yes"},
+    )
+    assert invalid_toggle.status_code == 400
+    assert invalid_toggle.json() == {
+        "success": False, "error": "Invalid disabled value.",
+    }
+    control_name = client.post(
+        f"{url}?action=create_peer",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"name": "bad\nname"},
+    )
+    assert control_name.status_code == 200
+    assert control_name.json() == {
+        "success": False,
+        "error": "Peer name contains unsupported control characters.",
+    }
+
+
+def test_wireguard_m2m_is_not_rewritten_by_screenshot_mode(client, router):
+    device_id = _wireguard_peer_device(client, router, "wg-m2m-demo")
+    token = _wireguard_m2m_token(client, device_id)
+    client.post("/demo/on", data={"next": "/settings"}, follow_redirects=False)
+    try:
+        response = client.post(
+            "https://testserver/src/public-api.php?action=create_peer",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"name": "Demo-safe peer"},
+        )
+        assert response.status_code == 200, response.text
+        peer = response.json()["peer"]
+        assert f"PrivateKey = {peer['private_key']}" in peer["config"]
+        assert peer["private_key"] not in str(router.wg_peers)
+    finally:
+        client.post("/demo/off", data={"next": "/settings"}, follow_redirects=False)
+
+
+def test_wireguard_api_tokens_are_one_time_hashed_scoped_and_revocable(client, router):
+    import hashlib
+
+    from app.database import query, query_one
+
+    device_id = _wireguard_peer_device(client, router, "wg-m2m-token-admin")
+    target = f"{device_id}:wg-hub"
+    plain_page = client.get("/settings/wireguard-api-tokens")
+    assert plain_page.status_code == 200
+    page = client.get("https://testserver/settings/wireguard-api-tokens")
+    assert page.status_code == 200
+    assert re.search(
+        r'<input id="wg-api-label" name="label" type="text"', page.text,
+    )
+    assert 'name="server_key"' not in page.text
+    assert "Server key" not in page.text
+
+    plain_http = client.post("/settings/wireguard-api-tokens", data={
+        "label": "insecure issuance",
+        "target": target,
+        "expires_days": "30",
+        "scopes": ["create_peer"],
+    })
+    assert plain_http.status_code == 426
+    assert query_one(
+        "SELECT id FROM wg_api_tokens WHERE label=?", ("insecure issuance",),
+    ) is None
+
+    created = client.post("https://testserver/settings/wireguard-api-tokens", data={
+        "label": "customer automation",
+        "target": target,
+        "expires_days": "30",
+        "scopes": ["check_peer", "create_peer"],
+    })
+
+    assert created.status_code == 200, created.text
+    assert created.headers["cache-control"] == "no-store"
+    match = re.search(
+        r'id="fresh-wg-api-token"[^>]*value="([^"]+)"', created.text,
+    )
+    assert match is not None
+    raw_token = match.group(1)
+    row = query_one(
+        "SELECT token_hash,token_prefix,scopes FROM wg_api_tokens WHERE label=?",
+        ("customer automation",),
+    )
+    assert row["token_hash"] == hashlib.sha256(raw_token.encode()).hexdigest()
+    assert raw_token not in str(dict(row))
+    assert row["token_prefix"] == raw_token[:13]
+    assert set(row["scopes"].split(",")) == {"check_peer", "create_peer"}
+    assert raw_token not in str([
+        dict(entry) for entry in query("SELECT * FROM audit_log")
+    ])
+
+    listing = client.get("https://testserver/settings/wireguard-api-tokens")
+    assert listing.status_code == 200
+    assert raw_token not in listing.text
+    plain_listing = client.get("/settings/wireguard-api-tokens")
+    assert plain_listing.status_code == 200
+    assert raw_token not in plain_listing.text
+    assert "Optional server key" not in listing.text
+    assert row["token_prefix"] in listing.text
+
+    denied_action = client.post(
+        "https://testserver/src/public-api.php?action=delete_peer",
+        headers={"Authorization": f"Bearer {raw_token}"},
+        json={"name": "anything"},
+    )
+    assert denied_action.status_code == 403
+    assert denied_action.json() == {
+        "success": False, "error": "Insufficient permissions",
+    }
+
+    _make_user(client, "wg-token-manager", ["settings.view"])
+    with _as("wg-token-manager") as limited:
+        assert limited.get(
+            "https://testserver/settings/wireguard-api-tokens",
+        ).status_code == 403
+        assert limited.post("https://testserver/settings/wireguard-api-tokens", data={
+            "label": "not allowed",
+            "target": target,
+            "expires_days": "30",
+            "scopes": ["create_peer"],
+        }).status_code == 403
+
+    token_id = query_one(
+        "SELECT id FROM wg_api_tokens WHERE label=?",
+        ("customer automation",),
+    )["id"]
+    revoked = client.post(
+        f"https://testserver/settings/wireguard-api-tokens/{token_id}/revoke",
+    )
+    assert revoked.status_code == 200, revoked.text
+    rejected = client.get(
+        "https://testserver/src/public-api.php?action=check_peer&name=anything",
+        headers={"Authorization": f"Bearer {raw_token}"},
+    )
+    assert rejected.status_code == 401
+    assert rejected.json() == {"success": False, "error": "Unauthorized"}
+
+    from app.wireguard_api_tokens import create_token
+
+    expired_token = create_token(
+        label="expired automation",
+        device_id=device_id,
+        interface="wg-hub",
+        scopes={"check_peer"},
+        expires_days=30,
+        created_by="admin",
+    )
+    token_id = query_one(
+        "SELECT id FROM wg_api_tokens WHERE label=?",
+        ("expired automation",),
+    )["id"]
+    from app.database import execute
+
+    execute(
+        "UPDATE wg_api_tokens SET expires_at='2000-01-01 00:00:00' WHERE id=?",
+        (token_id,),
+    )
+    expired = client.get(
+        "https://testserver/src/public-api.php?action=check_peer&name=anything",
+        headers={"Authorization": f"Bearer {expired_token}"},
+    )
+    assert expired.status_code == 401
+    assert expired.json() == {"success": False, "error": "Unauthorized"}
+
+
+def test_wireguard_api_token_can_have_no_expiration(client, router):
+    from app.database import query_one
+
+    device_id = _wireguard_peer_device(client, router, "wg-m2m-no-expiry")
+    response = client.post("https://testserver/settings/wireguard-api-tokens", data={
+        "label": "long-lived integration",
+        "target": f"{device_id}:wg-hub",
+        "expires_days": "never",
+        "scopes": ["check_peer"],
+    })
+
+    assert response.status_code == 200, response.text
+    assert 'value="never"' in response.text
+    match = re.search(
+        r'id="fresh-wg-api-token"[^>]*value="([^"]+)"', response.text,
+    )
+    assert match is not None
+    raw_token = match.group(1)
+    row = query_one(
+        "SELECT expires_at FROM wg_api_tokens WHERE label=?",
+        ("long-lived integration",),
+    )
+    assert row["expires_at"] is None
+
+    checked = client.get(
+        "https://testserver/src/public-api.php?action=check_peer&name=not-present",
+        headers={"Authorization": f"Bearer {raw_token}"},
+    )
+    assert checked.status_code == 200, checked.text
+    assert checked.json() == {
+        "success": True, "exists": False, "peer": None,
+    }
+
+
 def test_wireguard_peer_client_psk_cannot_be_disabled(client, router):
     device_id = _wireguard_peer_device(client, router, "wg-peer-psk-invalid")
 

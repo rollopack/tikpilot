@@ -105,6 +105,12 @@ interface.
 The client configuration is sensitive: it contains private key material. Copy
 or download it only to the intended device, and treat QR codes like credentials.
 
+External clients can use the Bearer-authenticated, WireGuard Manager-compatible
+peer API. Each token is bound to one router interface; create one token per
+target under **Settings → WireGuard API**. See the
+[M2M API guide](docs/wireguard-m2m-api.md) for actions, request/response
+examples, expiry and revocation.
+
 ---
 
 ## What you need to run it

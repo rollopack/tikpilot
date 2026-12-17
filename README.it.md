@@ -103,6 +103,11 @@ dall’inventario. L’endpoint pubblico si configura per router e interfaccia.
 La configurazione client contiene materiale segreto: trasferisci il file o il
 QR solo al dispositivo previsto e trattalo come una credenziale.
 
+I client esterni possono usare l’API peer compatibile con WireGuard Manager,
+protetta da Bearer token. Ogni token è vincolato a un’interfaccia router; creane
+uno per ogni destinazione in **Impostazioni → API WireGuard**. Consulta la
+[guida API M2M](docs/wireguard-m2m-api.md) per azioni, esempi, scadenza e revoca.
+
 ### WireGuard: collegamenti tra sedi
 
 La sezione **Site-to-site WireGuard** crea collegamenti hub-and-spoke tra
