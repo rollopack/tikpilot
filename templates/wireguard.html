@@ -42,7 +42,7 @@
 
 {% else %}
 
-<!-- ------------------------------------------------------------- настройки -->
+<!-- ------------------------------------------------------------ settings -->
 <div class="panel">
     <h2>Hub
         <span class="h2-extra muted">
@@ -135,7 +135,7 @@
     </div>
 </div>
 
-<!-- ----------------------------------------------------------------- линки -->
+<!-- ------------------------------------------------------------------ links -->
 <div class="panel">
     <h2>Links
         <span class="h2-extra muted">{{ links | length }} on interface {{ hub.interface or '—' }}</span>
@@ -172,8 +172,20 @@
                     <td class="nowrap small muted" data-sort="{{ l.traffic_key }}">↓ {{ l.rx | size }} · ↑ {{ l.tx | size }}</td>
                     <td class="nowrap">
                         {% if l.ours %}
-                        <button class="btn sm" data-wg-script="{{ l.name }}">Config</button>
-                        <button class="btn sm danger" data-wg-remove="{{ l.name }}">Delete</button>
+                        <button class="btn sm btn-icon" type="button" data-wg-script="{{ l.name }}"
+                                aria-label="{{ _('Config') }} {{ l.name }}"
+                                title="{{ _('Config') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-config"/>
+                            </svg>
+                        </button>
+                        <button class="btn sm btn-icon danger" type="button" data-wg-remove="{{ l.name }}"
+                                aria-label="{{ _('Delete') }} {{ l.name }}"
+                                title="{{ _('Delete') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-trash"/>
+                            </svg>
+                        </button>
                         {% endif %}
                     </td>
                 </tr>
@@ -186,7 +198,7 @@
     {% endif %}
 </div>
 
-<!-- ------------------------------------------------------------ новый линк -->
+<!-- --------------------------------------------------------------- new link -->
 <div class="panel">
     <h2>New link</h2>
     <div class="panel-body">
@@ -229,7 +241,7 @@
     </div>
 </div>
 
-<!-- -------------------------------------------------------------- маршруты -->
+<!-- --------------------------------------------------------------- routes -->
 <div class="panel">
     <h2>Routes
         <span class="h2-extra muted">through the tunnel interface, tagged by the panel</span>
@@ -245,7 +257,14 @@
                     <td class="mono small">{{ r.gateway }}</td>
                     <td class="small muted">{{ r.comment }}</td>
                     <td class="nowrap">
-                        <button class="btn sm danger" data-wg-route="{{ r['.id'] }}">×</button>
+                <button class="btn sm btn-icon danger" type="button"
+                        data-wg-route="{{ r['.id'] }}"
+                        aria-label="{{ _('Delete') }} {{ r['.id'] }}"
+                        title="{{ _('Delete') }}">
+                    <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                        <use href="#i-trash"/>
+                    </svg>
+                </button>
                     </td>
                 </tr>
             {% endfor %}
@@ -269,9 +288,9 @@
             <input type="text" id="wg-route" placeholder="10.30.0.0/24" style="width:190px">
             <select id="wg-route-gw" style="width:auto">
                 <option value="">gateway</option>
-                {# По адресу, а не по свежести связи: в списке адресов ищут
-                   глазами нужный, и порядок должен быть предсказуемым.
-                   Сортировка по числу, иначе 10.8.0.9 встанет после .10 #}
+                {# Sort by address rather than handshake freshness so people
+                   can scan the list predictably. Compare addresses numerically
+                   so 10.8.0.9 appears before 10.8.0.10. #}
                 {% for l in links | selectattr('ours') | selectattr('tunnel_ip')
                                   | sort(attribute='tunnel_key') %}
                     <option value="{{ l.tunnel_ip }}">{{ l.tunnel_ip }} · {{ l.name }}</option>
@@ -279,9 +298,8 @@
             </select>
             <button class="btn" onclick="wgAddRoute({{ hub_id }})">Add route</button>
         </div>
-        {# Было объяснение, почему allowed-address не заменяет маршрут и почему
-           шлюзом ставится адрес споука. Это защита нашего решения перед тем,
-           кто ни в чём нас не обвинял #}
+        {# Explain why allowed-address does not replace a route and why the
+           spoke address is used as the gateway. #}
         <div class="hint" style="margin-top:8px">
             The panel creates routes to the networks behind the tunnel itself when a link
             is made. Add one by hand here if a network appeared later.
@@ -289,7 +307,7 @@
     </div>
 </div>
 
-<!-- --------------------------------------------- окно с конфигурацией споука -->
+<!-- ----------------------------------------------- spoke configuration dialog -->
 <div class="modal-backdrop" id="wg-config-modal">
     <div class="modal wide">
         <header>

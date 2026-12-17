@@ -1,5 +1,5 @@
-{# Строки таблицы устройств. Отдаются отдельно, чтобы обновлять список
-   без перезагрузки страницы (фильтры, поиск, после правок). #}
+{# Device table rows are rendered separately so filters, search, and edits can
+   refresh the list without reloading the page. #}
 {% if devices %}
     {% for d in devices %}
     <tr class="device-row">
@@ -26,23 +26,24 @@
                 <span class="badge tag-{{ d.group_color or 'slate' }}">{{ d.group_name | t }}</span>
             {% else %}<span class="muted small">—</span>{% endif %}
         </td>
-        {# Модель отдельной колонкой, а архитектура подписью под ней: вопрос
-           «что там за коробка» задают чаще, чем «какой у неё процессор»,
-           а вместе они отвечают ещё и на «подойдёт ли ей эта прошивка». #}
+        {# Keep the model prominent and show the architecture beneath it: people
+           ask what the device is before asking which processor it uses, and
+           both help determine firmware compatibility. #}
         <td class="nowrap">
             {% if d.board_name %}
                 {{ d.board_name | model_alias }}
                 {% if d.architecture %}<div class="small muted mono">{{ d.architecture }}</div>{% endif %}
             {% else %}<span class="muted small">—</span>{% endif %}
         </td>
-        {# Оператор: чей канал у точки. Первый вопрос при падении не
-           «что с роутером», а «чей провайдер лежит». Подпись под именем
-           говорит, откуда сведения: с модема, из реестра или руками #}
+        {# The operator identifies the site's provider. When a site goes down,
+           the first question is often whose connection failed. The detail
+           shows whether the information came from a modem, a registry, or a
+           person. #}
         <td class="nowrap">
             {% if d.operator %}
-                {# Цветная метка, а не логотип: логотипы операторов это чужие
-                   товарные знаки, и в репозитории под MIT им не место.
-                   Цвет узнаётся в списке ничуть не хуже #}
+                {# Use a colored label rather than provider logos, which are
+                   third-party trademarks. Color remains easy to scan in the
+                   list. #}
                 {% set color = d.operator | operator_color %}
                 {% if color %}
                     <span class="badge tag-{{ color }}">{{ d.operator | t }}</span>
@@ -53,9 +54,8 @@
                     <div class="small muted">{{ d.operator_detail }}</div>
                 {% endif %}
             {% elif d.operator_detail %}
-                {# Причина вместо молчаливого прочерка: пустая клетка
-                   выглядит как сломанная возможность, а тут видно,
-                   что именно мешает узнать оператора #}
+                {# Explain why the operator could not be identified instead of
+                   leaving a blank cell that might look like a broken feature. #}
                 <span class="muted small" title="{{ d.operator_detail }}">{{ _("not identified") }}</span>
             {% else %}<span class="muted small">—</span>{% endif %}
         </td>
@@ -94,15 +94,16 @@
         <td class="nowrap" data-sort="{{ d.status | status_rank }}">
             {% if d.status == 'online' %}
                 <span class="badge online"><span class="led"></span>{{ _("online") }}</span>
-                {# Точка на связи, но панель ею не управляет: пинг доходит,
-                   API нет. Это не падение площадки, а проблема канала или
-                   сервиса, и в списке она должна выглядеть иначе. #}
+                {# The device responds to ping but its API is unavailable. This
+                   is a service or network issue, not a fully offline site, so
+                   show it as a separate condition. #}
                 {% if (d.api_ok is not none and not d.api_ok) or d.fail_streak %}
                 <div class="device-status-notes">
                     {% if d.api_ok is not none and not d.api_ok %}
                         <span class="badge pending" title="{{ d.last_error | t }}">{{ _("API unavailable") }}</span>
                     {% endif %}
-                    {# Промахи есть, но порога ещё не достигли — точка под подозрением #}
+                    {# The device has missed checks but has not reached the
+                       failure threshold yet. #}
                     {% if d.fail_streak %}
                         <span class="badge pending" title="{{ d.last_error | t }}">{{ _("not responding %(p0)s×", p0=d.fail_streak) }}</span>
                     {% endif %}
@@ -116,10 +117,20 @@
             {% endif %}
         </td>
         <td class="nowrap">
-            {# Имя передаётся через data-атрибут: любые кавычки в названии безопасны #}
-            <button class="btn sm" data-edit-device="{{ d.id }}">Edit</button>
-            <button class="btn sm danger" data-delete-device="{{ d.id }}" data-name="{{ d.name }}"
-                    title="Remove from Tikpilot²">×</button>
+            {# Pass names through data attributes so quotes remain safe. #}
+            <button class="btn sm btn-icon" data-edit-device="{{ d.id }}"
+                    aria-label="{{ _('Edit') }} {{ d.name }}" title="{{ _('Edit') }}">
+                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M12 20h9"/>
+                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+                </svg>
+            </button>
+            <button class="btn sm btn-icon danger" data-delete-device="{{ d.id }}" data-name="{{ d.name }}"
+                    aria-label="{{ _('Delete') }} {{ d.name }}" title="{{ _('Remove from Tikpilot²') }}">
+                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <use href="#i-trash"/>
+                </svg>
+            </button>
         </td>
     </tr>
     {% endfor %}

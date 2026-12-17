@@ -81,16 +81,16 @@
         {% for c in clients %}
             <tr>
                 <td>
-                    {# Порядок неслучаен: своя подпись важнее комментария
-                       на роутере, а тот важнее имени, которое устройство
-                       сообщает о себе само. Комментарий писал человек. #}
+                    {# Prefer the panel label, then the router comment, then the
+                       hostname reported by the device. A router comment was
+                       written by a person and is usually more useful. #}
                     {% set title = c.label or c.comment or c.hostname %}
                     <strong>{{ title or ('no name' | t) }}</strong>
                     {% if c.label %}<span class="badge">custom label</span>{% endif %}
                     {% if not c.label and c.comment %}<span class="badge" title="A comment set on the router itself">from router</span>{% endif %}
                     {% if not c.dynamic %}<span class="badge" title="The address is reserved for this MAC">reserved</span>{% endif %}
-                    {# Остальные имена показываем ниже, чтобы ни одно
-                       не потерялось: искать будут по любому из них #}
+                    {# Show alternate names below so searches can match any of
+                       them without hiding useful details. #}
                     {% if c.comment and c.comment != title %}<div class="small">{{ c.comment }}</div>{% endif %}
                     {% if c.hostname and c.hostname != title %}<div class="small muted">{{ c.hostname }}</div>{% endif %}
                     <div class="small muted">{{ c.vendor | t or '—' }}</div>
@@ -115,7 +115,14 @@
                 </td>
                 <td class="nowrap">
                     <button class="btn sm" onclick="labelClient({{ c.id }}, '{{ c.label }}')">Label</button>
-                    <button class="btn sm danger" onclick="forgetClient({{ c.id }})">×</button>
+                    <button class="btn sm btn-icon danger" type="button"
+                            onclick="forgetClient({{ c.id }})"
+                            aria-label="{{ _('Forget') }} {{ title or c.mac }}"
+                            title="{{ _('Forget') }}">
+                        <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <use href="#i-trash"/>
+                        </svg>
+                    </button>
                 </td>
             </tr>
         {% else %}
@@ -133,9 +140,8 @@
 <div class="hint">Showing the first thousand rows. Narrow the search to see the rest.</div>
 {% endif %}
 
-{# Было втрое длиннее: как данные сливаются по MAC, почему в списке нет
-   самого роутера, почему в колонке «порт» не пишется bridge. Всё это про
-   наши внутренности, а не про работу человека #}
+{# Keep this explanation focused on the information useful to the person,
+   rather than implementation details such as MAC merging or bridge ports. #}
 <div class="hint">
     Collected from the router during a full poll every {{ full_minutes }} minutes:
     DHCP leases, ARP, the bridge table, and wireless clients.
@@ -149,8 +155,7 @@
 {% block scripts %}
 <script>
     async function collectClients() {
-        // Выбрана точка, значит опрашиваем только её: обход всего парка
-        // ради одной площадки это минуты ожидания на ровном месте
+        // Poll only the selected site instead of waiting for a full fleet scan.
         const only = document.getElementById('cl-device').value;
         toast(only ? T('Polling the site') : T('Polling the sites, this takes a while'), '');
         try {
@@ -171,7 +176,7 @@
         } catch (err) { toast(err.message, 'error'); }
     }
 
-    /** Забыть всех, кто попал под текущие фильтры. */
+    /** Forget every client matching the current filters. */
     async function forgetAll() {
         const params = new URLSearchParams(window.location.search);
         const filtered = params.toString().length > 0;

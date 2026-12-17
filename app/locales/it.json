@@ -1751,6 +1751,7 @@
   "Changed places are shown with the lines around them. Green was added, red was removed.": "Vengono mostrate le parti modificate insieme alle righe adiacenti. In verde gli elementi aggiunti, in rosso quelli rimossi.",
   "Changes apply to local mappings and are saved separately from the built-in reference.": "Le modifiche vengono applicate alle corrispondenze locali e salvate separatamente dal repertorio integrato.",
   "Changes</a>": "Modifiche</a>",
+  "Changes": "Modifiche",
   "Channel": "Canale",
   "Channel: %(p0)s": "Canale: %(p0)s",
   "Chat": "Chat",

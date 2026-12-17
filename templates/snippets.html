@@ -16,7 +16,7 @@
     </div>
 </div>
 
-<!-- --------------------------------------------------------------- библиотека -->
+<!-- --------------------------------------------------------------- library -->
 <div class="panel">
     <h2>{{ _("Library") }}
         <span class="h2-extra muted">{{ _("records: %(p0)s", p0=snippets | length) }}</span>
@@ -42,9 +42,9 @@
                         <div class="small muted">{{ _("updated %(p0)s", p0=s.updated_at | dt_short) }}</div>
                     </td>
                     <td class="mono small">
-                        {# Имён обычно два: скрипт и расписание, которое его
-                           запускает. Оба нужны, иначе панель считает своё же
-                           расписание заведённым мимо неё #}
+                        {# There are usually two names: the script and the
+                           scheduler that runs it. Both are needed so the panel
+                           recognizes its own scheduler. #}
                         {% for m in s.marker.split(',') if m.strip() %}
                             <div>{{ m.strip() }}</div>
                         {% else %}
@@ -52,9 +52,8 @@
                         {% endfor %}
                     </td>
                     <td>
-                        {# «Нигде не найдено» и «нечего искать» это разные ответы,
-                           и путать их нельзя: второе означает, что счётчик
-                           просто не настроен. #}
+                        {# "Found nowhere" and "nothing to search for" differ:
+                           the latter means no marker is configured. #}
                         {% if not s.marker %}
                             <span class="muted small">unknown</span>
                         {% elif s.devices %}
@@ -62,9 +61,9 @@
                                 {{ s.devices | length }}
                                 {{ s.devices | length | plural('site', 'sites', 'sites') }}
                             </a>
-                            {# Имена сразу, а не только счётчик: список по клику
-                               годится для парка целиком, но не для вопроса
-                               «а у кого именно» про пару точек #}
+                            {# Show names as well as the count. Opening a list is
+                               useful for the whole fleet, but not for quickly
+                               identifying one of a few sites. #}
                             <div class="small">
                                 {% for d in s.devices[:5] %}
                                     <a href="/devices/{{ d.id }}">{{ d.name }}</a>{%
@@ -100,13 +99,20 @@
                         {% endif %}
                     </td>
                     <td class="nowrap">
-                        {# «Раскатать», а не «Запустить»: команды ставят скрипт
-                           и расписание, а работает он потом сам. Кнопка с именем
-                           «Запустить» читалась как «выполнить прямо сейчас». #}
+                        {# Use "Deploy", not "Run": this installs the script and
+                           scheduler for later execution, rather than running it
+                           immediately. #}
                         {% if can_edit %}
                             <button class="btn sm primary" onclick="deploySnippet({{ s.id }})">Deploy</button>
                             <button class="btn sm" onclick="editSnippet({{ s.id }})">Edit</button>
-                            <button class="btn sm danger" onclick="deleteSnippet({{ s.id }})">×</button>
+                            <button class="btn sm btn-icon danger" type="button"
+                                    onclick="deleteSnippet({{ s.id }})"
+                                    aria-label="{{ _('Delete') }} {{ s.name }}"
+                                    title="{{ _('Delete') }}">
+                                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                    <use href="#i-trash"/>
+                                </svg>
+                            </button>
                         {% endif %}
                     </td>
                 </tr>
@@ -121,11 +127,11 @@
     {% endif %}
 </div>
 
-<!-- ------------------------------------------------------- что есть на точках -->
+<!-- ------------------------------------------------------ site inventory -->
 <div class="panel" data-fold="fleet-scripts">
-    {# Дата сбора обязательна. Раздел это снимок последнего обхода, и без
-       даты снятый руками скрипт выглядит не как устаревшая запись,
-       а как ошибка панели: человек удалил, а список показывает прежнее #}
+    {# The collection date is required because this section is a snapshot of
+       the last poll. Without it, a manually removed script could look like a
+       panel error rather than stale inventory. #}
     <h2>{{ _("What is on the sites") }}
         <span class="h2-extra muted">
             {% if passports.newest %}
@@ -139,8 +145,8 @@
         </span>
     </h2>
     {% if fleet %}
-    {# Фильтр ищет и по имени скрипта, и по именам точек: вопрос обычно
-       звучит как «что стоит на этой точке», а не только «где стоит это» #}
+    {# Search by script or site name, since people often ask what is installed
+       at a site rather than where a particular script is installed. #}
     <div class="field">
         <input type="text" id="fleet-filter" placeholder="filter by script or site name"
                oninput="filterFleet()">
@@ -167,12 +173,10 @@
                     </td>
                     <td class="num">{{ f.devices | length }}</td>
                     <td class="small">
-                        {# Имена прямо в строке, а не по клику: искать точку,
-                           где завалялся единственный telegram_on_boot, ради
-                           этого и приходилось обходить парк. Длинные списки
-                           подрезаны, остальное разворачивается в этой же
-                           ячейке: отдельная строка таблицы уезжает при
-                           сортировке, а окно приходится открывать. #}
+                        {# Show site names inline so a uniquely deployed script
+                           can be found without opening each row. Truncate long
+                           lists and expand them in place to preserve table
+                           sorting and avoid a separate dialog. #}
                         {% for d in f.devices[:6] %}
                             <a href="/devices/{{ d.id }}">{{ d.name }}</a>{%
                                 if d.disabled %} <span class="muted">{{ _('disabled') }}</span>{% endif %}{%
@@ -198,10 +202,16 @@
                     </td>
                     {% if can_remove %}
                     <td class="nowrap">
-                        {# Удаление идёт ровно по тем точкам, где запись нашлась
-                           при обходе, поэтому выбирать их руками не нужно #}
-                        <button class="btn sm danger"
-                                onclick="removeFleet({{ loop.index0 }})">Delete</button>
+                        {# Removal targets exactly the sites where this entry
+                           was found during collection. #}
+                        <button class="btn sm btn-icon danger" type="button"
+                                onclick="removeFleet({{ loop.index0 }})"
+                                aria-label="{{ _('Delete') }} {{ f.name }}"
+                                title="{{ _('Delete') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-trash"/>
+                            </svg>
+                        </button>
                     </td>
                     {% endif %}
                 </tr>
@@ -217,10 +227,9 @@
     {% endif %}
 </div>
 
-<!-- --------------------------------------------------------------- где стоит -->
-{# Окно, а не раскрывающаяся строка: таблица сортируется по клику на заголовок,
-   и вторая строка уезжает от своего числа. Плюс сорок девять имён в одну
-   ячейку не помещаются, а здесь есть поиск. #}
+<!-- ---------------------------------------------------------- where deployed -->
+{# Use a dialog rather than a second table row: sorting could separate the
+   detail row from its count, and long site lists need their own search. #}
 <div class="modal-backdrop" id="devices-modal">
     <div class="modal">
         <header>
@@ -243,7 +252,7 @@
     </div>
 </div>
 
-<!-- ---------------------------------------------------------------- раскатка -->
+<!-- ---------------------------------------------------------------- deployment -->
 <div class="modal-backdrop" id="deploy-modal">
     <div class="modal">
         <header>
@@ -251,9 +260,9 @@
             <button type="button" class="close-x" onclick="closeModal('deploy-modal')">&times;</button>
         </header>
         <div class="body">
-            {# Первым стоит вариант, ради которого раздел и нужен: панель знает
-               обе стороны и может посчитать, где скрипта ещё нет. Считать это
-               глазами по списку из полусотни имён невозможно. #}
+            {# Put the main workflow first: the panel can compare both sides
+               and identify sites missing the script, which is impractical to
+               determine by scanning a long list. #}
             <div class="field">
                 <label class="check">
                     <input type="radio" name="dep-mode" value="missing" checked
@@ -307,7 +316,7 @@
     </div>
 </div>
 
-<!-- ------------------------------------------------------------------ правка -->
+<!-- -------------------------------------------------------------------- edit -->
 <div class="modal-backdrop" id="snippet-modal">
     <div class="modal">
         <header>
@@ -354,10 +363,9 @@
     ];
     const SNIPPET_DATA = {
         {% for s in snippets %}
-        {# `devices` здесь обязателен, хотя имена точек и так выведены строкой
-           ниже ссылки. Без него окно «Где стоит» открывалось пустым: список
-           брался из этого словаря, а `missing` рядом лежал, и оттого «Где ещё
-           нет» работало, а соседняя ссылка молчала #}
+        {# `devices` is required even though site names are also rendered below.
+           The deployment dialog reads this object; `missing` is stored next
+           to it for the corresponding missing-sites dialog. #}
         {{ s.id }}: {name: {{ s.name | tojson }}, note: {{ s.note | tojson }},
                      body: {{ s.body | tojson }}, marker: {{ s.marker | tojson }},
                      devices: {{ s.devices | tojson }},
@@ -366,17 +374,16 @@
     };
 
     /**
-     * Снять скрипт или расписание с тех точек, где он нашёлся.
+     * Remove a script or scheduler from the sites where it was found.
      *
-     * Дальше обычный диалог действия: там подтверждение, список точек
-     * и запись в журнал. Своего «вы уверены?» здесь нет намеренно,
-     * иначе подтверждений стало бы два подряд.
+     * The standard action dialog handles confirmation, the site list, and
+     * activity logging. Do not add another prompt here.
      */
     function removeFleet(index) {
         const item = FLEET_DATA[index];
         if (!item || !item.devices.length) { return; }
-        // Пока точек мало, в подтверждении лучше видеть их имена, а не число:
-        // «Удалить на 1 точке» не даёт проверить, на той ли именно
+        // For a short list, show site names in the confirmation instead of a
+        // count so the person can verify the target.
         const names = item.devices.map((d) => d.name);
         const label = names.length <= 3
             ? names.join(', ')
@@ -387,17 +394,16 @@
             {script_name: item.name, kind: item.kind});
     }
 
-    /** Показать спрятанный хвост списка точек прямо в ячейке. */
+    /** Expand the hidden remainder of a site list in its table cell. */
     function showRest(prefix, id) {
         document.getElementById(prefix + '-rest-' + id).style.display = '';
         document.getElementById(prefix + '-more-' + id).style.display = 'none';
     }
 
-    /** Фильтр сводки: по имени скрипта и по именам точек в строке. */
+    /** Filter the fleet summary by script and site names. */
     function filterFleet() {
         const needle = document.getElementById('fleet-filter').value.trim().toLowerCase();
-        // При поиске подрезанные списки разворачиваются: иначе строка находится
-        // по спрятанному имени, а на экране этого имени нет
+        // Expand truncated lists while searching so matching names are visible.
         $$('#fleet-table [id^="fl-rest-"]').forEach((box) => {
             box.style.display = needle ? '' : 'none';
         });
@@ -410,16 +416,16 @@
         });
     }
 
-    // Что сейчас показано в окне со списком точек
+    // Current contents of the site-list dialog.
     let DEVICE_LIST = [];
     let DEVICE_LIST_SNIPPET = 0;
 
     /**
-     * Показать список точек.
+     * Show the site list.
      *
-     * @param {string} title — заголовок окна
+     * @param {string} title — dialog heading
      * @param {Array} devices — [{id, name, disabled, kind}]
-     * @param {number} snippetId — если задан, в подвале появляется «Раскатать сюда»
+     * @param {number} snippetId — enables the "Deploy here" action in the footer
      */
     function showDeviceList(title, devices, snippetId) {
         DEVICE_LIST = devices || [];
@@ -463,7 +469,7 @@
             needle ? shown.length + ' / ' + DEVICE_LIST.length : String(DEVICE_LIST.length);
     }
 
-    /** Библиотека: где стоит или где ещё нет. */
+    /** Show where a library entry is deployed or missing. */
     function showSnippetDevices(id, which) {
         const data = SNIPPET_DATA[id];
         if (!data) { return; }
@@ -474,14 +480,14 @@
             missing ? id : 0);
     }
 
-    /** Сводка по парку: у кого лежит скрипт с таким именем. */
+    /** Show which sites have a fleet script with this name. */
     function showFleetDevices(index) {
         const item = FLEET_DATA[index];
         if (!item) { return; }
         showDeviceList(T('Deployed on: ') + item.name, item.devices, 0);
     }
 
-    /** Из окна «где ещё нет» сразу в диалог раскатки на эти точки. */
+    /** Open deployment for these sites directly from the missing-sites dialog. */
     function deployFromList() {
         const data = SNIPPET_DATA[DEVICE_LIST_SNIPPET];
         const ids = DEVICE_LIST.map((d) => d.id);
@@ -529,7 +535,7 @@
 
     let DEPLOY_ID = 0;
 
-    /** Выбор цели: сначала спрашиваем куда, потом обычный диалог действия. */
+    /** Choose a target, then open the standard action dialog. */
     function deploySnippet(id) {
         const data = SNIPPET_DATA[id];
         if (!data) { return; }
@@ -566,11 +572,10 @@
     }
 
     /**
-     * Открыть обычный диалог действия с подставленным текстом.
+     * Open the standard action dialog with the script text prefilled.
      *
-     * Именно обычный: подтверждения, выбор действия и страховка у команд
-     * из библиотеки те же самые. Отдельный путь запуска означал бы, что
-     * половина защит его не касается.
+     * Reuse the standard flow so library commands get the same confirmation,
+     * action choices, and safeguards as other commands.
      */
     function startDeploy() {
         const data = SNIPPET_DATA[DEPLOY_ID];

@@ -1,8 +1,8 @@
 {% extends "settings/layout.html" %}
 {% block tab_body %}
-{# Люди и права: сюда ходят чаще всего, поэтому вкладка первая. #}
+{# People and permissions are frequently used, so this tab comes first. #}
 <div class="grid cols-2">
-    <!-- ------------------------------------------------------ смена пароля -->
+    <!-- ------------------------------------------------------ change password -->
     <div class="panel">
         <h2>Change your own password</h2>
         <div class="panel-body">
@@ -24,7 +24,7 @@
         </div>
     </div>
 
-    <!-- ------------------------------------------------- новый администратор -->
+    <!-- ------------------------------------------------- new administrator -->
     <div class="panel">
         <h2>New administrator</h2>
         <div class="panel-body">
@@ -47,7 +47,7 @@
     </div>
 </div>
 
-<!-- ---------------------------------------------------------- приглашения -->
+<!-- ---------------------------------------------------------- invitations -->
 {% if can("users.manage") %}
 <div class="panel" data-fold="invites">
         <h2>{{ _("Invitations") }}
@@ -55,7 +55,8 @@
     </h2>
 
     {% if fresh_invite %}
-        {# Свежую ссылку показываем крупно и сразу: за ней сюда и пришли #}
+        {# Show a newly created link prominently because that is why people
+           opened this section. #}
         <div class="panel-body">
             <div class="alert ok" style="word-break:break-all">
                 <span class="mono" id="fresh-invite"
@@ -154,8 +155,8 @@
 </div>
 
 <script>
-    // Полный адрес собирается на сервере в invite_base: там учтён
-    // PUBLIC_BASE_URL, а внутренний 10.x:8080 отправлять человеку бесполезно
+    // The server builds the full address in invite_base, including
+    // PUBLIC_BASE_URL; an internal 10.x:8080 address is not useful to invitees.
     async function copyInvite(token) {
         var link = {{ invite_base | tojson }} + '/invite/' + token;
         await copyText(link);
@@ -190,13 +191,20 @@
                 <div class="btn-row">
                     {% if u.id != user.id %}
                     <button class="btn sm" type="button" onclick="toggleUser({{ u.id }})">Rights</button>
-                    {# Сброс без старого пароля: человек его как раз и не помнит.
-                       Себе так менять нельзя, для этого форма выше #}
+                    {# Reset without the old password for users who have
+                       forgotten it. This option is not available for the
+                       current user; use the form above instead. #}
                     <button class="btn sm" type="button"
                             onclick="togglePassword({{ u.id }})">Password</button>
                     <form method="post" action="/settings/users/{{ u.id }}/delete"
                            onsubmit="return confirm('{{ _("Delete user %(p0)s?", p0=(u.username)) }}')" style="display:inline">
-                        <button class="btn sm danger" type="submit">Delete</button>
+                        <button class="btn sm btn-icon danger" type="submit"
+                                aria-label="{{ _('Delete') }} {{ u.username }}"
+                                title="{{ _('Delete') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-trash"/>
+                            </svg>
+                        </button>
                     </form>
                     {% else %}
                         <span class="small muted">you cannot change your own rights</span>

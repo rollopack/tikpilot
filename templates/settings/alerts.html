@@ -1,11 +1,10 @@
 {% extends "settings/layout.html" %}
 {% block tab_body %}
-{# Настроечная часть порогов: правила и доставка. Что горит прямо
-   сейчас, живёт на «Мониторинге»: в аварию человек идёт туда, а не
-   в настройки. #}
+{# Alert settings cover rules and delivery. Current incidents belong on the
+   Monitoring page, where people go to investigate an outage. #}
 <div class="panel">
-    {# Счётчик держим рядом с кнопками: у заголовка блока раскладка
-       «слева и справа», и третий элемент повисал ровно по центру. #}
+    {# Keep the count beside the actions so it does not become a third,
+       centered element in the heading. #}
     <h2>Rules
         <span class="h2-extra">
             <span class="muted">{{ rules | length }}</span>
@@ -43,10 +42,22 @@
                     </td>
                     <td class="nowrap">
                         {% if can("alerts.manage") %}
-                            <button class="btn sm" onclick="toggleRule({{ rule.id }})">
-                                {% if rule.enabled %}Disable{% else %}Enable{% endif %}
+                            <button class="btn sm btn-icon" type="button"
+                                    onclick="toggleRule({{ rule.id }})"
+                                    aria-label="{% if rule.enabled %}{{ _('Disable') }}{% else %}{{ _('Enable') }}{% endif %} {{ rule.name }}"
+                                    title="{% if rule.enabled %}{{ _('Disable') }}{% else %}{{ _('Enable') }}{% endif %}">
+                                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                    <use href="{% if rule.enabled %}#i-pause{% else %}#i-play{% endif %}"/>
+                                </svg>
                             </button>
-                            <button class="btn sm danger" onclick="deleteRule({{ rule.id }}, '{{ rule.name }}')">Delete</button>
+                            <button class="btn sm btn-icon danger" type="button"
+                                    onclick="deleteRule({{ rule.id }}, '{{ rule.name }}')"
+                                    aria-label="{{ _('Delete') }} {{ rule.name }}"
+                                    title="{{ _('Delete') }}">
+                                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                    <use href="#i-trash"/>
+                                </svg>
+                            </button>
                         {% endif %}
                     </td>
                 </tr>
@@ -78,16 +89,17 @@
 </div>
 {% endif %}
 
-<!-- ----------------------------------------------------------- уведомления -->
-{# Ограничители включены по умолчанию не из осторожности, а из опыта:
-   на дребезжащих каналах поток сообщений перестают читать за неделю. #}
+<!-- ----------------------------------------------------------- notifications -->
+{# Rate limits are enabled by default based on experience: people stop reading
+   a constant stream of alerts over unstable links. #}
 <div class="panel">
     <h2>Where to send
         <span class="h2-extra muted">Telegram</span>
     </h2>
 
     {% if silent %}
-    {# Молчание без объяснения хуже ошибки: непонятно, чинить или ждать #}
+    {# Explain silence instead of leaving people unsure whether to fix it or
+       wait. #}
     <div class="panel-body">
         <div class="alert {% if silent == 'off' %}warn{% endif %}">
             {{ silent_text }}.
@@ -121,7 +133,14 @@
                     <td class="nowrap">
                         {% if can("alerts.manage") %}
                             <button class="btn sm" onclick="testChannel({{ c.id }})">Check</button>
-                            <button class="btn sm danger" onclick="deleteChannel({{ c.id }})">Delete</button>
+                            <button class="btn sm btn-icon danger" type="button"
+                                    onclick="deleteChannel({{ c.id }})"
+                                    aria-label="{{ _('Delete') }} {{ c.address }}"
+                                    title="{{ _('Delete') }}">
+                                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                    <use href="#i-trash"/>
+                                </svg>
+                            </button>
                         {% endif %}
                     </td>
                 </tr>
@@ -174,9 +193,8 @@
 </div>
 
 {% if can("alerts.manage") %}
-{# Разметка как у остальных диалогов панели: фон .modal-backdrop, внутри
-   .modal с шапкой, телом и подвалом. Свой вариант выглядел бы блоком,
-   лежащим внизу страницы, а кнопка «Новое правило» ничего бы не делала. #}
+{# Use the shared modal structure so this dialog behaves like the rest of the
+   panel and the "New rule" action opens it correctly. #}
 <div class="modal-backdrop" id="rule-modal">
     <div class="modal">
         <header>
@@ -212,10 +230,10 @@
                 0 means "immediately". On poor links, a short hold can create
                 a stream of meaningless alerts.
             </div>
-            {# У метрики времени недоступности порог сам по себе уже время,
-               и выдержка складывается с ним: «больше 30 мин» плюс выдержка
-               15 даёт срабатывание на 45-й минуте. Читается это иначе,
-               поэтому для неё выдержка обнуляется и подсказка меняется. #}
+            {# For downtime, the threshold is already a duration and the hold
+               period would be added to it. A 30-minute threshold plus a
+               15-minute hold fires after 45 minutes, so this metric defaults
+               to no additional hold and shows a specific explanation. #}
             <div class="hint" id="r-hold-time" style="display:none">
                 The threshold is already a time period, so the hold is usually
                 left at zero. Otherwise it is added to the threshold, and a
@@ -261,13 +279,12 @@
         const select = document.getElementById('r-metric');
         const option = select.options[select.selectedIndex];
         document.getElementById('r-unit').textContent = option.dataset.unit || '';
-        // Подставляем сравнение по смыслу метрики: свободную память
-        // сторожат снизу, всё остальное сверху
+        // Default the comparison to suit the metric: free memory is watched
+        // below a threshold, while other metrics are watched above it.
         document.getElementById('r-comparison').value = option.dataset.natural || 'above';
 
-        // Время недоступности мерится в минутах, и выдержка к нему
-        // прибавляется: по умолчанию обнуляем, чтобы «больше 30 мин»
-        // означало ровно тридцать
+        // Downtime is measured in minutes and the hold would be added to it.
+        // Default to zero so "more than 30 minutes" means exactly 30 minutes.
         const isTime = select.value === 'offline';
         const hold = document.getElementById('r-hold');
         if (isTime && hold.value === '15') { hold.value = '0'; }
@@ -335,7 +352,7 @@
     async function sendNow() {
         try {
             const r = await api('/api/notify/send', { method: 'POST' });
-            // Причина важнее числа: «отправлено: 0» ничего не объясняет
+            // Explain why nothing was sent instead of showing only a zero count.
         toast(r.sent ? T('Events sent') + ': ' + r.sent : r.message,
                   r.sent ? 'ok' : 'error');
             if (r.sent) { window.location.reload(); }

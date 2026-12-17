@@ -7,7 +7,12 @@
         <h1>Groups</h1>
         <div class="sub">A logical grouping of devices for bulk operations</div>
     </div>
-    <button class="btn primary" onclick="newGroup()">+ New group</button>
+    <button class="btn primary" onclick="newGroup()">
+        <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path d="M12 5v14M5 12h14"/>
+        </svg>
+        {{ _('New group') }}
+    </button>
 </div>
 
 <div class="panel">
@@ -52,9 +57,10 @@
                         <button class="btn sm" data-new-link="{{ g.id }}">Update</button>
                         <button class="btn sm danger" data-revoke-link="{{ g.id }}"
                                 data-name="{{ g.name }}">Revoke</button>
-                        {# Оператор на публичной странице по галочке и по одной
-                           группе: подрядчику магазинов знать, чей канал, полезно,
-                           а на удалённых точках это лишние сведения о сети #}
+                        {# Expose the provider only when requested and for one
+                           group at a time: contractors may need it for shops,
+                           but it reveals unnecessary network details at remote
+                           sites. #}
                         <label class="small" style="display:block;margin-top:4px">
                             <input type="checkbox" {% if g.public_show_operator %}checked{% endif %}
                                    onchange="togglePublicOperator({{ g.id }}, this)">
@@ -81,15 +87,32 @@
                             {% endif %}
                         </div>
                     {% else %}
-                        <button class="btn sm" data-new-link="{{ g.id }}">Create</button>
+                        <button class="btn sm btn-icon" type="button" data-new-link="{{ g.id }}"
+                                aria-label="{{ _('Create link') }} {{ g.name }}"
+                                title="{{ _('Create link') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-link"/>
+                            </svg>
+                        </button>
                     {% endif %}
                 </td>
                 {% endif %}
                 <td class="nowrap">
-                    {# Значения передаются через data-атрибуты — они экранируются как HTML #}
-                    <button class="btn sm" data-edit-group="{{ g.id }}" data-name="{{ g.name }}"
-                            data-comment="{{ g.comment or '' }}" data-color="{{ g.color }}">Edit</button>
-                    <button class="btn sm danger" data-delete-group="{{ g.id }}" data-name="{{ g.name }}">×</button>
+                    {# Data attributes are HTML-escaped by the template engine. #}
+                    <button class="btn sm btn-icon" data-edit-group="{{ g.id }}" data-name="{{ g.name }}"
+                            data-comment="{{ g.comment or '' }}" data-color="{{ g.color }}"
+                            aria-label="{{ _('Edit') }} {{ g.name }}" title="{{ _('Edit') }}">
+                        <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <path d="M12 20h9"/>
+                            <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>
+                        </svg>
+                    </button>
+                    <button class="btn sm btn-icon danger" data-delete-group="{{ g.id }}" data-name="{{ g.name }}"
+                            aria-label="{{ _('Delete') }} {{ g.name }}" title="{{ _('Delete') }}">
+                        <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <use href="#i-trash"/>
+                        </svg>
+                    </button>
                 </td>
             </tr>
         {% else %}

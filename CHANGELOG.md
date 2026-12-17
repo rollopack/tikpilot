@@ -2,6 +2,15 @@
 
 This changelog covers the independent Tikpilot² release line.
 
+## 1.0.1 — Action button refinements
+
+### Improved
+
+- Refined the button hierarchy and replaced row-action text and crosses with
+  accessible icons across the panel.
+- Aligned backup actions and added icon-only download and comparison controls.
+- Updated the interface screenshots to match the revised layout.
+
 ## 1.0.0 — Initial independent release
 
 ### Added
