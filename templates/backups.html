@@ -22,7 +22,7 @@
     </div>
 </div>
 
-<!-- --------------------------------------------------------------- фильтры -->
+<!-- --------------------------------------------------------------- filters -->
 <form class="filters" method="get" action="/backups">
     <div class="field grow">
         <label for="b-q">Search</label>
@@ -98,17 +98,34 @@
                 </td>
                 <td class="mono small">{{ b.filename.split('/')[-1] }}</td>
                 <td class="nowrap"><span class="badge">{{ ('Binary' if b.kind == 'binary' else 'Export') | t }}</span></td>
-                {# data-sort с числом и меткой времени: иначе «1,2 МиБ» и «сегодня 14:31»
-                   сортировались бы как текст, то есть бессмысленно #}
+                {# Sort by the raw size and timestamp values; formatted strings
+                   such as "1.2 MiB" or "today 14:31" sort incorrectly as text. #}
                 <td class="nowrap small" data-sort="{{ b.size }}">{{ b.size | size }}</td>
                 <td class="nowrap small muted" data-sort="{{ b.created_at }}">{{ b.created_at | dt_short }}</td>
-                <td class="nowrap">
+                <td class="nowrap actions-end">
                     {% if b.kind == 'export' %}
-                        <a class="btn sm" href="/backups/{{ b.id }}/diff">Changes</a>
+                        <a class="btn sm btn-icon" href="/backups/{{ b.id }}/diff"
+                           aria-label="{{ _('Changes') }}" title="{{ _('Changes') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-diff"/>
+                            </svg>
+                        </a>
                     {% endif %}
-                    <a class="btn sm" href="/backups/{{ b.id }}/download">Download</a>
+                    <a class="btn sm btn-icon" href="/backups/{{ b.id }}/download"
+                       aria-label="{{ _('Download') }}" title="{{ _('Download') }}">
+                        <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <use href="#i-download"/>
+                        </svg>
+                    </a>
                     {% if can('backups.delete') %}
-                    <button class="btn sm danger" onclick="deleteBackup({{ b.id }})">×</button>
+                    <button class="btn sm btn-icon danger" type="button"
+                            onclick="deleteBackup({{ b.id }})"
+                            aria-label="{{ _('Delete') }} {{ b.filename.split('/')[-1] }}"
+                            title="{{ _('Delete') }}">
+                        <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                            <use href="#i-trash"/>
+                        </svg>
+                    </button>
                     {% endif %}
                 </td>
             </tr>
@@ -133,7 +150,7 @@
 
 {% include "partials/pager.html" %}
 
-<!-- ------------------------------------------------------------ расписание -->
+<!-- ------------------------------------------------------------ schedule -->
 {% if can('backups.schedule') %}
 <div class="panel">
     <h2>Schedule
@@ -172,12 +189,19 @@
                     <td class="nowrap small muted">
                         {% if r.enabled %}{{ r.next_run_at | dt_short }}{% else %}disabled{% endif %}
                     </td>
-                    <td class="nowrap">
+                    <td class="nowrap actions-end">
                         <button class="btn sm" onclick="runRule({{ r.id }})">Run</button>
                         <button class="btn sm" onclick="toggleRule({{ r.id }})">
                             {% if r.enabled %}Disable{% else %}Enable{% endif %}
                         </button>
-                        <button class="btn sm danger" onclick="deleteRule({{ r.id }})">×</button>
+                        <button class="btn sm btn-icon danger" type="button"
+                                onclick="deleteRule({{ r.id }})"
+                                aria-label="{{ _('Delete') }} {{ r.name or (r.target_label | t) }}"
+                                title="{{ _('Delete') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-trash"/>
+                            </svg>
+                        </button>
                     </td>
                 </tr>
             {% endfor %}
@@ -254,7 +278,7 @@
 </div>
 {% endif %}
 
-<!-- ---------------------------------------------------------- архив панели -->
+<!-- ---------------------------------------------------------- panel archive -->
 {% if can('panel.backup') %}
 <div class="panel">
     <h2>Panel archive
@@ -296,9 +320,21 @@ docker start tikpilot</pre>
                     <td class="mono small">{{ a.name }}</td>
                     <td class="nowrap">{{ a.size | size }}</td>
                     <td class="nowrap small muted">{{ a.created_at | dt_short }}</td>
-                    <td class="nowrap">
-                        <a class="btn sm" href="/panel-backup/{{ a.name }}">Download</a>
-                        <button class="btn sm danger" onclick="deletePanelBackup('{{ a.name }}')">×</button>
+                    <td class="nowrap actions-end">
+                        <a class="btn sm btn-icon" href="/panel-backup/{{ a.name }}"
+                           aria-label="{{ _('Download') }}" title="{{ _('Download') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-download"/>
+                            </svg>
+                        </a>
+                        <button class="btn sm btn-icon danger" type="button"
+                                onclick="deletePanelBackup('{{ a.name }}')"
+                                aria-label="{{ _('Delete') }} {{ a.name }}"
+                                title="{{ _('Delete') }}">
+                            <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                <use href="#i-trash"/>
+                            </svg>
+                        </button>
                     </td>
                 </tr>
             {% endfor %}
@@ -312,7 +348,7 @@ docker start tikpilot</pre>
 
 {% block scripts %}
 <script>
-    /** Удалить файл бэкапа с сервера. */
+    /** Delete a backup file from the server. */
     async function deleteBackup(id) {
         if (!confirm(T('Delete the backup file from the server?'))) { return; }
         try {
@@ -363,7 +399,7 @@ docker start tikpilot</pre>
         } catch (err) { toast(err.message, 'error'); }
     }
 
-    /* ------------------------------------------------------------ расписание */
+    /* ------------------------------------------------------------ schedule */
 
     function ruleTargetChanged() {
         const target = document.getElementById('r-target').value;
@@ -413,7 +449,7 @@ docker start tikpilot</pre>
         } catch (err) { toast(err.message, 'error'); }
     }
 
-    /* ---------------------------------------------------------- архив панели */
+    /* ---------------------------------------------------------- panel archive */
 
     async function makePanelBackup(includeBackups) {
         if (!confirm(T('Build the archive? It will carry every router password in recoverable form.'))) { return; }

@@ -1,22 +1,21 @@
 /* ===========================================================================
-   Tikpilot² — оформление в духе панели Keenetic.
+   Tikpilot² — styling inspired by the Keenetic panel.
 
-   Крупный заголовок страницы, много воздуха вокруг блоков, плоские
-   поверхности на тонкой рамке без теней, контурные кнопки, вкладки
-   с подчёркиванием, шапка таблицы отдельной заливкой. Цвета остались
-   свои: менялись размеры, отступы, рамки и форма элементов, а палитра
-   ниже та же, что была. Таблицы намеренно оставлены плотными: у Keenetic
-   строка 57px, здесь 30px — панель рассчитана на парк в полсотни точек,
-   и высота строки тут стоит дороже воздуха.
+   Large page titles, generous space around sections, flat surfaces with
+   subtle borders, a clear button hierarchy, underlined tabs, and a separately
+   tinted table header. The palette is unchanged; sizes, spacing, borders, and
+   shapes were adjusted. Tables remain intentionally dense: Keenetic rows are
+   57px, while these are 30px because the panel is designed for fleets of
+   dozens of devices.
 
-   Всё на собственном CSS: ни сборщиков, ни CDN — интерфейс работает
-   в изолированной сети.
+   All styles are local: no bundler or CDN is required, so the interface works
+   on isolated networks.
 
-   Тёмная тема включается атрибутом data-theme="dark" на <html>.
+   Enable the dark theme with data-theme="dark" on <html>.
    =========================================================================== */
 
 :root {
-    /* Рабочая область */
+    /* Workspace */
     --bg:            #f4f6f6;
     --panel:         #ffffff;
     --panel-2:       #f7f9f9;
@@ -27,7 +26,7 @@
     --text-soft:     #44544f;
     --muted:         #64756f;
 
-    /* Боковое меню светлое, как в новом WebFig: белый фон, тёмный текст */
+    /* Light sidebar, like the newer WebFig: white background, dark text */
     --nav-bg:        #ffffff;
     --nav-bg-2:      #fbfcfc;
     --nav-text:      #24322e;
@@ -35,7 +34,7 @@
     --nav-active:    #0f6156;
     --nav-hover:     #eef4f2;
     --nav-border:    #e2e8e6;
-    --nav-text-on:   #10352f;   /* текст активного пункта */
+    --nav-text-on:   #10352f;   /* Active navigation text */
 
     --accent:        #0f6156;
     --accent-hover:  #0b4a41;
@@ -48,18 +47,17 @@
     --err:           #b3241f;
     --err-soft:      #fbeae9;
 
-    /* Лента журнала. Отдельные переменные, а не жёсткие цвета: журнал
-       должен менять вид вместе со всей панелью, а не оставаться тёмным
-       окном посреди светлой страницы. */
+    /* Log colors use separate tokens rather than fixed values so the log
+       follows the panel theme instead of staying dark on a light page. */
     --log-bg:        #f7f9f9;
     --log-text:      #1d2b28;
     --log-time:      #7b8b86;
     --log-src:       #0f6156;
     --log-topic:     #64756f;
 
-    /* Цвета правил подсветки. Отдельно от цветов состояния: те означают
-       «хорошо, тревожно, плохо», а эти просто различают сюжеты в ленте,
-       и подбирались по читаемости на фоне журнала. */
+    /* Highlight-rule colors are separate from status colors: status colors
+       mean good, warning, or bad; these distinguish log topics and are chosen
+       for readability against the log background. */
     --hl-orange:     #b25a12;
     --hl-teal:       #0b6f80;
     --hl-blue:       #1257a8;
@@ -69,9 +67,8 @@
     --radius:        4px;
     --radius-lg:     8px;
 
-    /* Каркас: высота верхней полосы и ширина колонки разделов. Ширина
-       живёт переменной, потому что от неё зависят и сама колонка,
-       и её содержимое, и переход между двумя состояниями. */
+    /* Layout dimensions. The sidebar width is a token because both the
+       sidebar and its contents depend on it in expanded and collapsed states. */
     --topbar-h:      56px;
     --rail-w:        228px;
     --shadow:        0 2px 8px rgba(20, 40, 36, .08);
@@ -110,8 +107,8 @@ html[data-theme="dark"] {
     --err:           #e07a72;
     --err-soft:      #2c1a19;
 
-    /* В тёмной теме журнал чуть глубже панели: так лента читается
-       как отдельная область, а не сливается с фоном страницы */
+    /* In dark mode the log is slightly deeper than the panel so it remains a
+       distinct region instead of blending into the page background. */
     --log-bg:        #101a19;
     --log-text:      #cfe0dc;
     --log-time:      #5c7b75;
@@ -143,12 +140,12 @@ a:hover { text-decoration: underline; }
 
 /* ================================================================== layout */
 
-/* Набор значков лежит в начале страницы и сам ничего не рисует */
+/* The icon sprite is defined at the start of the page and draws nothing itself. */
 .sprite { display: none; }
 
-/* --------------------------------------------------------- верхняя полоса */
-/* Липкая: остаётся на месте при прокрутке, поэтому шапки таблиц ниже
-   отсчитывают свою липкость от её высоты, а не от края экрана. */
+/* -------------------------------------------------------------- top bar */
+/* The sticky bar remains visible while scrolling, so table headers below it
+   position themselves relative to its height rather than the viewport edge. */
 .topbar {
     position: sticky; top: 0; z-index: 40;
     display: flex; align-items: center; gap: 14px;
@@ -167,8 +164,8 @@ a:hover { text-decoration: underline; }
 .brand .mark { display: block; border-radius: 4px; }
 .login-card .head .mark { display: block; margin: 0 auto 8px; border-radius: 8px; }
 
-/* Счётчик упавших точек рядом с названием: единственное число, которое
-   должно быть видно с любой страницы. */
+/* Keep the offline-device count beside the title so it is visible on every
+   page. */
 .topbar-count {
     background: var(--err); color: #fff;
     border-radius: 9px; padding: 0 8px;
@@ -180,9 +177,8 @@ a:hover { text-decoration: underline; }
 
 .topbar-actions { margin-left: auto; display: flex; align-items: center; gap: 4px; }
 
-/* Кнопка-значок: квадрат под значок без рамки и заливки, подсветка
-   только под курсором. Такими в панели роутера сделан весь правый край
-   верхней полосы. */
+/* Icon-only button: a square hit area without a border or fill, highlighted
+   on hover. The router panel uses these across the right side of its top bar. */
 .icon-btn {
     display: grid; place-items: center;
     width: 36px; height: 36px;
@@ -197,7 +193,7 @@ a:hover { text-decoration: underline; }
 }
 .icon-btn:hover { background: var(--nav-hover); color: var(--nav-text-on); text-decoration: none; }
 
-/* ------------------------------------------------------------- разделы */
+/* ------------------------------------------------------------ sections */
 .layout { display: flex; align-items: flex-start; min-height: calc(100vh - var(--topbar-h)); }
 
 .sidebar {
@@ -215,9 +211,8 @@ a:hover { text-decoration: underline; }
     overflow-x: hidden;
     transition: width .16s ease, flex-basis .16s ease;
 }
-/* Колонка это flex-столбец с прокруткой. Без запрета на сжатие браузер,
-   когда разделы не помещаются по высоте, ужимает не список целиком,
-   а каждый пункт понемногу — и заголовкам групп срезает буквы. */
+/* Keep sidebar sections from shrinking individually when the list exceeds
+   the available height; otherwise group headings can lose characters. */
 .sidebar > * { flex: 0 0 auto; }
 
 .nav-group {
@@ -245,8 +240,8 @@ a:hover { text-decoration: underline; }
 .nav-link .label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .nav-link:hover { background: var(--nav-hover); color: var(--nav-text-on); text-decoration: none; }
 .nav-link:hover svg { color: var(--nav-text); }
-/* Выбранный раздел помечен заливкой блока целиком и цветным значком,
-   а не полоской у края: узкой колонке полоску негде показать. */
+/* Mark the selected section with a filled item and colored icon rather than
+   an edge stripe, which would be hard to see in the narrow sidebar. */
 .nav-link.active {
     background: var(--accent-soft);
     color: var(--nav-text-on);
@@ -262,13 +257,12 @@ a:hover { text-decoration: underline; }
 .nav-link .count.quiet { background: var(--panel-3); color: var(--text-soft); }
 .nav-spacer { flex: 1 1 auto; min-height: 12px; }
 
-/* Переключатель языка живёт в верхней полосе, но на телефоне она узкая
-   и языку там места нет — тогда он показывается в листе разделов. */
+/* The language switcher moves from the narrow top bar to the section sheet
+   on phones. */
 .sidebar .only-mobile { display: none; }
 
-/* Кнопка ширины внизу колонки. Когда колонка раскрыта, рядом с кнопкой
-   стоит версия панели: место всё равно пустует, а строку с версией
-   иначе пришлось бы держать отдельно. */
+/* The width toggle sits at the bottom of the sidebar. When expanded, the app
+   version shares its row rather than taking up a separate line. */
 .nav-toggle {
     display: flex; align-items: center; gap: 12px;
     height: 46px; margin-top: 6px; padding: 0 22px;
@@ -285,11 +279,10 @@ a:hover { text-decoration: underline; }
 .nav-toggle:hover { background: var(--nav-hover); color: var(--nav-text-on); }
 
 
-/* ------------------------------------------- узкая колонка, только значки */
-/* Состояние по умолчанию на большом экране: раздел читается по значку,
-   название всплывает подсказкой браузера. Правила заперты в медиазапрос,
-   чтобы на телефоне, где колонка становится листом снизу, они не мешали
-   подписям. */
+/* ----------------------------------------- compact icon-only sidebar */
+/* On desktop, the section is identified by its icon and the browser tooltip
+   shows its name. Keep these rules in a media query so they do not hide labels
+   on phones, where the sidebar becomes a bottom sheet. */
 @media (min-width: 721px) {
     html:not([data-nav="open"]) { --rail-w: 68px; }
 
@@ -299,8 +292,8 @@ a:hover { text-decoration: underline; }
         justify-content: center;
     }
     html:not([data-nav="open"]) .nav-link .label { display: none; }
-    /* Счётчик перестаёт быть строкой в конце пункта и становится меткой
-       в углу значка — как значок непрочитанного в мобильном приложении */
+    /* Move the count from the end of the item to the icon corner, like an
+       unread badge in a mobile app. */
     html:not([data-nav="open"]) .nav-link .count {
         position: absolute; top: 2px; right: 2px;
         min-width: 15px; padding: 0 4px;
@@ -308,9 +301,8 @@ a:hover { text-decoration: underline; }
     }
     html:not([data-nav="open"]) .nav-link .count.quiet { display: none; }
 
-    /* Название группы разделов в узкой колонке не помещается, и вместо
-       него остаётся то, ради чего группа и заведена: черта между
-       блоками. Перед первой группой чертить нечего. */
+    /* Group names do not fit in the compact sidebar, so retain their purpose:
+       a divider between sections. The first group needs no divider. */
     html:not([data-nav="open"]) .nav-group {
         height: 1px; padding: 0; margin: 9px 16px;
         background: var(--nav-border);
@@ -324,23 +316,21 @@ a:hover { text-decoration: underline; }
 
 .content { flex: 1; padding: 24px 24px 64px; min-width: 0; }
 
-/* --------------------------------------------------------------- заголовок */
+/* --------------------------------------------------------------- headings */
 .page-head {
     display: flex; align-items: flex-start; justify-content: space-between;
     gap: 16px; flex-wrap: wrap;
     margin-bottom: 22px;
 }
-/* Заголовок крупный и без линии под ним: у Keenetic страница начинается
-   с имени раздела и пояснения к нему, а не с разлинованной шапки.
-   Черту убрал сознательно — она делила страницу там, где деления нет. */
+/* Use a prominent title without an underline: the page begins with its
+   section name and description, not a ruled header. */
 .page-head h1 { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.25; }
 .page-head .sub { color: var(--muted); font-size: 13.5px; margin-top: 6px; }
 
-/* Полоска вкладок раздела. Обычные ссылки: у каждой вкладки свой адрес,
-   и на неё можно дать ссылку или открыть в новом окне. */
-/* Вкладки-подчёркивания вместо вкладок-папок: активная помечена чертой
-   снизу, а не рамкой вокруг. Так полоска читается как строка ссылок,
-   которой она и является, и не спорит с рамкой блока под ней. */
+/* Section tabs are regular links with their own addresses, so they can be
+   linked to directly or opened in a new window. */
+/* Underline the active tab instead of framing it. This keeps the row reading
+   as links and avoids competing with the panel border below. */
 .tabs {
     display: flex; flex-wrap: wrap; gap: 24px;
     margin: 0 0 22px;
@@ -360,20 +350,19 @@ a:hover { text-decoration: underline; }
     border-bottom-color: var(--accent);
 }
 
-/* Красным то, что требует внимания прямо сейчас. Отдельным классом,
-   а не стилем в разметке: такое место в панели не одно. */
+/* Use a class for urgent content rather than inline styling; it appears in
+   multiple places. */
 .text-bad { color: var(--err); }
 
-/* ==================================================================== блоки */
+/* ================================================================= panels */
 .panel {
     background: var(--panel);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
     margin-bottom: 22px;
 }
-/* Заголовок карточки без заливки и без черты: у Keenetic это просто
-   негромкая подпись над содержимым. Заливка делала из него ещё одну
-   шапку таблицы, а шапка на карточке уже есть — своя, у таблицы. */
+/* Keep panel headings quiet and unfilled. A tinted heading would compete with
+   the table header already present inside the panel. */
 .panel > h2 {
     margin: 0;
     padding: 15px 18px 9px;
@@ -390,12 +379,11 @@ a:hover { text-decoration: underline; }
 }
 .panel .panel-body { padding: 6px 18px 18px; }
 
-/* ------------------------------------------------------- требует внимания
+/* ---------------------------------------------------- requires attention
 
-   Блок сверху дашборда. Цвет несёт смысл только слева, узкой полосой:
-   красить строку целиком значило бы получить светофор из десяти строк,
-   в котором ничего не выделяется. Число слева крупное, потому что
-   читают в первую очередь именно его: «сколько точек лежит». */
+   This dashboard block uses color only in a narrow stripe at the left.
+   Coloring every whole row would create a traffic light with no clear focus.
+   The count is prominent because it is the first thing people need to know. */
 .panel.attention { border-color: var(--border-strong); }
 .panel.attention.bad > h2 { color: var(--err); }
 .panel.attention.warn > h2 { color: var(--warn); }
@@ -420,15 +408,14 @@ a:hover { text-decoration: underline; }
 
 .attn-body { flex: 1; min-width: 0; }
 .attn-title { font-weight: 600; font-size: 13px; }
-/* Перечисление имён может быть длинным, но строка должна оставаться
-   строкой: список из десяти пунктов, где каждый в три ряда, перестаёт
-   быть списком. Полное перечисление всегда доступно по ссылке справа. */
+/* Keep long name lists on one line so a list of ten items does not turn into
+   a tall stack. The complete list remains available from the link on the right. */
 .attn-detail { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attn-act { display: flex; align-items: center; gap: 8px; }
 
 @media (max-width: 720px) {
-    /* На телефоне действие уезжает под текст: три колонки в 360 пикселей
-       не помещаются, а сжимать имена дальше уже некуда */
+    /* On phones the action moves below the text because three columns do not
+       fit in 360px and the names cannot shrink further. */
     .attn-row { flex-wrap: wrap; gap: 8px; }
     .attn-count { min-width: 26px; font-size: 17px; }
     .attn-body { flex: 1 1 100%; order: 2; }
@@ -437,19 +424,17 @@ a:hover { text-decoration: underline; }
 }
 
 .grid { display: grid; gap: 12px; }
-/* Колонка сетки по умолчанию не сжимается уже своего содержимого:
-   min-width у элемента сетки это auto. Широкая таблица внутри распирала
-   колонку, колонка страницу, и на телефоне всю страницу начинало возить
-   вбок целиком, вместе с прокруткой самой таблицы. Ноль возвращает
-   колонке право быть уже содержимого, а прокрутку оставляет там, где
-   ей место: внутри .table-wrap. */
+/* Grid items default to min-width:auto and will not shrink below their
+   contents. A wide table could expand its column and the whole page on phones.
+   min-width:0 lets the column shrink while keeping horizontal scrolling inside
+   .table-wrap. */
 .grid > * { min-width: 0; }
 .grid.cols-5 { grid-template-columns: repeat(5, 1fr); }
 .grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
 .grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
 .grid.cols-2 { grid-template-columns: repeat(2, 1fr); }
 
-/* ================================================================== плитки */
+/* ================================================================== tiles */
 .stat {
     background: var(--panel);
     border: 1px solid var(--border);
@@ -471,27 +456,25 @@ a:hover { text-decoration: underline; }
 .stat.warn .value { color: var(--warn); }
 .stat.info { border-left-color: var(--accent); }
 
-/* ================================================================= таблицы */
+/* ================================================================= tables */
 .table-wrap { overflow-x: auto; }
 .panel > .table-wrap:last-child { border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 
 table { width: 100%; border-collapse: collapse; background: var(--panel); font-size: 13px; }
 th, td { padding: 5px 9px; text-align: left; border-bottom: 1px solid var(--border); }
-/* Шапка таблицы: отдельная заливка, обычный регистр, тот же кегль, что
-   и строки. Капитель мелким шрифтом читается как служебная надпись,
-   а у Keenetic шапка это такая же строка, только жирная. */
+/* Give the table header its own fill, sentence case, and the same size as the
+   rows. Small caps look like metadata; here the header is simply bold text. */
 th {
     background: var(--panel-3);
     padding: 9px 9px;
     font-size: 13px; font-weight: 700;
     color: var(--text); text-transform: none; letter-spacing: normal;
-    /* Липкость отсчитывается от .table-wrap: это он прокручивается,
-       а не страница. Поэтому ноль, а не высота верхней полосы — иначе
-       шапка отъезжает вниз и накрывает первую строку. */
+    /* The table wrapper scrolls, not the page, so the sticky offset is zero.
+       Using the top-bar height here would push the header over the first row. */
     white-space: nowrap; position: sticky; top: 0; z-index: 1;
     border-bottom: 1px solid var(--border-strong);
 }
-/* Заголовки, по которым можно сортировать */
+/* Sortable column headings */
 th.sortable-col { cursor: pointer; user-select: none; padding-right: 18px; position: relative; }
 th.sortable-col:hover { background: var(--panel-3); color: var(--text); }
 th.sortable-col::after {
@@ -502,19 +485,18 @@ th.sortable-col::after {
 th.sorted-asc::after  { content: "▲"; opacity: 1; color: var(--accent); font-size: 8px; }
 th.sorted-desc::after { content: "▼"; opacity: 1; color: var(--accent); font-size: 8px; }
 
-/* Чересстрочной заливки нет: строки разделены линейкой, как у Keenetic.
-   Две метки одного и того же — граница и заливка — спорят друг с другом,
-   а на широкой таблице глаз ведёт линейка. */
+/* Rows are separated by rules rather than alternating fills. In wide tables,
+   the rules guide the eye without competing with row shading. */
 tbody tr:hover { background: var(--accent-soft); }
 tbody tr:last-child td { border-bottom: none; }
 td.nowrap, th.nowrap { white-space: nowrap; }
-/* Числовая колонка: по правому краю и цифрами одинаковой ширины, иначе
-   столбец счётчиков выглядит рваным */
+.actions-end { text-align: right; }
+/* Right-align numbers and use tabular digits so count columns stay even. */
 td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 td.mono, .mono { font-family: Consolas, "SF Mono", Menlo, monospace; font-size: 12px; }
 .empty { padding: 26px; text-align: center; color: var(--muted); font-size: 13px; }
 
-/* ================================================================== бейджи */
+/* ================================================================= badges */
 .badge {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 2px 8px; border-radius: var(--radius);
@@ -559,39 +541,112 @@ html[data-theme="dark"] .tag-violet { color:#b39ae8; background:#241f36; border-
 html[data-theme="dark"] .tag-cyan   { color:#6cc7d6; background:#152a2f; border-color:#25454d; }
 html[data-theme="dark"] .tag-pink   { color:#e493ba; background:#2e1c26; border-color:#4c2d3c; }
 
-/* ================================================================== кнопки */
-/* Кнопки контурные: прозрачный фон, рамка в цвет и подпись в цвет.
-   Главное действие отличается не заливкой, а цветом рамки и текста —
-   так у Keenetic, и так ряд кнопок над таблицей перестаёт быть
-   разноцветной лентой. Градиента нет: он выдаёт возраст интерфейса. */
+/* ================================================================= buttons */
 .btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-    padding: 6px 14px;
-    border-radius: var(--radius);
-    border: 1px solid var(--border-strong);
-    background: transparent;
+    min-height: 34px;
+    padding: 6px 13px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--panel);
     color: var(--text);
     font-size: 13px; font-weight: 500; font-family: inherit;
     line-height: inherit;
     cursor: pointer; white-space: nowrap;
-    transition: background .1s, border-color .1s, color .1s;
+    transition: background-color .14s ease, border-color .14s ease,
+        color .14s ease, box-shadow .14s ease, transform .14s ease;
 }
-.btn:hover { background: var(--panel-3); border-color: var(--muted); text-decoration: none; color: var(--text); }
-.btn:active { background: var(--panel-3); }
+.btn:hover {
+    background: var(--panel-2);
+    border-color: var(--border-strong);
+    box-shadow: 0 2px 6px rgba(20, 40, 36, .08);
+    text-decoration: none;
+    color: var(--text);
+}
+.btn:active { background: var(--panel-3); transform: translateY(1px); box-shadow: none; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn:disabled:hover { box-shadow: none; transform: none; }
+.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .btn.primary {
-    background: transparent;
-    border-color: var(--accent); color: var(--accent); font-weight: 600;
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
 }
-.btn.primary:hover { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
-.btn.danger { color: var(--err); border-color: rgba(179, 36, 31, .40); background: transparent; }
-.btn.danger:hover { background: var(--err); border-color: var(--err); color: #fff; }
-.btn.sm { padding: 2px 8px; font-size: 11.5px; }
+.btn.primary:hover {
+    background: var(--accent-hover);
+    border-color: var(--accent-hover);
+    color: #fff;
+}
+.btn.danger {
+    background: var(--err-soft);
+    border-color: transparent;
+    color: var(--err);
+}
+.btn.danger:hover {
+    background: var(--err);
+    border-color: var(--err);
+    color: #fff;
+}
+.btn.sm {
+    min-height: 28px;
+    padding: 3px 9px;
+    border-radius: 6px;
+    font-size: 11.5px;
+}
+.btn-icon {
+    display: inline-grid;
+    width: 32px;
+    min-width: 32px;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+    place-items: center;
+}
+.btn-icon svg,
+.btn .button-icon {
+    display: block;
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.btn.sm.btn-icon {
+    width: 28px;
+    min-width: 28px;
+    height: 28px;
+    min-height: 28px;
+    padding: 0;
+    vertical-align: middle;
+}
+html[data-theme="dark"] .btn.primary,
+html[data-theme="dark"] .btn.primary:hover {
+    background: var(--accent-soft);
+    border-color: var(--accent);
+    color: var(--text);
+}
+html[data-theme="dark"] .btn.danger:hover {
+    background: #8b302b;
+    border-color: #8b302b;
+    color: #fff;
+}
+@media (max-width: 640px) {
+    .btn-icon,
+    .btn.sm.btn-icon {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        min-height: 44px;
+    }
+}
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
-/* =================================================================== формы */
-/* Подпись поля обычным начертанием и в полный кегль: у Keenetic она
-   часть текста страницы, а не мелкая техническая метка. */
+/* ================================================================== forms */
+/* Field labels use regular weight and full size so they read as page text,
+   not as small technical annotations. */
 label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; font-weight: 400; }
 input[type=text], input[type=password], input[type=number], input[type=search],
 input[type=file], select, textarea {
@@ -619,7 +674,7 @@ textarea { min-height: 110px; resize: vertical; font-family: Consolas, Menlo, mo
 .filters .field { margin: 0; min-width: 140px; }
 .filters .grow { flex: 1; min-width: 200px; }
 
-/* ================================================================= модалки */
+/* ================================================================ modals */
 .modal-backdrop {
     position: fixed; inset: 0; background: rgba(20, 28, 36, .55);
     display: none; align-items: flex-start; justify-content: center;
@@ -667,7 +722,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .close-x { background: none; border: none; color: rgba(255,255,255,.75); font-size: 19px; cursor: pointer; line-height: 1; }
 .close-x:hover { color: #fff; }
 
-/* ================================================ панель массовых действий */
+/* ================================================ bulk-action bar */
 .bulkbar {
     position: sticky; bottom: 12px; z-index: 20;
     display: none; align-items: center; gap: 8px; flex-wrap: wrap;
@@ -679,7 +734,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .bulkbar.show { display: flex; }
 .bulkbar .selected { font-weight: 700; font-size: 12.5px; }
 
-/* ================================================================ прогресс */
+/* ================================================================ progress */
 .progress {
     height: 16px; background: var(--panel-3); border-radius: var(--radius);
     overflow: hidden; border: 1px solid var(--border-strong); position: relative;
@@ -689,7 +744,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     width: 0; transition: width .3s ease;
 }
 
-/* ============================================================ карта статусов */
+/* ============================================================ status map */
 .map-group { margin-bottom: 14px; }
 .map-group:last-child { margin-bottom: 0; }
 .map-head {
@@ -724,7 +779,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .map-cell.unknown { border-left-color: var(--muted); opacity: .8; }
 .map-cell.shaky   { border-left-color: var(--warn); background: var(--warn-soft); }
 
-/* ------------------------------------------------------- шкала доступности */
+/* --------------------------------------------------------- uptime scale */
 .uptime-bar {
     display: inline-block; vertical-align: middle;
     width: 90px; height: 8px; border-radius: 2px;
@@ -735,7 +790,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .uptime-bar.warn i { background: var(--warn); }
 .uptime-bar.bad  i { background: var(--err); }
 
-/* ================================================================== прочее */
+/* ================================================================ other */
 .toast-wrap { position: fixed; right: 16px; bottom: 16px; z-index: 200; display: flex; flex-direction: column; gap: 7px; }
 .toast {
     background: var(--panel); border: 1px solid var(--border-strong);
@@ -761,7 +816,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .alert.info  { background: var(--accent-soft); border-color: rgba(15, 97, 86, .30); border-left-color: var(--accent); color: var(--text-soft); }
 .alert.warn  { background: var(--warn-soft); border-color: rgba(163, 92, 0, .35);  border-left-color: var(--warn); color: var(--warn); }
 
-/* ============================================================ страница входа */
+/* ============================================================ sign-in page */
 .login-page {
     min-height: 100vh; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(160deg, var(--accent) 0%, var(--accent-hover) 100%);
@@ -780,7 +835,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .login-card .sub { color: var(--muted); font-size: 12px; }
 .login-card .body { padding: 16px; }
 
-/* ================================================================== адаптив */
+/* ============================================================ responsive */
 @media (max-width: 1100px) {
     .grid.cols-5 { grid-template-columns: repeat(3, 1fr); }
 }
@@ -788,44 +843,37 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     .grid.cols-4, .grid.cols-5 { grid-template-columns: repeat(2, 1fr); }
     .grid.cols-3, .grid.cols-2 { grid-template-columns: 1fr; }
 }
-/* ============================================================== телефон */
-/* Панель добавляют на домашний экран, и открывается она без адресной
-   строки и вкладок. Значит верх и низ экрана панель обязана обставить
-   сама, иначе получается страница, потерявшая браузер.
+/* ============================================================== phones */
+/* Installed panels open without browser chrome, so the app provides its own
+   top bar and bottom navigation.
 
-   Устройство раскладки такое же, как в мобильных приложениях: сверху
-   тонкая полоска с названием, снизу пять вкладок под большой палец,
-   остальные разделы в выдвигающемся снизу листе. Меню из четырнадцати
-   ссылок в шапке, которое было раньше, на телефоне занимало пол-экрана
-   и всё равно требовало прицеливаться.
+   The layout follows mobile-app conventions: a compact title bar at the top,
+   five thumb-friendly tabs at the bottom, and a bottom sheet for other
+   sections. The former fourteen-link header menu took up half the phone
+   screen and was still difficult to target.
 
-   Отступы под вырез и полоску «домой» раздаёт env(safe-area-inset-*):
-   в браузере они нулевые, поэтому одна и та же вёрстка годится и там
-   и там. */
+   env(safe-area-inset-*) adds spacing around the notch and home indicator.
+   These values are zero in a regular browser, so the same layout works in both
+   contexts. */
 .tabbar, .sheet-backdrop { display: none; }
 
 @media (max-width: 720px) {
-    /* Страховка от бокового съезда: что бы ни оказалось шире экрана,
-       возить вбок будут это, а не всю страницу вместе с шапкой.
-       Именно clip, а не hidden: hidden делает из страницы отдельную
-       область прокрутки и ломает липкие шапки. Где clip не понимают,
-       остаётся прежнее поведение, а причина всё равно устранена
-       правилом min-width для колонок сетки. */
+    /* Keep horizontal overflow inside the oversized element instead of
+       shifting the whole page and top bar. Use clip rather than hidden:
+       hidden creates a separate scrolling area and breaks sticky headers.
+       Browsers without clip retain their existing behavior; grid items still
+       shrink because of the min-width rule above. */
     html, body { overflow-x: clip; }
 
-    /* Растягивание вернуть обязательно. У .layout стоит
-       align-items: flex-start, и на большом экране это про вертикаль:
-       колонка меню не тянется на всю высоту страницы. А в вертикальном
-       флексе то же правило означает «по ширине содержимого», и колонка
-       с широкой таблицей распирала себя шире экрана. Вылезшее срезал
-       overflow-x: clip, поэтому половина страницы просто пропадала,
-       и даже прокрутить к ней было нельзя. */
+    /* Stretch the column layout across the viewport. With a vertical flex
+       direction, align-items:flex-start sizes items to their contents, letting
+       wide tables expand the column beyond the screen. Clipping that overflow
+       would hide content instead of making it scrollable. */
     .layout { flex-direction: column; align-items: stretch; }
 
-    /* Верхняя полоса та же, что на большом экране, только ниже и без
-       переключателя языка: на телефоне язык живёт в листе разделов.
-       Отступ под вырез добавляется к высоте, иначе название уезжает
-       под чёлку. */
+    /* Keep the desktop top bar, but make it shorter and move the language
+       switcher to the section sheet. Include the notch inset in its height so
+       the title stays below the cutout. */
     :root { --topbar-h: calc(48px + env(safe-area-inset-top)); }
     .topbar {
         height: var(--topbar-h);
@@ -837,7 +885,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     .brand { padding: 0 12px; font-size: 15px; }
     .lang-switch.top { display: none; }
 
-    /* Боковое меню превращается в лист, выезжающий снизу */
+    /* The sidebar becomes a sheet that slides up from the bottom. */
     .sidebar {
         position: fixed; left: 0; right: 0; bottom: 0; top: auto;
         width: auto; flex: none; height: auto; max-height: 82vh;
@@ -853,11 +901,11 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     }
     body.menu-open .sidebar { transform: none; }
     body.menu-open { overflow: hidden; }
-    .nav-link { min-height: 46px; }   /* палец, а не курсор */
+    .nav-link { min-height: 46px; }   /* Thumb-sized target */
     .nav-spacer { display: none; }
-    /* Кнопка ширины листу не нужна: он и так во всю ширину экрана */
+    /* The sheet already spans the screen, so it needs no width toggle. */
     .nav-toggle { display: none; }
-    /* Тема, выход и язык: на телефоне их неоткуда взять, кроме листа */
+    /* On phones, the sheet is the only place for theme, sign-out, and language. */
     .sidebar .only-mobile { display: flex; }
 
     .sheet-backdrop {
@@ -867,7 +915,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     }
     body.menu-open .sheet-backdrop { opacity: 1; pointer-events: auto; }
 
-    /* Нижние вкладки */
+    /* Bottom tabs */
     .tabbar {
         display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 55;
         background: var(--nav-bg);
@@ -886,13 +934,13 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     .tab-item span {
         max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    /* Размер здесь, а рисование на самих значках в наборе: стиль
-       к содержимому <use> применяется от места вставки, и правило,
-       написанное для бокового меню, до вкладок не доходит. */
+    /* Set dimensions here but keep drawing attributes on the sprite icons:
+       styles on <use> are applied at the insertion point, so sidebar rules do
+       not reach the tab icons. */
     .tab-item svg { width: 22px; height: 22px; }
     .tab-item.active { color: var(--accent); }
     .tab-item:hover { text-decoration: none; }
-    /* Счётчик поверх значка, как значок непрочитанного в приложении */
+    /* Overlay the count on the icon, like an unread badge in an app. */
     .tab-item .dot {
         position: absolute; transform: translate(11px, -4px);
         background: var(--err); color: #fff;
@@ -903,12 +951,9 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     .content { padding: 12px 10px calc(66px + env(safe-area-inset-bottom)); }
     .map-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 
-    /* Шапка блока перестаёт разъезжаться. На широком экране это строка
-       «слева название, справа пояснение», и раскладка держит их по краям.
-       На телефоне пояснение вроде «цвет слева: зелёный в сети, красный
-       не отвечает» в остаток строки не помещается, ломается по словам,
-       и название с датой начинают плавать посреди обрывков. Теперь
-       пояснение уходит целиком на свою строку под названием. */
+    /* Keep panel headings readable on narrow screens. A title and a long
+       explanation cannot share the remaining line without wrapping into
+       fragments, so place the explanation on its own line below the title. */
     .panel > h2 {
         flex-wrap: wrap;
         align-items: baseline;
@@ -922,16 +967,14 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
         line-height: 1.4;
     }
 
-    /* Широкая таблица прокручивается вбок, а не ужимается до столбика
-       из букв. Порог в четыре колонки: у таблицы из двух-трёх столбцов
-       боковая прокрутка была бы наказанием без причины.
-       :has() понимают не все браузеры, и это нормально: где не понимают,
-       остаётся прежнее поведение. */
+    /* Scroll wide tables horizontally instead of squeezing them into narrow
+       columns. Apply this at four or more columns; smaller tables do not need
+       the extra scrolling. Browsers without :has() keep their prior behavior. */
     .table-wrap { -webkit-overflow-scrolling: touch; }
     .table-wrap table:has(thead th:nth-child(4)) { min-width: 560px; }
 }
 
-/* ------------------------------------------------- переключатель языка */
+/* --------------------------------------------------- language switcher */
 .lang-switch {
     display: flex;
     gap: 6px;
@@ -948,7 +991,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 
 .lang-switch .lang:hover { background: var(--nav-hover); }
 
-/* Тот же переключатель в верхней полосе: без отступов, в строку со значками */
+/* The top-bar switcher sits inline with the icons and has no extra padding. */
 .lang-switch.top { padding: 0; margin-right: 6px; }
 
 .lang-switch .lang.current {
@@ -957,7 +1000,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     cursor: default;
 }
 
-/* На странице входа боковой панели нет — цвета другие */
+/* The sign-in page has no sidebar, so the language switcher uses other colors. */
 .lang-switch.login {
     justify-content: center;
     padding: 14px 0 0;
@@ -971,7 +1014,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     background: var(--hover, rgba(0, 0, 0, .06));
 }
 
-/* ==================================================== права пользователей */
+/* ====================================================== user permissions */
 .user-card {
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -1013,7 +1056,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .perm input { margin-top: 2px; flex: 0 0 auto; }
 .perm span { display: flex; flex-direction: column; gap: 1px; }
 
-/* Полный доступ перекрывает остальное, поэтому стоит особняком */
+/* Full access overrides the other permissions, so keep it separate. */
 .perm.full {
     grid-column: 1 / -1;
     background: var(--accent-soft);
@@ -1025,7 +1068,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .scope-picker { display: flex; gap: 24px; flex-wrap: wrap; margin-top: 6px; }
 .scope-col { min-width: 200px; max-height: 260px; overflow-y: auto; }
 
-/* ============================================= публичный лист состояния */
+/* =============================================== public status page */
 .public-page { background: var(--bg); }
 
 .public-wrap {
@@ -1045,10 +1088,10 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 
 .public-foot { margin-top: 14px; text-align: center; }
 
-/* ================================================= конфигурация WireGuard */
-/* Текст конфигурации и QR стоят рядом: с одного экрана и копируют в буфер,
-   и сканируют телефоном. На узком экране QR уезжает вниз, а не сжимает
-   текст до нечитаемого. */
+/* ================================================= WireGuard configuration */
+/* Keep the configuration and QR code together so they can be copied or
+   scanned from one screen. On narrow screens, move the QR below the text
+   instead of shrinking the text until it is unreadable. */
 .wg-config { display: flex; gap: 14px; align-items: flex-start; }
 .wg-config textarea { flex: 1 1 auto; min-width: 0; }
 
@@ -1066,7 +1109,7 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
     .wg-qr { flex: 0 0 auto; width: 210px; margin: 0 auto; }
 }
 
-/* Простой за сутки и переключатель языка на публичной странице */
+/* Daily downtime and language switcher on the public page */
 .public-downtime {
     background: var(--warn-soft);
     border: 1px solid rgba(163, 92, 0, .30);
@@ -1087,9 +1130,9 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .public-lang a, .public-lang .current { margin-left: 8px; }
 .public-lang .current { color: var(--muted); }
 
-/* ======================================= сравнение конфигураций (дифф) */
-/* Моноширинный текст без переносов: строка конфигурации RouterOS должна
-   читаться целиком, а перенос посередине правила только мешает. */
+/* ============================================= configuration comparison */
+/* Keep RouterOS configuration lines unwrapped so each rule can be read in
+   full. */
 .diff {
     margin: 0;
     padding: 10px 12px;
@@ -1103,9 +1146,9 @@ dialog.modal::backdrop { background: rgba(20, 28, 36, .55); }
 .d-hunk { background: var(--panel-3);   color: var(--muted); margin: 6px 0 2px; }
 .d-same { color: var(--text-soft); }
 
-/* Сравнение двумя колонками. Слева было, справа стало: так это показывают
-   Winbox и любой инструмент, которым человек пользовался раньше, и так
-   видно замену строки, а не «минус там, плюс где-то ниже». */
+/* Use two columns for before and after, as in Winbox and other familiar tools.
+   This makes changed lines easy to compare instead of separating removals
+   from additions. */
 table.dt {
     width: 100%;
     border-collapse: collapse;
@@ -1119,11 +1162,11 @@ table.dt th {
     z-index: 1;
 }
 table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
-/* Ширина колонки номеров живёт здесь, а не на ячейке: при table-layout:
-   fixed браузер смотрит на первую строку, а там ячейки с colspan */
+/* Set the number-column width here rather than on a cell: with table-layout:
+   fixed, the browser measures the first row, whose cells use colspan. */
 .dt-c-no { width: 54px; }
-/* Колонка номеров неактивная: номер нужен глазами, а выделять его вместе
-   с текстом при копировании незачем */
+/* Keep line numbers visible but unselectable so they are not copied with the
+   configuration text. */
 .dt-no {
     text-align: right;
     color: var(--muted);
@@ -1131,12 +1174,11 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
     background: var(--panel-2);
     border-right: 1px solid var(--border);
 }
-/* Граница между панелями: без неё две колонки читаются как одна широкая */
+/* Separate the two panels so they do not read as one wide column. */
 .dt-right { border-left: 2px solid var(--border-strong); }
-/* Длинная строка переносится, а не обрезается. Обрезка прячет ровно тот
-   хвост, ради которого дифф и открыли: в правиле RouterOS самое важное
-   обычно в конце строки. Перенос идёт с отступом, чтобы продолжение
-   не путалось с новой строкой. */
+/* Wrap long lines instead of clipping them; the hidden end often contains the
+   important part of a RouterOS rule. Indent continuations to distinguish them
+   from new lines. */
 .dt-line {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -1145,8 +1187,8 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 }
 .dt-add { background: var(--ok-soft);  color: var(--ok); }
 .dt-del { background: var(--err-soft); color: var(--err); }
-/* Строки на этой стороне нет вовсе. Отличается от пустой строки: там
-   ничего не написано, а здесь нечего писать */
+/* No line exists on this side. This differs from an empty line, which exists
+   but contains no text. */
 .dt-none {
     background: repeating-linear-gradient(
         135deg, transparent, transparent 6px,
@@ -1160,10 +1202,9 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
     font-size: 11px;
 }
 
-/* ============================================================== консоль */
-/* Лента журнала: и консоль панели, и логи с устройств. Цвета берутся
-   из темы, поэтому переключатель темы меняет её вместе со всей панелью.
-   Раньше поле было тёмным всегда и в светлой теме выглядело чужеродно. */
+/* ============================================================== console */
+/* The console and device logs use theme colors so they change with the rest of
+   the panel instead of remaining dark in the light theme. */
 .console {
     background: var(--log-bg);
     color: var(--log-text);
@@ -1187,7 +1228,7 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .c-debug   .c-text  { color: var(--muted); }
 .c-empty            { color: var(--muted); }
 
-/* Строка «сейчас» над консолью */
+/* Current activity strip above the console */
 .now-strip {
     display: flex; flex-wrap: wrap; gap: 8px;
     padding: 8px 11px; margin-bottom: 10px;
@@ -1207,12 +1248,12 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .now-item.calm { background: var(--ok-soft); color: var(--ok); }
 .now-item.warn { background: var(--warn-soft); color: var(--warn); }
 
-/* Беспроводной клиент: отличается от проводного с одного взгляда */
+/* Distinguish wireless clients from wired ones at a glance. */
 .badge.air { background: var(--accent-soft); color: var(--accent); }
 
-/* --------------------------------------------------------------- листалка */
-/* Номера страниц под длинной таблицей. Строка «с 51 по 100 из 372» слева,
-   номера справа: взгляд сначала отвечает на вопрос «много ли осталось». */
+/* ----------------------------------------------------------- pagination */
+/* For long tables, put the range on the left and page numbers on the right.
+   The range answers first whether there is much left to browse. */
 .pager {
     display: flex;
     align-items: center;
@@ -1225,10 +1266,10 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .pager-gap { padding: 0 3px; }
 .btn.disabled { opacity: .4; pointer-events: none; }
 
-/* ------------------------------------------------------ сворачиваемые блоки */
-/* Страница мониторинга длинная: разделы, которые смотрят не каждый раз,
-   складываются кликом по заголовку. Треугольник слева показывает, что
-   заголовок нажимается: без него об этом никто не догадается. */
+/* --------------------------------------------------------- collapsible panels */
+/* Monitoring pages are long, so infrequently used sections can collapse when
+   their heading is clicked. The arrow indicates that the heading is
+   interactive. */
 .panel > h2.foldable { cursor: pointer; user-select: none; }
 .panel > h2.foldable:hover { color: var(--text); }
 .panel > h2.foldable::before {
@@ -1243,16 +1284,16 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .panel.folded > *:not(h2) { display: none; }
 .panel.folded { padding-bottom: 0; }
 
-/* ------------------------------------------------------- журнал устройств */
-/* Подсветка строк по правилам: цвет несёт смысл, поэтому меняется текст,
-   а не фон. Полосатый журнал читать невозможно. */
+/* ------------------------------------------------------- device logs */
+/* Highlight log entries by changing text color rather than the row background
+   so the log remains easy to scan. */
 .sl-err    { color: var(--err); }
 .sl-warn   { color: var(--warn); }
 .sl-orange { color: var(--hl-orange); }
 .sl-ok     { color: var(--ok); }
 .sl-teal   { color: var(--hl-teal); }
-/* Синий это синий: раньше он брал цвет темы, а тема зелёная, и правило
-   «синий» красило строку в тот же цвет, что и «бирюзовый» */
+/* Keep blue distinct from teal rather than deriving both from the green theme
+   accent. */
 .sl-info   { color: var(--hl-blue); }
 .sl-purple { color: var(--hl-purple); }
 .sl-pink   { color: var(--hl-pink); }
@@ -1260,7 +1301,7 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .sl-err td, .sl-warn td, .sl-orange td, .sl-ok td, .sl-teal td,
 .sl-info td, .sl-purple td, .sl-pink td, .sl-muted td { color: inherit; }
 
-/* Уровень важности: слева от строки, чтобы взгляд цеплялся за красное */
+/* Place severity at the start of the row so urgent entries stand out. */
 .badge.sev-emerg, .badge.sev-alert, .badge.sev-crit, .badge.sev-error {
     background: var(--err-soft); color: var(--err);
 }
@@ -1284,9 +1325,9 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .badge.sev-notice, .badge.sev-info { background: var(--panel-2); color: var(--muted); }
 .badge.sev-debug { background: transparent; color: var(--muted); }
 
-/* Лента логов с устройств: те же строки, что и в консоли панели, плюс
-   колонка темы. Ширины фиксированные, чтобы адреса и MAC выстраивались
-   в столбец: в журнале роутера их больше, чем слов. */
+/* Device logs use the same rows as the panel console, with an added topic
+   column. Fixed widths keep addresses and MACs aligned in these data-heavy
+   logs. */
 .c-topic { color: var(--log-topic); flex: 0 0 175px; overflow: hidden; text-overflow: ellipsis; }
 .c-src a { color: inherit; text-decoration: none; }
 .c-src a:hover { text-decoration: underline; }
@@ -1300,8 +1341,8 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .c-line.sl-pink   .c-text { color: var(--hl-pink); }
 .c-line.sl-muted  .c-text { color: var(--muted); }
 
-/* Колонки ленты логов держат ширину: имя точки в одну строку с многоточием,
-   иначе длинное название переносится и ломает выравнивание всей ленты. */
+/* Keep log columns on one line and truncate long device names with an ellipsis
+   so they do not break alignment. */
 .c-src, .c-topic {
     white-space: nowrap;
     overflow: hidden;
@@ -1309,28 +1350,23 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 }
 .c-src { flex: 0 0 190px; }
 
-/* На узком экране колонки не помещаются. Время, имя точки и тема съедали
-   всю ширину, сообщению оставалось около нуля, и текст переносился по
-   одной букве в строку: читать это невозможно.
-
-   Строка становится двухэтажной: сверху время, точка и тема, под ними
-   сообщение во всю ширину. Ширины колонок при этом отпускаем, иначе
-   190 пикселей под имя точки не оставляют места ни на что другое. */
+/* At narrow widths, the timestamp, device name, and topic leave no room for
+   the message, which can wrap one letter at a time. Stack the metadata above
+   the full-width message and let the columns shrink. */
 @media (max-width: 720px) {
     .c-line { flex-wrap: wrap; gap: 0 8px; margin-bottom: 6px; }
     .c-src, .c-topic { flex: 0 1 auto; max-width: 48%; }
     .c-text { flex: 1 0 100%; }
 
-    /* Высота от экрана, а не от окна во весь рост: на телефоне
-       calc(100vh - 260px) оставлял полосу в несколько строк */
+    /* Use a viewport-relative height on phones; calc(100vh - 260px) left only
+       a few lines visible. */
     .console { height: auto; max-height: 62vh; min-height: 220px; }
     .terminal-box { height: 58vh; min-height: 240px; }
 }
 
-/* ------------------------------------------------------------- терминал */
-/* Окно терминала. Высота как у ленты логов: строка команд и вывод должны
-   помещаться на экран целиком, иначе приходится прокручивать страницу
-   вместо самого терминала. */
+/* ------------------------------------------------------------- terminal */
+/* Match the terminal height to the log panel so the command line and output
+   fit on screen without scrolling the whole page. */
 .terminal-box {
     height: calc(100vh - 320px);
     min-height: 320px;
@@ -1341,9 +1377,8 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 }
 .terminal-box .xterm { height: 100%; }
 
-/* Состояние сессии под окном: размер, сокет, объём буфера. Пустое окно
-   не отличить от сломанного, а причин у пустоты три, и строка называет
-   виноватую сразу. */
+/* Show session state below the terminal, including size, socket, and buffer.
+   An empty terminal can have several causes; this line identifies which one. */
 .term-state {
     padding: 5px 9px;
     border-top: 1px solid var(--border);
@@ -1352,9 +1387,9 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
     font-size: 11px;
 }
 
-/* Строка ввода под окном терминала. На большом экране печатают прямо
-   в окно, поэтому здесь она незаметна и не мешает; на телефоне это
-   единственный способ добраться до таба и до прерывания. */
+/* The input row is unobtrusive on desktop, where commands can be typed
+   directly into the terminal. On phones it provides access to Tab and
+   interrupt controls. */
 .term-input {
     display: flex; gap: 6px; align-items: center;
     padding: 8px;
@@ -1367,9 +1402,9 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
     font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 
-/* --------------------------------------------------- паспорт устройства */
-/* Порты плитками, как на морде коробки. Цвет это скорость: взгляд ищет
-   не цифру, а «почему этот порт другого цвета, чем соседний». */
+/* --------------------------------------------------- device inventory */
+/* Display ports as tiles, like the device front panel. Color represents speed
+   so differences are easy to spot without reading each value. */
 .ports { display: flex; flex-wrap: wrap; gap: 8px; }
 .port { width: 62px; text-align: center; }
 .port-box {
@@ -1383,17 +1418,15 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .port-poe { font-size: 10px; font-weight: 700; color: #fff;
             text-shadow: 0 1px 1px rgba(0,0,0,.35); letter-spacing: .04em; }
-/* Выключенный руками порт отличается от просто погасшего: первое это
-   решение человека, второе повод искать причину */
+/* Distinguish a manually disabled port from one that is simply down. */
 .port-off { opacity: .45; border-style: dashed; }
-/* Замыкание, перегрузка, чужое напряжение на порту. Раньше такой порт
-   выглядел как порт, в который просто ничего не воткнуто, и поломанная
-   камера могла висеть незамеченной месяцами */
+/* Flag a short, overload, or unexpected voltage. Without this state, a faulty
+   camera port could look merely unused and go unnoticed. */
 .port-poe-bad { background: var(--err); border-color: var(--err); }
 
 .sp-down { background: var(--panel-3); }
-/* Линк есть, а скорость версия RouterOS не сообщила. Серым такой порт
-   красить нельзя: это прямая ложь про рабочий порт */
+/* A link is up, but RouterOS did not report its speed. Do not color it gray:
+   that would falsely suggest the port is inactive. */
 .sp-up   { background: var(--accent); }
 .sp-10m  { background: #9c6f2a; }
 .sp-100m { background: #d08700; }
@@ -1406,8 +1439,8 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
                  border: 1px solid var(--border); margin-right: 5px;
                  vertical-align: -1px; }
 
-/* Ряд плашек: сервисы, мосты, соседи. Одна разметка на три списка,
-   потому что читаются они одинаково: короткое имя плюс уточнение. */
+/* Reuse one chip style for services, bridges, and neighbors: each is a short
+   name with a detail. */
 .chip-row { display: flex; flex-wrap: wrap; gap: 7px; }
 .chip {
     display: inline-flex; align-items: center; gap: 6px;
@@ -1419,9 +1452,9 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .chip.off  { opacity: .5; }
 .chip.risk { border-color: var(--warn); color: var(--warn); font-weight: 600; }
 
-/* ------------------------------------------- заходы по публичным ссылкам */
-/* Точка «прямо сейчас». Мигание намеренно медленное: строка живёт минутами,
-   и быстрая пульсация в таблице только раздражает. */
+/* ----------------------------------------------- public-link visits */
+/* The live indicator pulses slowly because each row remains visible for
+   minutes; a fast pulse would be distracting. */
 .dot-live {
     display: inline-block;
     width: 7px;
@@ -1437,13 +1470,15 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
     50%      { opacity: .35; }
 }
 
-/* Кому анимация мешает, тот её отключил в системе, и это надо уважать */
+/* Respect the system preference for reduced motion. */
 @media (prefers-reduced-motion: reduce) {
     .dot-live { animation: none; }
+    .btn { transition: none; }
+    .btn:active { transform: none; }
 }
 
-/* Список точек в окне «где стоит»: полсотни имён должны листаться,
-   а не растягивать окно за край экрана. */
+/* Keep long device lists scrollable inside their dialog instead of expanding
+   the dialog beyond the screen. */
 .dv-list {
     max-height: 46vh;
     overflow: auto;
@@ -1459,45 +1494,39 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 
 .dv-list > div:last-child { border-bottom: 0; }
 
-/* Пара панелей рядом: параметры подключения и клиенты точки. Верх
-   выравниваем, иначе короткая панель растягивается на высоту длинной
-   и внутри неё повисает пустота. */
-/* Пара панелей рядом: слева параметры подключения, справа клиенты.
+/* Keep the connection details and device-client panels aligned at the top;
+   otherwise the shorter panel stretches and leaves empty space. */
+/* Place connection details on the left and clients on the right. Let each
+   panel size to its content instead of stretching the shorter one.
 
-   Каждая высотой по своему содержимому, как обычная панель: тянуть
-   короткую до высоты длинной значит оставить внутри пустоту, а пустота
-   в панели выглядит хуже, чем разная высота.
-
-   Единственное, что задано жёстко, это потолок. Клиентов на точке
-   бывает полторы сотни, и без него список уехал бы на два экрана вниз;
-   упёршись в потолок, он начинает прокручиваться внутри себя.
-   Потолок примерно равен высоте таблицы параметров, поэтому на обычной
-   точке панели заканчиваются на одном уровне. */
+   Cap the client panel because a device can have many clients. Beyond the cap,
+   its list scrolls internally. The cap roughly matches the details table, so
+   both panels usually end at the same height. */
 .grid.pair { align-items: start; }
 .grid.pair > .panel {
     display: flex;
     flex-direction: column;
     max-height: 520px;
 }
-/* Заголовок своей высоты, тянется и прокручивается только таблица */
+/* Keep the heading fixed while the table scrolls. */
 .grid.pair > .panel > h2,
 .grid.pair > .panel > .panel-body { flex: 0 0 auto; }
-/* min-height: 0 обязателен: без него flex-элемент не сжимается ниже
-   своего содержимого, и полоса прокрутки не появляется */
+/* min-height:0 lets the flex item shrink below its content size so its
+   scrollbar can appear. */
 .grid.pair > .panel > .table-wrap {
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
 }
 
-/* Когда панели встают друг под друга, потолок оставляем: сотня строк
-   иначе растянет страницу. Флексы при этом не нужны. */
+/* Keep the height cap when panels stack; otherwise a long client list expands
+   the page. Flex layout is no longer needed. */
 @media (max-width: 900px) {
     .grid.pair > .panel { display: block; max-height: none; }
     .grid.pair > .panel > .table-wrap { max-height: 420px; }
 }
 
-/* Плашка режима витрины в боковом меню */
+/* Showcase-mode label in the sidebar */
 .demo-note { display:flex; align-items:center; gap:8px; padding:8px 14px; }
 .demo-note .linklike {
     background:none; border:none; padding:0; font:inherit; cursor:pointer;
@@ -1505,10 +1534,10 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 }
 .demo-note .linklike:hover { color:var(--fg); }
 
-/* Разделы формы «Параметры работы» */
-/* Разделы параметров в колонки: на широком экране один столбец полей
-   оставлял пустой всю правую половину страницы, а прокрутки было
-   на пять экранов. Колонка не уже 320 пикселей, иначе подписи ломаются. */
+/* Settings form sections */
+/* Use columns for settings on wide screens to avoid leaving half the page
+   empty and making the form unnecessarily long. Keep columns at least 320px
+   wide so labels remain readable. */
 .pref-columns {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
@@ -1518,8 +1547,7 @@ table.dt td { padding: 0 6px; vertical-align: top; border: 0; }
 .pref-group { margin-bottom: 18px; break-inside: avoid; }
 .pref-group .field { max-width: 520px; }
 
-/* Мишени подсказок на графиках: прозрачные столбцы во всю высоту поля.
-   Подсказку рисует сам браузер по <title>, здесь только подсветка,
-   чтобы было видно, какой именно отрезок времени под курсором. */
+/* Transparent full-height chart hit areas let the browser show the <title>
+   tooltip; the fill indicates which time interval is under the pointer. */
 .chart-hit { fill: transparent; cursor: crosshair; }
 .chart-hit:hover { fill: var(--text); fill-opacity: 0.07; }

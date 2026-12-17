@@ -21,18 +21,16 @@
                 onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'check')">Check</button>
         <button class="btn"
                 onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'check_updates')">Updates</button>
-        {# Замер полосы до другой точки парка. Кнопка здесь, а не в общем
-           списке действий, потому что спрашивают про конкретную площадку:
-           «почему у них тормозит». Дальше та же модалка, что и везде. #}
+        {# Measure throughput to another site. Keep this action here because
+           the question is about this specific location; it still uses the
+           shared action dialog. #}
         <button class="btn"
                 onclick="openActionModal({device_ids: [{{ device.id }}]}, {{ action_target_label | tojson | forceescape }}, 'speedtest')">Speed test</button>
         <a class="btn" href="/devices/{{ device.id }}/report">Report</a>
-        {# Веб-интерфейс самой точки. Кнопка появляется только если www или
-           www-ssl там включён, и ведёт на тот порт, который записан
-           в паспорте. Ссылка открывается с машины человека, а не с сервера
-           панели, и дойдёт ли она, отсюда не проверить: у панели туннель
-           есть, у ноутбука может не быть. Поэтому просто ссылка, без
-           обещаний и без проверки доступности #}
+        {# Link to the device's web interface only when www or www-ssl is
+           enabled, using the port from its inventory. The link opens on the
+           person's computer, not the panel server, so reachability cannot be
+           checked here: the panel may have a tunnel that the laptop lacks. #}
         {% if passport.webfig %}
         <a class="btn" href="{{ passport.webfig }}"
            target="_blank" rel="noopener noreferrer">WebFig</a>
@@ -42,9 +40,9 @@
     </div>
 </div>
 
-{# Выключенная точка выглядит как обычная: статус у неё остаётся тот,
-   что застал последний опрос, и человек ищет причину недоступности,
-   которой нет. Состояние надо назвать прямо, а не прятать в диалоге правки #}
+{# A disabled device otherwise looks ordinary and retains its last polled
+   status, which can lead people to investigate an outage that does not exist.
+   State the condition directly instead of hiding it in the edit dialog. #}
 {% if not device.enabled %}
 <div class="alert">
     <strong>Site is out of service.</strong>
@@ -59,9 +57,8 @@
 </div>
 {% endif %}
 
-{# Взведённая страховка это состояние, о котором нельзя забыть: через
-   несколько минут точка сама вернётся к прежней конфигурации и
-   перезагрузится. Поэтому блок стоит выше всего остального. #}
+{# A pending rollback must stay visible: the device will revert to its previous
+   configuration and reboot after a few minutes. Keep this notice prominent. #}
 {% if armed_rollback %}
 <div class="alert warn">
     {{ _("<strong>A rollback is armed.</strong> Unless you confirm by %(p0)s, the device restores its previous configuration and reboots.", p0=(armed_rollback.expires_at | dt)) }}
@@ -82,7 +79,7 @@
 </div>
 {% endif %}
 
-<!-- ------------------------------------------------------------- состояние -->
+<!-- --------------------------------------------------------------- status -->
 <div class="grid cols-4">
     <div class="stat">
         <div class="label">Status</div>
@@ -94,10 +91,9 @@
                 <span class="badge pending">API unavailable</span>
             {% endif %}
         </div>
-        {# Оператор рядом со статусом: когда точка лежит, следующий вопрос
-           всегда «чей канал», и ответ должен быть в том же месте, а не
-           в списке устройств через две страницы. Датчики в соседней
-           плитке показаны так же: строкой под значением #}
+        {# Keep the provider beside the status: when a site is down, people
+           quickly ask whose connection failed. Show sensor details in the
+           same compact way, below the value. #}
         {% if device.operator %}
         <div class="small muted" style="margin-top:6px">
             {% set color = device.operator | operator_color %}
@@ -134,9 +130,9 @@
     <div class="stat">
         <div class="label">Uptime</div>
         <div class="value" style="font-size:20px">{{ device.uptime | uptime_display }}</div>
-        {# Датчики есть не у всех плат: у hAP их нет вовсе, у RB5009 есть
-           температура, у CCR ещё и питание. Пустую плитку ради этого
-           не заводим, показываем строкой там, где значение появилось. #}
+        {# Sensors vary by board: hAP has none, RB5009 reports temperature,
+           and CCR also reports power. Avoid empty tiles; show each value only
+           when the board provides it. #}
         {% if device.temperature or device.voltage %}
         <div class="small muted" style="margin-top:6px">
             {% if device.temperature %}{{ device.temperature }} °C{% endif %}
@@ -147,9 +143,8 @@
     </div>
 </div>
 
-{# Две панели рядом: слева как устроено подключение к самой точке,
-   справа кто за ней стоит. Вопрос «что там на объекте» задают чаще,
-   чем открывают раздел «Клиенты» и фильтруют его по точке #}
+{# Keep connection details on the left and clients on the right. People more
+   often ask what is happening at a site than open Clients and filter by it. #}
 <div class="grid cols-2 pair">
 
 <div class="panel">
@@ -247,12 +242,10 @@
             {% if device.last_error %}
             <tr><td class="muted">Last error</td><td style="color:var(--err)">{{ device.last_error | t }}</td></tr>
             {% endif %}
-            {# Статус точки отвечает на вопрос «работает ли площадка»,
-               и на него отвечает ping. Управление по API это второй,
-               отдельный вопрос: роутер может быть жив, а панель до его
-               API не дотягивается из-за канала, туннеля или закрытого
-               сервиса. Раньше эти два ответа были склеены в один, и
-               живая точка висела «оффлайн». #}
+            {# Ping answers whether the site is online; API access is a separate
+               concern. A live router may be unreachable over the API because
+               of its link, tunnel, or disabled service. Keep these states
+               separate so a reachable device is not marked offline. #}
             <tr>
                 <td class="muted">API control</td>
                 <td>
@@ -307,19 +300,17 @@
         {% endif %}
     </h2>
     {% if clients %}
-    {# Список прокручивается внутри панели, а не обрезается: на точке
-       с гостевым Wi-Fi клиентов десятки, и «показаны 12 из 34» это
-       не ответ. Высота ограничена, чтобы соседняя панель не уезжала
-       на два экрана вниз #}
+    {# Scroll the list inside the panel rather than truncating it; guest Wi-Fi
+       sites can have many clients. Cap its height so the neighboring panel
+       stays in view. #}
     <div class="table-wrap scroll-list">
         <table>
             <tbody>
             {% for c in clients %}
                 <tr>
                     <td>
-                        {# Порядок тот же, что и в разделе «Клиенты»: своя
-                           подпись важнее комментария с роутера, а тот важнее
-                           имени, которое устройство сообщает о себе само #}
+                        {# Use the same name priority as the Clients page:
+                           panel label, router comment, then device hostname. #}
                         {% set title = c.label or c.comment or c.hostname %}
                          <strong>{{ title or ('no name' | t) }}</strong>
                          {% if not c.dynamic %}<span class="badge" title="The address is reserved for this MAC">reserved</span>{% endif %}
@@ -357,7 +348,7 @@
 
 </div>
 
-<!-- ------------------------------------------------------------- графики -->
+<!-- --------------------------------------------------------------- charts -->
 <div class="panel">
     <h2>
          Latency and loss
@@ -384,10 +375,10 @@
     </div>
 </div>
 
-<!-- --------------------------------------------------------------- паспорт -->
-{# Порты, сервисы и соседи собираются в полном опросе и показываются из базы:
-   карточка обязана открываться мгновенно и работать, когда точка лежит.
-   Как раз про упавшую точку и спрашивают «что там было настроено». #}
+<!-- ------------------------------------------------------------- inventory -->
+{# Ports, services, and neighbors are collected during a full poll and read
+   from the database so this section opens quickly and remains available while
+   the device is offline. #}
 <div class="panel" data-fold="passport">
      <h2>Ports and services
         <span class="h2-extra muted">
@@ -400,8 +391,8 @@
         <span class="h2-extra">
             <button class="btn sm" onclick="collectPassport({{ device.id }})">Collect now</button>
             {% if passport.has_data %}
-                {# Нужна, когда в снимке ерунда, а точка на связь не выходит:
-                   заменить его нечем, а лежит он и в карточке, и в сводке #}
+                {# Refresh the inventory when it looks incorrect and the device
+                   is still reachable; this snapshot is also used in summaries. #}
                 <button class="btn sm" onclick="forgetPassport({{ device.id }})">Forget</button>
             {% endif %}
         </span>
@@ -434,9 +425,10 @@
         {% endif %}
 
         {% if passport.dynamic %}
-        {# Динамические записи RouterOS поднимает сам: dhcp-клиент, resolver,
-           wireguard. Через /ip/service их не выключить, и в один ряд
-           с настроенными они не встают. #}
+                {# RouterOS creates dynamic entries such as DHCP clients,
+                   resolvers, and WireGuard interfaces. They cannot be disabled
+                   through /ip/service and are listed separately from configured
+                   services. #}
         <div class="small muted" style="margin-bottom:5px">
             Dynamic <span class="muted">(started by the router)</span>
         </div>
@@ -556,9 +548,9 @@
     </div>
 </div>
 
-<!-- --------------------------------------------------------------- трафик -->
-{# Скорость считается из разницы счётчиков между обходами, поэтому первая
-   точка на графике появляется только после второго полного опроса. #}
+<!-- --------------------------------------------------------------- traffic -->
+{# Traffic rates use counter differences between polls, so the first graph
+   point appears after the second full poll. #}
 <div class="panel" data-fold="traffic">
     <h2>Interface traffic
         <span class="h2-extra muted">average rate between polls</span>
@@ -602,9 +594,9 @@
             {{ traffic.tx | safe }}
 
             {% if traffic.totals %}
-            {# Сумма замеров: каждый из них это средняя скорость за известное
-               число секунд, то есть та самая разница счётчиков. Пока точка
-               лежала, замеров нет, поэтому рядом стоит доля покрытия. #}
+            {# Each sample is the average rate over a known interval, calculated
+               from counter differences. Show coverage beside the total because
+               offline periods have no samples. #}
             <div class="small muted" style="margin:16px 0 4px">{{ traffic.period }}</div>
             <div class="table-wrap">
                 <table>
@@ -639,9 +631,9 @@
             {% endif %}
         {% else %}
             {% if traffic.counters %}
-            {# Счётчики сняты, а замеров нет: между обходами точка падала,
-               и пара «прошлое и текущее» не сложилась. Молчаливое «замеров
-               нет» тут врало бы: сбор идёт, считать не из чего. #}
+            {# Counters are present but no rate samples could be calculated:
+               the device went offline between polls, so there is no complete
+               pair of values. #}
             <div class="hint">
                 Counters are being collected, but no samples are available yet:
                 the site must stay connected for two complete polls before a
@@ -658,7 +650,7 @@
     </div>
 </div>
 
-<!-- ---------------------------------------------------------------- лента -->
+<!-- ---------------------------------------------------------------- timeline -->
 <div class="panel">
     <h2>Timeline <span class="h2-extra muted">statuses, operations, and backups</span></h2>
     {% if timeline %}
@@ -699,7 +691,7 @@
 </div>
 
 <div class="grid cols-2">
-    <!-- --------------------------------------------------------- бэкапы -->
+    <!-- --------------------------------------------------------- backups -->
     <div class="panel">
         <h2>Backups</h2>
         {% if backups %}
@@ -712,7 +704,15 @@
                         <td class="mono small">{{ b.filename.split('/')[-1] }}<div class="muted small">{{ b.created_at | dt_short }}</div></td>
                         <td class="nowrap"><span class="badge">{{ ('binary' if b.kind == 'binary' else 'export') | t }}</span></td>
                         <td class="nowrap small">{{ b.size | size }}</td>
-                        <td class="nowrap"><a class="btn sm" href="/backups/{{ b.id }}/download">Download</a></td>
+                        <td class="nowrap">
+                            <a class="btn sm btn-icon" href="/backups/{{ b.id }}/download"
+                               aria-label="{{ _('Download') }} {{ b.filename.split('/')[-1] }}"
+                               title="{{ _('Download') }}">
+                                <svg class="button-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                                    <use href="#i-download"/>
+                                </svg>
+                            </a>
+                        </td>
                     </tr>
                 {% endfor %}
                 </tbody>
@@ -729,17 +729,16 @@
 
 <script>
     /**
-     * Собрать паспорт по кнопке.
+     * Collect the device inventory on demand.
      *
-     * Поход по сети занимает секунды, поэтому кнопка на это время
-     * блокируется: иначе человек нажимает её трижды и получает три
-     * одновременных обхода одной и той же точки.
+     * The network poll takes a few seconds, so disable the button while it
+     * runs to prevent duplicate simultaneous polls of the same device.
      */
     /**
-     * Подтвердить изменение или откатить его немедленно.
+     * Confirm a change or roll it back immediately.
      *
-     * Откат спрашивает согласия: устройство при этом перезагружается,
-     * и нажать такую кнопку мимо очень легко.
+     * Ask for confirmation before rollback because the device reboots and
+     * this action is easy to trigger accidentally.
      */
     async function decideRollback(deviceId, what) {
         if (what !== 'confirm' &&
@@ -753,8 +752,8 @@
     }
 
     async function watchTraffic(deviceId, box) {
-        // Галочка возвращается на место, если сервер отказал: показывать
-        // включённое наблюдение, которого нет, хуже, чем ничего не показать
+        // Restore the checkbox if the server rejects the request; showing
+        // monitoring as enabled when it is not would be misleading.
         const wanted = box.checked;
         box.disabled = true;
         try {

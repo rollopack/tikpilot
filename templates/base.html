@@ -2,19 +2,19 @@
 <html lang="{{ lang }}" data-theme="light">
 <head>
     <meta charset="utf-8">
-    {# viewport-fit=cover нужен вырезу и полоске «домой» на iPhone: без него
-       система сама оставляет поля, и панель, добавленная на домашний экран,
-       выглядит страницей в рамке, а не приложением. Отступы под вырез
-       раздаёт CSS через env(safe-area-inset-*). #}
+    {# viewport-fit=cover handles the iPhone notch and home indicator. Without
+       it, the system adds its own margins and the installed panel looks like a
+       page inside a frame. CSS env(safe-area-inset-*) provides the safe-area
+       spacing. #}
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{% block title %}Tikpilot²{% endblock %}</title>
     <link rel="stylesheet" href="/static/app.css">
     <link rel="icon" type="image/x-icon" href="/static/favicon.ico" sizes="any">
     <link rel="icon" type="image/png" href="/static/icon-192.png" sizes="192x192">
 
-    {# Панель на домашнем экране телефона: без адресной строки и вкладок.
-       iOS манифест почти не читает, ему нужны свои метки, поэтому здесь
-       и то и другое. #}
+    {# Installed on a phone's home screen, the panel has no address bar or
+       browser tabs. iOS reads little from the manifest, so both metadata
+       sources are included here. #}
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="apple-touch-icon" href="/static/icon-180.png">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -22,14 +22,13 @@
     <meta name="apple-mobile-web-app-title" content="Tikpilot²">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="theme-color" content="#0f6156">
-    {# Тема и ширина меню применяются до отрисовки, иначе страница мигнёт
-       светлым, а колонка успеет схлопнуться на глазах.
+    {# Apply the theme and navigation width before rendering to prevent a
+       flash of the wrong theme or a visible sidebar collapse.
 
-       Меню по умолчанию раскрыто, и это решение, а не случайность.
-       Полоса из четырнадцати значков без подписей заставляет наводить
-       мышь на каждый, чтобы вспомнить, где что, а на телефоне подсказки
-       не всплывают вовсе. Свернувшему один раз мы верим и помним его
-       выбор; всем остальным показываем названия разделов. #}
+       The navigation is expanded by default. An icon-only strip forces people
+       to hover over each item to identify it, and phone users get no hover
+       hints. Remember a user's explicit collapse choice; otherwise show the
+       section labels. #}
     <script>
         try {
             var t = localStorage.getItem('tikpilot-theme');
@@ -38,28 +37,24 @@
                 document.documentElement.dataset.nav = 'open';
             }
         } catch (e) {
-            // Приватный режим: без памяти, зато с подписями
+            // In private mode, storage is unavailable; keep the labels visible.
             document.documentElement.dataset.nav = 'open';
         }
     </script>
-    {# Страницам иногда нужен свой стиль. Единственный такой случай это
-       терминал: эмулятор поставляется со своей таблицей стилей. #}
+    {# Some pages need their own styles. The terminal is the only case: its
+       emulator ships with a separate stylesheet. #}
     {% block head %}{% endblock %}
 </head>
 <body>
 
-{# ---------------------------------------------------------------- значки #}
-{# Набор значков лежит один раз в начале страницы, дальше на него ссылаются
-   через <use>. Рисуются здесь же: своих иконок в панели нет, а тянуть ради
-   полутора десятков картинок чужой набор значило бы нарушить обещание
-   работать без интернета.
+{# ------------------------------------------------------------------- icons #}
+{# The icon set is defined once here and reused through <use>. The icons are
+   drawn locally so the panel does not need a third-party set or an internet
+   connection.
 
-   Заливка и толщина линии стоят на каждом значке, а не в стилях. Стиль
-   к содержимому <use> применяется от места вставки, и стоит завести
-   значок там, где такого правила нет, как он превращается в чёрное
-   пятно или исчезает совсем: линии без заливки не видно. Ровно это
-   и случилось с нижними вкладками телефона, где «Логи» и «Ещё» пропали,
-   а «Устройства» стали чёрным бруском. #}
+   Each icon defines its own fill and stroke. Styles on the referencing <use>
+   do not reliably reach the referenced content; without these attributes,
+   strokes can disappear and filled shapes can turn into solid blocks. #}
 <svg class="sprite" aria-hidden="true" focusable="false">
     <defs>
         <g id="i-dashboard" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="8" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="11" width="7" height="10" rx="1.5"/></g>
@@ -79,13 +74,19 @@
         <g id="i-theme" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.2 14.4A8.6 8.6 0 0 1 9.6 3.8a8.6 8.6 0 1 0 10.6 10.6z"/></g>
         <g id="i-logout" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5h3.5a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H14"/><path d="M10 8l-4 4 4 4"/><path d="M6 12h9"/></g>
         <g id="i-menu" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></g>
+        <g id="i-trash" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M8 6V4h8v2m3 0-1 14H6L5 6"/><path d="M10 11v5m4-5v5"/></g>
+        <g id="i-pause" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor" stroke="none"/></g>
+        <g id="i-play" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15L19 12 7 4.5Z" fill="currentColor" stroke="none"/></g>
+        <g id="i-diff" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v16H4zM14 4h6v16h-6z"/><path d="M6 8h2M6 12h2M16 8h2M16 12h2"/></g>
+        <g id="i-download" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 9 5 5 5-5"/><path d="M5 16v4h14v-4"/></g>
+        <g id="i-link" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.1 0l3-3A5 5 0 0 0 13 2.9l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1 0l-3 3A5 5 0 0 0 11 21.1l1.7-1.7"/><path d="m9 15 6-6"/></g>
+        <g id="i-config" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h9l5 5v13H5z"/><path d="M14 3v5h5"/><path d="m9 12-2 2 2 2m6-4 2 2-2 2"/></g>
     </defs>
 </svg>
 
-{# ------------------------------------------------------- верхняя полоса #}
-{# Одна и та же полоса на большом экране и на телефоне. На телефоне панель,
-   добавленную на домашний экран, система открывает без адресной строки,
-   и без этой полосы непонятно, что вообще открыто. #}
+{# ---------------------------------------------------------- top bar #}
+{# The same bar appears on desktop and phone. Installed panels open without a
+   browser address bar, so this makes the current app recognizable. #}
 <header class="topbar">
     <a class="brand" href="/">
         <img class="mark" src="/static/icon-192.png" alt="Tikpilot²" width="30" height="30"> Tikpilot²
@@ -95,8 +96,8 @@
     {% endif %}
 
     {% if demo_on %}
-    {# Режим витрины виден всегда, пока включён: иначе легко забыть
-       и потом долго гадать, почему точка называется не так #}
+    {# Keep showcase mode visible while enabled; otherwise it is easy to forget
+       why a device has a temporary name. #}
     <form method="post" action="/demo/off" class="demo-note">
         <input type="hidden" name="next" value="{{ request.url.path }}">
         <span class="badge tag-pink">showcase</span>
@@ -105,7 +106,7 @@
     {% endif %}
 
     <div class="topbar-actions">
-        {# Переключатель языка. Текущий язык не ссылка — нажимать некуда. #}
+        {# The current language is plain text; it is not a link to itself. #}
         <div class="lang-switch top">
             {% for code, name in languages %}
                 {% if code == lang %}
@@ -127,19 +128,18 @@
 
 <div class="layout">
 
-    <!-- ------------------------------------------------------ боковое меню -->
-    {# Колонка значков. По умолчанию узкая: раздел читается по значку,
-       название всплывает подсказкой. Кнопка внизу раскрывает её вместе
-       с подписями, и выбор запоминается. На телефоне колонка становится
-       листом, выезжающим снизу, и подписи там видны всегда. #}
+    <!-- ------------------------------------------------------ sidebar -->
+    {# The sidebar is compact by default: icons identify sections and titles
+       provide hints. The bottom button expands it and remembers the choice.
+       On phones it becomes a bottom sheet where labels stay visible. #}
     <aside class="sidebar">
 
         <div class="nav-group">{{ _('Overview') }}</div>
         <a class="nav-link {% if active == 'dashboard' %}active{% endif %}" href="/" title="{{ _('Dashboard') }}">
             <svg viewBox="0 0 24 24"><use href="#i-dashboard"/></svg><span class="label">{{ _('Dashboard') }}</span>
         </a>
-        {# Пороги отдельным пунктом не стоят: горящее живёт на мониторинге,
-           а правила в настройках. Счётчик один, про упавшие точки. #}
+        {# Alerts appear in monitoring and their rules live in settings.
+           There is one count, for offline devices. #}
         <a class="nav-link {% if active == 'monitoring' %}active{% endif %}" href="/monitoring" title="{{ _('Monitoring') }}">
             <svg viewBox="0 0 24 24"><use href="#i-monitoring"/></svg><span class="label">{{ _('Monitoring') }}</span>
             {% if offline_count %}<span class="count">{{ offline_count }}</span>{% endif %}
@@ -186,8 +186,8 @@
         <a class="nav-link {% if active == 'scripts' %}active{% endif %}" href="/scripts" title="{{ _('Scripts') }}">
             <svg viewBox="0 0 24 24"><use href="#i-scripts"/></svg><span class="label">{{ _('Scripts') }}</span>
         </a>
-        {# Один пункт на два журнала: вопрос у человека один, «что тут
-           происходило», а источника два. Ведём туда, на что есть право. #}
+        {# One entry covers multiple logs: people ask what happened, regardless
+           of the source. Link to the first source the user can access. #}
         {% if can("syslog.view") or can("console.view") or can("visits.view") %}
         <a class="nav-link {% if active in ('syslog', 'console', 'visits') %}active{% endif %}" title="{{ _('Logs') }}"
            href="{% if can('syslog.view') %}/syslog{% elif can('console.view') %}/console{% else %}/logs/visits{% endif %}">
@@ -209,8 +209,9 @@
             <span class="count quiet">{{ user.username }}</span>
         </a>
         {% endif %}
-        {# Тема и выход — значками в верхней полосе, она есть и на телефоне.
-           Языку в узкой полосе места нет, поэтому он остаётся здесь. #}
+        {# Theme and sign-out are icons in the top bar, which is also available
+           on phones. The language selector stays here because that bar is
+           narrow. #}
         <div class="lang-switch only-mobile">
             {% for code, name in languages %}
                 {% if code == lang %}
@@ -221,10 +222,9 @@
             {% endfor %}
         </div>
 
-        {# Кнопка ширины. Стоит последней и прижата к низу — так же,
-           как в панели роутера, и так она не мешает списку разделов.
-           Раскрытая колонка это состояние по умолчанию, свёрнутая
-           запоминается: сворачивает тот, кто уже выучил значки. #}
+        {# Keep the width toggle at the bottom so it does not interrupt the
+           section list. The expanded sidebar is the default; remember a
+           collapsed state for people who have learned the icons. #}
         <button class="nav-toggle" type="button" onclick="toggleNav()"
                 title="{{ _('Collapse menu') }}" aria-label="{{ _('Collapse menu') }}">
             <svg viewBox="0 0 24 24"><use href="#i-menu"/></svg>
@@ -232,15 +232,15 @@
         </button>
     </aside>
 
-    <!-- ------------------------------------------------------------ контент -->
+    <!-- ------------------------------------------------------------ content -->
     <main class="content">
         {% block content %}{% endblock %}
     </main>
 </div>
 
-{# ------------------------------------------------------- нижние вкладки #}
-{# Только на телефоне. Пять разделов, до которых дотягивается большой
-   палец; всё остальное в листе, который выезжает по кнопке «Ещё». #}
+{# ------------------------------------------------------- bottom tabs #}
+{# Phone-only shortcuts for the sections within easy thumb reach. The rest
+   are available from the sheet opened by "More". #}
 <div class="sheet-backdrop" onclick="closeMenu()"></div>
 <nav class="tabbar">
     <a class="tab-item {% if active == 'dashboard' %}active{% endif %}" href="/">
@@ -269,21 +269,20 @@
     </button>
 </nav>
 
-{# Модальное окно массового действия доступно на всех страницах #}
+{# The bulk-action modal is available on every page. #}
 {% include "partials/action_modal.html" %}
 
-{# Словарь для строк, зашитых в app.js. Готовится на сервере: браузер
-   не знает ни выбранного языка, ни каталога. #}
+{# The server prepares translations for strings used in app.js; the browser
+   does not know the selected language or catalog. #}
 <script>window.I18N = {{ js_i18n | tojson }};</script>
 <script>
-    // Ширина бокового меню. Держим в localStorage: выбор ширины это
-    // привычка человека, а не свойство страницы, и переживать переходы
-    // между разделами он обязан.
+    // Persist the sidebar width: it is a user preference and should survive
+    // navigation between sections.
     function toggleNav() {
         var d = document.documentElement;
         var open = d.dataset.nav === 'open';
         if (open) { delete d.dataset.nav; } else { d.dataset.nav = 'open'; }
-        try { localStorage.setItem('tikpilot-nav', open ? 'narrow' : 'open'); } catch (e) { /* приватный режим */ }
+        try { localStorage.setItem('tikpilot-nav', open ? 'narrow' : 'open'); } catch (e) { /* private mode */ }
     }
 </script>
 {% include "partials/validation_js.html" %}
