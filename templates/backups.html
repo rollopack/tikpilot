@@ -251,10 +251,12 @@
         <div class="grid cols-3">
             <div class="field">
                 <label for="r-keep">Copies to keep</label>
-                <input type="number" id="r-keep" value="14" min="1" max="999">
-                <div class="hint">Per device and per file kind. Extra ones are removed as soon as new copies are taken.</div>
+                <input type="number" id="r-keep" value="3" min="1" max="999">
+                <div class="hint">
+                    {{ _("A RouterOS set is counted per device; .backup and .rsc from one operation count once. A panel-archive rule keeps N archives total.") }}
+                </div>
             </div>
-            <div class="field">
+            <div class="field" id="r-device-backup-options">
                 <label>What to take from devices</label>
                 <label class="check"><input type="checkbox" id="r-binary" checked><span>Binary .backup</span></label>
                 <label class="check"><input type="checkbox" id="r-export" checked><span>Text .rsc</span></label>
@@ -266,10 +268,13 @@
             </div>
         </div>
 
-        <div class="alert warn">
-            Warning: when enabled, passwords and other sensitive values will be included in the text .rsc file.
-            It will be stored on the server according to the rule's retention count. Enable only when needed
-            and restrict access to backup files.
+        <div class="alert warn" id="backup-retention-warning">
+            <p>{{ _("Only recurring schedules prune copies. Manual and pre-upgrade backups may temporarily exceed N; the next matching rule run prunes the oldest sets.") }}</p>
+            <p>{{ _("Jobs run one at a time. If several rules target one router, each applies its own N to the full history. A .backup and .rsc from one job count as one set; a lower N permanently removes older sets that a later rule cannot restore.") }}</p>
+        </div>
+
+        <div class="alert warn" id="r-sensitive-warning">
+            {{ _("Warning: when enabled, passwords and other sensitive values will be included in the text .rsc file. The scheduled rule's Copies to keep limit applies. Enable only when needed and restrict access to backup files.") }}
         </div>
         <div class="btn-row">
             <button class="btn primary" onclick="createRule()">Add a rule</button>
@@ -406,14 +411,19 @@ docker start tikpilot2</pre>
         const target = document.getElementById('r-target').value;
         document.getElementById('r-group-field').style.display =
             target === 'group' ? '' : 'none';
+        document.getElementById('r-device-backup-options').style.display =
+            target === 'panel' ? 'none' : '';
+        document.getElementById('r-sensitive-warning').style.display =
+            target === 'panel' ? 'none' : '';
     }
 
     async function createRule() {
         const days = Array.from(document.querySelectorAll('.r-day:checked'))
             .map((cb) => cb.value).join(',');
+        const target = document.getElementById('r-target').value;
         try {
             await api('/api/backup-schedules', { json: {
-                target: document.getElementById('r-target').value,
+                target: target,
                 group_id: document.getElementById('r-group').value,
                 at_time: document.getElementById('r-time').value,
                 days: days,

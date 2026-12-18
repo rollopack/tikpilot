@@ -122,11 +122,33 @@ I backup binari e gli export testuali vengono archiviati sul server, ricercati e
 scaricati. Il trasporto predefinito prova SFTP e può ripiegare su FTP; si può
 configurare SFTP obbligatorio per evitare FTP sui router.
 
-Le regole pianificate definiscono destinazione, orario e numero di copie. Gli
+Le regole pianificate definiscono destinazione e orario. Gli
 export testuali escludono i valori sensibili per impostazione predefinita; è
 possibile abilitarli esplicitamente con `show-sensitive`. Questi file contengono
-password e altri segreti e restano sul server secondo la conservazione
-configurata: abilita l’opzione solo se necessaria e proteggi l’accesso ai backup.
+password e altri segreti in chiaro: abilita l’opzione solo se necessaria e
+proteggi l’accesso ai backup.
+
+Prima di un aggiornamento RouterOS puoi scegliere se creare il backup binario
+`.backup`, l’export `.rsc` o entrambi; per impostazione predefinita vengono
+creati entrambi. L’inclusione dei valori sensibili nell’export pre-aggiornamento
+è disattivata e richiede una scelta esplicita.
+
+Ogni regola ricorrente definisce quante copie conservare. Le nuove regole
+partono da **3**; quelle esistenti mantengono il valore salvato. `.backup` e
+`.rsc` creati dalla stessa operazione contano come un solo set. Solo le
+schedulazioni ricorrenti potano: i backup manuali e pre-aggiornamento possono
+superare temporaneamente N e vengono considerati al successivo run della regola
+corrispondente. La potatura include anche i vecchi file `.backup` e `.rsc`
+generati da Tikpilot nella cartella del dispositivo, anche se privi di record
+nel database. I dispositivi per cui il backup pianificato fallisce non vengono
+potati.
+
+Se più regole riguardano lo stesso router, i job vengono eseguiti in sequenza e
+ciascuna applica il proprio N all’intera cronologia. Una regola con N più basso
+può eliminare definitivamente set che una regola successiva con N maggiore non
+può ripristinare. Gli archivi del pannello costituiscono una categoria separata
+e usano il N della propria regola ricorrente; gli archivi manuali attendono
+l’esecuzione di quella regola.
 La sezione Backup supporta anche l’eliminazione multipla. Con Docker, la
 directory `/data/backups` può essere montata su un disco o NAS separato.
 

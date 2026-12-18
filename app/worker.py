@@ -22,6 +22,7 @@ from typing import Any
 
 from . import monitor, schedules, sessions
 from .actions import get_action
+from .backup_retention import prune_backups
 from .config import settings
 from .database import (
     cleanup_old_jobs,
@@ -348,6 +349,7 @@ def _run_schedule(rule: dict[str, Any]) -> None:
                 "do_binary": "1" if rule["do_binary"] else "",
                 "do_export": "1" if rule["do_export"] else "",
                 "show_sensitive": "1" if rule["do_export"] and rule["show_sensitive"] else "",
+                "_scheduled_keep": int(rule["keep"] or 0),
             },
             "scheduler",
             schedule_id=int(rule["id"]),
@@ -358,45 +360,6 @@ def _run_schedule(rule: dict[str, Any]) -> None:
 
     _schedule_result(rule["id"], "Job %d, devices: %d" % (job_id, len(devices)))
     log_audit("scheduler", "Backup on schedule", name, f"job {job_id}")
-
-
-def prune_backups(device_ids: list[int], keep: int) -> int:
-    """
-    Keep only the latest `keep` backups for each device and backup type.
-
-    Count each type separately. Binary backups and text exports serve different
-    purposes, so keeping the latest 14 files regardless of type could leave
-    only seven of each or no exports at all.
-
-    Delete each file along with its database row. A row without a file is worse
-    than no row: someone may rely on the listed backup and discover it is
-    missing when it is too late.
-    """
-    if keep <= 0 or not device_ids:
-        return 0
-
-    removed = 0
-    marks = ",".join("?" * len(device_ids))
-    rows = query(
-        f"SELECT id, device_id, kind, filename FROM backups "
-        f"WHERE device_id IN ({marks}) ORDER BY device_id, kind, id DESC",
-        tuple(device_ids),
-    )
-
-    seen: dict[tuple[Any, Any], int] = {}
-    for row in rows:
-        key = (row["device_id"], row["kind"])
-        seen[key] = seen.get(key, 0) + 1
-        if seen[key] <= keep:
-            continue
-
-        path = (settings.backup_dir / row["filename"]).resolve()
-        if str(path).startswith(str(settings.backup_dir.resolve())):
-            path.unlink(missing_ok=True)
-        execute("DELETE FROM backups WHERE id = ?", (row["id"],))
-        removed += 1
-
-    return removed
 
 
 def _schedule_result(schedule_id: int, text: str) -> None:
@@ -474,22 +437,44 @@ def _run_job(job_id: int) -> None:
              job_id, job["action_label"],
              "cancelled" if final_status == "cancelled" else "completed",
              totals["ok_count"], totals["fail_count"])
+    if job["schedule_id"] and job["action"] == "backup":
+        try:
+            keep = params.get("_scheduled_keep")
+            if keep is None:
+                rule = query_one(
+                    "SELECT keep FROM backup_schedules WHERE id = ?",
+                    (job["schedule_id"],),
+                )
+                keep = rule["keep"] if rule else 0
+            keep = _as_int(keep, 0)
+            # A partial file from a failed device must not replace its last
+            # complete backup set.
+            backup_devices = query(
+                "SELECT DISTINCT b.device_id FROM backups AS b "
+                "JOIN job_items AS i "
+                "ON i.job_id = b.job_id AND i.device_id = b.device_id "
+                "WHERE b.job_id = ? AND b.device_id IS NOT NULL "
+                "AND i.status = 'ok'",
+                (job_id,),
+            )
+            removed_total = 0
+            if keep > 0:
+                for row in backup_devices:
+                    removed_total += prune_backups([int(row["device_id"])], keep)
+            log.info(
+                "Schedule %s retention complete: keep %d sets per device, "
+                "pruned %d files across %d devices",
+                job["schedule_id"], keep, removed_total, len(backup_devices),
+            )
+        except Exception:  # noqa: BLE001 - keep the job status visible; log cleanup failure
+            log.exception("Schedule %s backup retention failed", job["schedule_id"])
+
+    # The job page must not report completion until scheduled retention has
+    # finished; cleanup may take longer when backups are on a network mount.
     execute(
         "UPDATE jobs SET status=?, finished_at=? WHERE id=?",
         (final_status, utcnow(), job_id),
     )
-
-    # Prune old copies immediately after creating new ones, so the number of
-    # files on disk never exceeds the configured retention limit.
-    if job["schedule_id"]:
-        rule = query_one(
-            "SELECT keep FROM backup_schedules WHERE id = ?", (job["schedule_id"],))
-        if rule:
-            removed = prune_backups(
-                [int(i["device_id"]) for i in items if i["device_id"]], int(rule["keep"] or 0))
-            if removed:
-                log.info("Schedule %s: pruned %d old copies", job["schedule_id"], removed)
-
 
 def _is_cancelled(job_id: int) -> bool:
     """Return whether cancellation has been requested for a job."""

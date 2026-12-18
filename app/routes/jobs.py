@@ -13,7 +13,7 @@ from .. import i18n, permissions, worker
 from ..actions import describe_params, get_action, list_actions
 from ..auth import Forbidden, client_ip, current_user, require
 from ..database import log_audit, query, query_one
-from .deps import render, render_partial, templates
+from .deps import render, render_partial, resolve_lang, templates
 
 router = APIRouter()
 
@@ -61,6 +61,20 @@ async def start_job(request: Request, user=Depends(current_user)):
         if p.required and not str(params.get(p.name, "")).strip():
             return JSONResponse({"error": f"Required field: {p.label}"}, status_code=400)
 
+    if (
+        action_name == "upgrade_ros"
+        and _param_enabled(params.get("make_backup", True))
+        and not any(
+            _param_enabled(params.get(name, True))
+            for name in ("do_binary", "do_export")
+        )
+    ):
+        return JSONResponse(
+            {"error": i18n.translate_text("No backup type was selected",
+                                          resolve_lang(request, user))},
+            status_code=400,
+        )
+
     # Отложенный запуск это отдельное право. Проверяется здесь, а не только
     # прятанием поля в форме: запрос уходит из браузера, и подделать его
     # ничего не стоит
@@ -84,6 +98,13 @@ async def start_job(request: Request, user=Depends(current_user)):
         client_ip(request),
     )
     return {"ok": True, "job_id": job_id}
+
+
+def _param_enabled(value: Any) -> bool:
+    """Interpret action checkbox values the same way as the browser form."""
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().lower() in ("1", "true", "yes", "on", "да")
 
 
 def _parse_schedule(value: Any) -> str | None:
@@ -203,6 +224,7 @@ def _named_params(action_name: str, raw: dict) -> list[dict]:
     for key, value in raw.items():
         param = known.get(key)
         text = str(value)
+        label = param.label if param else key
         # Подпись из списка это наша же строка, её надо переводить.
         # Всё остальное человек вписал сам, и трогать это нельзя
         translate = False
@@ -213,7 +235,9 @@ def _named_params(action_name: str, raw: dict) -> list[dict]:
             # В параметрах лежит номер точки. «Куда мерить: 51» не говорит
             # ничего даже тому, кто эту задачу и запускал
             text = _device_name(text) or text
-        result.append({"label": param.label if param else key, "value": text,
+        if key == "_scheduled_keep":
+            label = "Copies to keep per device"
+        result.append({"label": label, "value": text,
                        "translate": translate, "secret": "password" in key})
     return result
 

@@ -160,7 +160,6 @@ FIELDS: tuple[Field, ...] = (
           "Jobs, days",
           "The history of bulk actions together with the per-device results.",
           1, 3650),
-
     Field("DISK_MIN_FREE_PERCENT", "disk_min_free_percent", "int", "Retention",
           "Warn when free space drops below, %",
           "Free space on the disk holding the database. Once it runs out the panel stops writing altogether: no device logs, no history, no delivery marks. Zero turns the check off.",

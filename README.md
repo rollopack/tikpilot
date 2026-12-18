@@ -822,6 +822,9 @@ Options:
 |---|---|---|
 | Update channel | `long-term` | written to the device before the check |
 | Take a backup | on | without a backup the install does not start |
+| Binary backup (`.backup`) | on | choose independently from the text export |
+| Text export (`.rsc`) | on | choose independently from the binary backup |
+| Include sensitive values | off | if enabled, RouterOS `show-sensitive` writes passwords and other secrets in plaintext to `.rsc` |
 | Package download wait | 1800 s | set it higher on a thin link |
 | Return wait | 420 s | 0 means do not wait and do not verify |
 | Upgrade RouterBOOT | off | checks even when RouterOS is current; an available update needs one more reboot |
@@ -1099,18 +1102,26 @@ Both respect scope: a contractor with two sites gets a report about two sites.
 
 ## Scheduled backups
 
-The Backups section can take copies on its own. A rule says three things:
-what to back up (the whole fleet, one group, or the panel archive), when
-(time of day and days of the week), and how many copies to keep.
+The Backups section can take copies on its own. A rule says what to back up (the
+whole fleet, one group, or the panel archive), when to run, and how many copies
+to keep. New rules default to **3**; existing rules retain their saved value.
+A `.backup` and `.rsc` from the same operation count as one RouterOS set.
 
-Extra copies are removed as soon as new ones are taken. Kinds are counted
-separately: "keep 14" means 14 binary backups and 14 text exports per device,
-not 14 files mixed together.
+Only recurring rules prune older copies. Manual and pre-upgrade backups can
+temporarily exceed N; the next matching rule prunes the oldest sets across all
+origins. Pruning also includes older generated `.backup` and `.rsc` files in
+the device folder when their database records are missing. Devices whose
+scheduled backup fails are left untouched. If multiple rules target one router,
+jobs run sequentially and each applies its own N to the router's full history.
+A lower N can permanently delete sets that a later higher-N rule cannot restore.
+Panel archives are a separate category and use the panel-archive rule's own N;
+manual archives wait for that recurring rule to run.
 
 Scheduled text exports omit passwords by default. A schedule can explicitly
 enable RouterOS `show-sensitive` exports, but those files contain credentials
-and other secrets and remain on the server for the configured retention period.
-Enable this only when necessary and restrict access to the backup directory.
+and other secrets in plaintext. The same opt-in is available before a RouterOS
+upgrade and is off by default. Enable it only when necessary and restrict
+access to the backup directory.
 
 Backups can be deleted in bulk from the Backups page. Docker installations can
 also mount `/data/backups` on a separate disk or NAS; mount it before starting

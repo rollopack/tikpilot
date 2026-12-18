@@ -48,7 +48,13 @@
             {% for item in found %}
                 <tr>
                     <td>
-                        <strong>{{ item.device_name }}</strong>
+                        <strong>
+                            {% if item.device_id %}
+                                <a href="/devices/{{ item.device_id }}">{{ item.device_name }}</a>
+                            {% else %}
+                                {{ item.device_name }}
+                            {% endif %}
+                        </strong>
                         <div class="small muted">{{ item.count }} {{ item.count | plural('match', 'matches', 'matches') }}</div>
                     </td>
                     <td>
