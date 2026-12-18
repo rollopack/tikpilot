@@ -277,7 +277,12 @@ async def create_schedule(request: Request,
         return JSONResponse({"error": "Select a group"}, status_code=400)
 
     days = schedules.parse_days(payload.get("days"))
-    keep = max(1, min(999, int(payload.get("keep") or 14)))
+    raw_keep = payload.get("keep", 3)
+    try:
+        keep = int(raw_keep) if raw_keep is not None and str(raw_keep).strip() else 3
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "Enter a valid copies-to-keep value"}, status_code=400)
+    keep = max(1, min(999, keep))
 
     execute(
         "INSERT INTO backup_schedules (name, target, group_id, at_time, days, keep, "

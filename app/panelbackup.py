@@ -309,8 +309,9 @@ def resolve(name: str) -> Path | None:
     """
     if not name.startswith("tikpilot-panel-") or not name.endswith(".tar.gz"):
         return None
-    path = (archive_dir() / name).resolve()
-    if not str(path).startswith(str(archive_dir().resolve())) or not path.exists():
+    root = archive_dir().resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
         return None
     return path
 

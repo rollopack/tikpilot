@@ -2,6 +2,22 @@
 
 This changelog covers the independent Tikpilot² release line.
 
+## 1.1.2 — Backup policy and retention
+
+### Added
+
+- Added selectable pre-upgrade RouterOS backup formats: `.backup`, `.rsc`, or
+  both. Sensitive exports remain an explicit opt-in.
+- Added per-rule retention for scheduled RouterOS backups and panel archives.
+  Generated legacy files in successful devices' backup folders are included.
+- Linked configuration-search results to their device pages.
+
+### Changed
+
+- Scheduled jobs remain in progress until retention finishes. Failed device
+  items are excluded from cleanup; unrecognized files are left untouched.
+- Job details show a human-readable per-device retention label.
+
 ## 1.1.1 — Safer branch updates
 
 ### Changed

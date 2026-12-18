@@ -1280,6 +1280,8 @@ def _run_backup(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]) ->
         try:
             mt.cmd("/export", **args)
         except DeviceError:
+            if sensitive:
+                raise
             # Some RouterOS versions do not support show-sensitive; retry without it.
             mt.cmd("/export", **{"file": base})
         remote = f"{base}.rsc"
@@ -1371,6 +1373,14 @@ def act_check_updates(mt: MikroTik, device: dict[str, Any], params: dict[str, An
         ActionParam(
             "make_backup", "Take a backup before upgrading", "checkbox", default="1",
             help="The binary backup and the export are downloaded to the server before the install.",
+        ),
+        ActionParam("do_binary", "Binary backup (.backup)", "checkbox", default="1"),
+        ActionParam("do_export", "Text export (.rsc)", "checkbox", default="1"),
+        ActionParam(
+            "show_sensitive",
+            "Include passwords in the export (show-sensitive)",
+            "checkbox",
+            help="Passwords are stored in the file in plain text. Keep it in a safe place.",
         ),
         ActionParam(
             "download_timeout", "Package download wait, seconds", "text", default="1800",
@@ -1473,7 +1483,10 @@ def act_upgrade_ros(mt: MikroTik, device: dict[str, Any], params: dict[str, Any]
     if _as_bool(params.get("make_backup", True)):
         try:
             log.append("backup: " + _run_backup(mt, device, {
-                "do_binary": True, "do_export": True, "cleanup": True,
+                "do_binary": params.get("do_binary", True),
+                "do_export": params.get("do_export", True),
+                "show_sensitive": params.get("show_sensitive", False),
+                "cleanup": True,
                 "_job_id": params.get("_job_id"),
             }).replace("Saved: ", ""))
         except DeviceError as exc:

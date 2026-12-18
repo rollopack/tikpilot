@@ -963,6 +963,391 @@ def test_backup_downloaded_over_ftp(client, router, monkeypatch):
     assert router.files == []
 
 
+def test_manual_backup_does_not_prune_old_backup_sets(
+    client, router, monkeypatch,
+):
+    """A manual backup may temporarily exceed N until a scheduled rule runs."""
+    from app.config import settings
+    from app.database import execute, utcnow
+
+    monkeypatch.setattr(settings, "backup_transport", "ftp")
+    payload = b"new backup"
+
+    original = router._handle
+    with FakeFtp({}, username="tikpilot", password="s3cret") as ftp:
+        response = client.post("/api/devices", data={
+            "name": "retention-mixed",
+            "host": "127.0.0.1",
+            "api_port": str(router.port),
+            "ftp_port": str(ftp.port),
+            "username": "tikpilot",
+            "password": "s3cret",
+            "enabled": "1",
+        })
+        device_id = response.json()["id"]
+
+        # Older sets come from different origins and contain different formats.
+        source_sets = {
+            101: (("binary", ".backup"), ("export", ".rsc")),
+            102: (("export", ".rsc"),),
+            103: (("binary", ".backup"),),
+        }
+        for source_job_id, files in source_sets.items():
+            for kind, suffix in files:
+                filename = f"retention-mixed-{source_job_id}{suffix}"
+                (settings.backup_dir / filename).write_bytes(b"old")
+                execute(
+                    "INSERT INTO backups (device_id, device_name, job_id, kind, filename, size, created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (device_id, "retention-mixed", source_job_id, kind, filename, 3, utcnow()),
+                )
+
+        def handle(command, attrs):
+            result = original(command, attrs)
+            if command == "/system/backup/save":
+                ftp.files[attrs["name"] + ".backup"] = payload
+            elif command == "/export":
+                ftp.files[attrs["file"] + ".rsc"] = payload
+            return result
+
+        router._handle = handle  # type: ignore[method-assign]
+        try:
+            job = _run_and_wait(client, "backup", [device_id], {
+                "do_binary": "1",
+                "do_export": "1",
+                "cleanup": "1",
+            })
+        finally:
+            router._handle = original  # type: ignore[method-assign]
+
+    item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
+    assert item["status"] == "ok", item["result"]
+    rows = query("SELECT * FROM backups WHERE device_id = ?", (device_id,))
+    assert len(rows) == 6
+    assert sum(row["kind"] == "binary" for row in rows) == 3
+    assert sum(row["kind"] == "export" for row in rows) == 3
+    assert {row["kind"] for row in query(
+        "SELECT kind FROM backups WHERE job_id = ?", (job["id"],)
+    )} == {"binary", "export"}
+
+
+def test_one_off_scheduled_backup_does_not_trigger_retention(
+    client, router, monkeypatch,
+):
+    """A deferred one-off job is not a recurring backup-schedule trigger."""
+    from app import worker
+    from app.config import settings
+    from app.database import execute, query, utcnow
+
+    monkeypatch.setattr(settings, "backup_transport", "ftp")
+    original = router._handle
+
+    with FakeFtp({}, username="tikpilot", password="s3cret") as ftp:
+        response = client.post("/api/devices", data={
+            "name": "retention-one-off",
+            "host": "127.0.0.1",
+            "api_port": str(router.port),
+            "ftp_port": str(ftp.port),
+            "username": "tikpilot",
+            "password": "s3cret",
+            "enabled": "1",
+        })
+        device_id = response.json()["id"]
+        for old_copy in range(3):
+            filename = f"retention-one-off-old-{old_copy}.backup"
+            (settings.backup_dir / filename).write_bytes(b"old")
+            execute(
+                "INSERT INTO backups (device_id, device_name, job_id, kind, filename, size, created_at) "
+                "VALUES (?,?,?, 'binary', ?,3,?)",
+                (device_id, "retention-one-off", 400 + old_copy, filename, utcnow()),
+            )
+
+        def handle(command, attrs):
+            result = original(command, attrs)
+            if command == "/system/backup/save":
+                ftp.files[attrs["name"] + ".backup"] = b"one-off"
+            return result
+
+        router._handle = handle  # type: ignore[method-assign]
+        monkeypatch.setattr(worker, "notify", lambda: None)
+        try:
+            future = (
+                _dt.datetime.now(_dt.timezone.utc) + _dt.timedelta(days=1)
+            ).strftime("%Y-%m-%d %H:%M:%S")
+            job_id = worker.create_job(
+                "backup",
+                [device_id],
+                {"do_binary": "1", "do_export": ""},
+                "admin",
+                scheduled_at=future,
+            )
+            worker._run_job(job_id)
+        finally:
+            router._handle = original  # type: ignore[method-assign]
+
+    rows = query("SELECT * FROM backups WHERE device_id = ?", (device_id,))
+    assert len(rows) == 4
+    assert any(row["job_id"] == job_id for row in rows)
+
+
+def test_upgrade_backup_does_not_prune_until_scheduled_run(
+    client, router, monkeypatch,
+):
+    """An upgrade backup can exceed N until the next scheduled rule runs."""
+    from app.config import settings
+    from app.database import execute, utcnow
+
+    monkeypatch.setattr(settings, "backup_transport", "ftp")
+    router.latest_version = "7.20.1"
+
+    def fail_download(self, timeout):
+        raise DeviceError("test package download failure")
+
+    monkeypatch.setattr(MikroTik, "download_update", fail_download)
+    original = router._handle
+
+    with FakeFtp({}, username="tikpilot", password="s3cret") as ftp:
+        response = client.post("/api/devices", data={
+            "name": "retention-upgrade-failure",
+            "host": "127.0.0.1",
+            "api_port": str(router.port),
+            "ftp_port": str(ftp.port),
+            "username": "tikpilot",
+            "password": "s3cret",
+            "enabled": "1",
+        })
+        device_id = response.json()["id"]
+
+        for kind, suffix in (("binary", ".backup"), ("export", ".rsc")):
+            for old_copy in range(2):
+                filename = f"retention-old-{old_copy}{suffix}"
+                (settings.backup_dir / filename).write_bytes(b"old")
+                execute(
+                    "INSERT INTO backups (device_id, device_name, job_id, kind, filename, size, created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (device_id, "retention-upgrade-failure", 200 + old_copy,
+                     kind, filename, 3, utcnow()),
+                )
+
+        def handle(command, attrs):
+            result = original(command, attrs)
+            if command == "/system/backup/save":
+                ftp.files[attrs["name"] + ".backup"] = b"new binary"
+            elif command == "/export":
+                ftp.files[attrs["file"] + ".rsc"] = b"new export"
+            return result
+
+        router._handle = handle  # type: ignore[method-assign]
+        try:
+            job = _run_and_wait(client, "upgrade_ros", [device_id], {
+                "channel": "",
+                "make_backup": "1",
+                "do_binary": "1",
+                "do_export": "1",
+                "show_sensitive": "",
+                "wait_back": "0",
+                "batch_size": "0",
+            })
+        finally:
+            router._handle = original  # type: ignore[method-assign]
+
+    item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
+    assert item["status"] == "error"
+    assert "test package download failure" in item["result"]
+    assert router.rebooted is False
+    rows = query("SELECT * FROM backups WHERE device_id = ?", (device_id,))
+    assert len(rows) == 6
+    assert {row["kind"] for row in rows} == {"binary", "export"}
+    assert {row["job_id"] for row in rows} == {200, 201, job["id"]}
+
+
+def test_scheduled_router_backup_uses_rule_set_limit(
+    client, router, monkeypatch,
+):
+    """A scheduled backup prunes mixed-origin sets, counting paired formats once."""
+    from app import worker
+    from app.config import settings
+    from app.database import execute, query, query_one, utcnow
+
+    monkeypatch.setattr(settings, "backup_transport", "ftp")
+    response = client.post("/api/backup-schedules", json={
+        "target": "all",
+        "at_time": "03:00",
+        "keep": 1,
+        "do_binary": True,
+        "do_export": True,
+    })
+    assert response.status_code == 200, response.text
+    rule = query_one("SELECT * FROM backup_schedules ORDER BY id DESC LIMIT 1")
+    execute("UPDATE backup_schedules SET keep = 1 WHERE id = ?", (rule["id"],))
+    rule = query_one("SELECT * FROM backup_schedules WHERE id = ?", (rule["id"],))
+
+    original = router._handle
+    with FakeFtp({}, username="tikpilot", password="s3cret") as ftp:
+        response = client.post("/api/devices", data={
+            "name": "retention-scheduled",
+            "host": "127.0.0.1",
+            "api_port": str(router.port),
+            "ftp_port": str(ftp.port),
+            "username": "tikpilot",
+            "password": "s3cret",
+            "enabled": "1",
+        })
+        device_id = response.json()["id"]
+        source_sets = {
+            301: (("binary", ".backup"), ("export", ".rsc")),
+            302: (("export", ".rsc"),),
+            303: (("binary", ".backup"),),
+        }
+        backup_subdir = settings.backup_dir / f"{device_id}-retention-scheduled"
+        backup_subdir.mkdir(parents=True, exist_ok=True)
+        for source_job_id, files in source_sets.items():
+            for kind, suffix in files:
+                filename = f"retention-scheduled-{source_job_id}{suffix}"
+                path = backup_subdir / filename
+                path.write_bytes(b"old")
+                relative_filename = str(path.relative_to(settings.backup_dir))
+                execute(
+                    "INSERT INTO backups (device_id, device_name, job_id, kind, filename, size, created_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (device_id, "retention-scheduled", source_job_id, kind,
+                     relative_filename, 3, utcnow()),
+                )
+
+        def handle(command, attrs):
+            result = original(command, attrs)
+            if command == "/system/backup/save":
+                ftp.files[attrs["name"] + ".backup"] = b"new binary"
+            elif command == "/export":
+                ftp.files[attrs["file"] + ".rsc"] = b"new export"
+            return result
+
+        router._handle = handle  # type: ignore[method-assign]
+        monkeypatch.setattr(worker, "notify", lambda: None)
+        prune_statuses = []
+        original_prune = worker.prune_backups
+
+        def track_prune_status(device_ids, keep):
+            status = query_one("SELECT status FROM jobs WHERE id = ?", (job_id,))
+            prune_statuses.append((status["status"], keep))
+            return original_prune(device_ids, keep)
+
+        try:
+            response = client.post(f"/api/backup-schedules/{rule['id']}/run")
+            assert response.status_code == 200, response.text
+            job = query_one(
+                "SELECT * FROM jobs WHERE schedule_id = ? ORDER BY id DESC LIMIT 1",
+                (rule["id"],),
+            )
+            job_id = int(job["id"])
+            monkeypatch.setattr(worker, "prune_backups", track_prune_status)
+            worker._run_job(job_id)
+        finally:
+            router._handle = original  # type: ignore[method-assign]
+
+    rows = query("SELECT * FROM backups WHERE device_id = ?", (device_id,))
+    assert len(rows) == 2
+    assert sum(row["kind"] == "binary" for row in rows) == 1
+    assert sum(row["kind"] == "export" for row in rows) == 1
+    assert {row["job_id"] for row in rows} == {job_id}
+    assert query_one(
+        "SELECT keep FROM backup_schedules WHERE id = ?", (rule["id"],)
+    )["keep"] == 1
+    assert prune_statuses == [("running", 1)]
+
+
+def test_scheduled_retention_prunes_successful_devices_only(
+    client, router, monkeypatch,
+):
+    """A failed device keeps its history while successful devices are pruned."""
+    from app import worker
+    from app.config import settings
+    from app.database import execute, query, query_one, utcnow
+
+    successful_device = _add_device(client, router, "retention-success")
+    failed_device = _add_device(client, router, "retention-failed")
+    response = client.post("/api/backup-schedules", json={
+        "target": "all",
+        "at_time": "03:00",
+        "keep": 1,
+    })
+    assert response.status_code == 200, response.text
+    rule = query_one("SELECT id FROM backup_schedules ORDER BY id DESC LIMIT 1")
+
+    monkeypatch.setattr(worker, "notify", lambda: None)
+    job_id = worker.create_job(
+        "backup",
+        [successful_device, failed_device],
+        {"_scheduled_keep": 1},
+        "scheduler",
+        schedule_id=int(rule["id"]),
+    )
+
+    paths = {}
+    orphan_paths = {}
+    unrelated_path = None
+    for device_id, name, old_job_id, current_kind in (
+        (successful_device, "retention-success", 501, "export"),
+        (failed_device, "retention-failed", 502, "binary"),
+    ):
+        device_dir = settings.backup_dir / f"{device_id}-{name}"
+        device_dir.mkdir(parents=True, exist_ok=True)
+        old_path = device_dir / f"{name}-old.rsc"
+        current_path = device_dir / f"{name}-current{'.rsc' if current_kind == 'export' else '.backup'}"
+        orphan_path = device_dir / f"{name}_20261201-030000.rsc"
+        old_path.write_bytes(b"old")
+        current_path.write_bytes(b"current")
+        orphan_path.write_bytes(b"orphaned legacy backup")
+        if device_id == successful_device:
+            os.utime(orphan_path, (1_600_000_000, 1_600_000_000))
+        paths[name] = (old_path, current_path)
+        orphan_paths[name] = orphan_path
+        if device_id == successful_device:
+            unrelated_path = device_dir / "operator-notes.rsc"
+            unrelated_path.write_text("not a generated backup", encoding="utf-8")
+        for backup_job_id, path, kind in (
+            (old_job_id, old_path, "export"),
+            (job_id, current_path, current_kind),
+        ):
+            execute(
+                "INSERT INTO backups (device_id, device_name, job_id, kind, filename, size, created_at) "
+                "VALUES (?,?,?,?,?,?,?)",
+                (
+                    device_id,
+                    name,
+                    backup_job_id,
+                    kind,
+                    str(path.relative_to(settings.backup_dir)),
+                    path.stat().st_size,
+                    utcnow(),
+                ),
+            )
+
+    def finish_item(job_id, action, item, params):
+        status = "ok" if item["device_id"] == successful_device else "error"
+        execute(
+            "UPDATE job_items SET status = ?, finished_at = ? WHERE id = ?",
+            (status, utcnow(), item["id"]),
+        )
+
+    monkeypatch.setattr(worker, "_run_item", finish_item)
+    worker._run_job(job_id)
+
+    successful_rows = query(
+        "SELECT job_id FROM backups WHERE device_id = ?", (successful_device,)
+    )
+    failed_rows = query(
+        "SELECT job_id FROM backups WHERE device_id = ?", (failed_device,)
+    )
+    assert [row["job_id"] for row in successful_rows] == [job_id]
+    assert {row["job_id"] for row in failed_rows} == {502, job_id}
+    assert paths["retention-success"][0].exists() is False
+    assert all(path.exists() for path in paths["retention-failed"])
+    assert orphan_paths["retention-success"].exists() is False
+    assert orphan_paths["retention-failed"].exists()
+    assert unrelated_path is not None and unrelated_path.exists()
+
+
 def test_backup_downloaded_over_sftp(client, router, monkeypatch):
     """
     Бэкап забирается по SSH, когда FTP на точке выключен.
@@ -1201,6 +1586,146 @@ def test_check_updates_explains_newer_than_channel(client, router):
     assert item["status"] == "ok"
     assert "is newer than" in item["result"]
     assert "would be a downgrade" in item["result"]
+
+
+def test_upgrade_backup_defaults_preserve_both_formats_and_opt_out_of_secrets(client):
+    """The upgrade form defaults to both formats without plaintext secrets."""
+    actions = client.get("/api/actions").json()
+    upgrade = next(action for action in actions if action["name"] == "upgrade_ros")
+    params = {param["name"]: param for param in upgrade["params"]}
+
+    assert params["do_binary"]["default"] == "1"
+    assert params["do_export"]["default"] == "1"
+    assert params["show_sensitive"]["default"] in ("", "0")
+    assert "plain text" in params["show_sensitive"]["help"].lower()
+    assert ".rsc" in params["do_export"]["label"]
+
+    client.get("/lang/it", follow_redirects=False)
+    localized_actions = client.get("/api/actions").json()
+    localized_upgrade = next(
+        action for action in localized_actions if action["name"] == "upgrade_ros"
+    )
+    localized_params = {param["name"]: param for param in localized_upgrade["params"]}
+    assert "in chiaro" in localized_params["show_sensitive"]["help"]
+    client.get("/lang/en", follow_redirects=False)
+
+
+def test_upgrade_rejects_empty_backup_selection_before_queueing(client, router):
+    """An enabled pre-upgrade backup must select at least one file format."""
+    from app.database import query_one
+
+    router.latest_version = None
+    device_id = _add_device(client, router, "up-empty-backup")
+    before = query_one("SELECT COUNT(*) AS total FROM jobs")["total"]
+
+    response = client.post("/api/jobs", json={
+        "action": "upgrade_ros",
+        "device_ids": [device_id],
+        "params": {
+            "make_backup": "1",
+            "do_binary": "",
+            "do_export": "",
+        },
+    })
+
+    assert response.status_code == 400, response.text
+    assert query_one("SELECT COUNT(*) AS total FROM jobs")["total"] == before
+
+
+def test_upgrade_can_take_only_a_text_export_before_install(client, router, monkeypatch):
+    """Selecting only .rsc creates no binary backup before the upgrade."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "backup_transport", "ftp")
+    router.latest_version = "7.20.1"
+    payload = b"# sensitive-free text export\n/system identity\n"
+    original = router._handle
+
+    with FakeFtp({}, username="tikpilot", password="s3cret") as ftp:
+        def handle(command, attrs):
+            result = original(command, attrs)
+            if command == "/system/backup/save":
+                ftp.files[attrs["name"] + ".backup"] = b"binary"
+            elif command == "/export":
+                ftp.files[attrs["file"] + ".rsc"] = payload
+            return result
+
+        router._handle = handle  # type: ignore[method-assign]
+        try:
+            response = client.post("/api/devices", data={
+                "name": "up-rsc-only",
+                "host": "127.0.0.1",
+                "api_port": str(router.port),
+                "ftp_port": str(ftp.port),
+                "username": "tikpilot",
+                "password": "s3cret",
+                "enabled": "1",
+            })
+            device_id = response.json()["id"]
+            job = _run_and_wait(client, "upgrade_ros", [device_id], {
+                "channel": "",
+                "make_backup": "1",
+                "do_binary": "",
+                "do_export": "1",
+                "show_sensitive": "",
+                "wait_back": "0",
+                "batch_size": "0",
+            })
+        finally:
+            router._handle = original  # type: ignore[method-assign]
+
+    item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
+    assert item["status"] == "ok", item["result"]
+    rows = query("SELECT * FROM backups WHERE device_id = ?", (device_id,))
+    assert {row["kind"] for row in rows} == {"export"}
+    assert "/export" in router.executed
+    assert "/system/backup/save" not in router.executed
+
+
+def test_upgrade_aborts_when_sensitive_export_is_not_supported(client, router, monkeypatch):
+    """Do not replace an explicitly requested sensitive export with a plain one."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "backup_transport", "ftp")
+    router.latest_version = "7.20.1"
+    original = router._handle
+
+    with FakeFtp({}, username="tikpilot", password="s3cret") as ftp:
+        def handle(command, attrs):
+            result = original(command, attrs)
+            if command == "/export":
+                ftp.files[attrs["file"] + ".rsc"] = b"# export without secrets"
+            return result
+
+        router._handle = handle  # type: ignore[method-assign]
+        try:
+            response = client.post("/api/devices", data={
+                "name": "up-sensitive-unsupported",
+                "host": "127.0.0.1",
+                "api_port": str(router.port),
+                "ftp_port": str(ftp.port),
+                "username": "tikpilot",
+                "password": "s3cret",
+                "enabled": "1",
+            })
+            device_id = response.json()["id"]
+            job = _run_and_wait(client, "upgrade_ros", [device_id], {
+                "channel": "",
+                "make_backup": "1",
+                "do_binary": "",
+                "do_export": "1",
+                "show_sensitive": "1",
+                "wait_back": "0",
+                "batch_size": "0",
+            })
+        finally:
+            router._handle = original  # type: ignore[method-assign]
+
+    item = query_one("SELECT * FROM job_items WHERE job_id = ?", (job["id"],))
+    assert item["status"] == "error"
+    assert "backup failed" in item["result"].lower()
+    assert router.executed.count("/export") == 1
+    assert router.install_count == 0
 
 
 def test_upgrade_skipped_when_already_current(client, router):
@@ -2815,6 +3340,36 @@ def test_backup_search_shows_found_summary(client, router):
     html = client.get("/backups?q=Pekarnya").text
     assert "Found:" in html
     assert "of" in html
+
+
+def test_backup_search_result_links_to_device_and_respects_scope(client, router):
+    """A search result links to the authorized device detail page."""
+    from app.config import settings
+    from app.database import execute, utcnow
+
+    device_id = _add_device(client, router, "search-link-device")
+    filename = f"search-link/{device_id}.rsc"
+    path = settings.backup_dir / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("/system identity\nset name search-link-marker\n", encoding="utf-8")
+    execute(
+        "INSERT INTO backups (device_id, device_name, kind, filename, size, created_at) "
+        "VALUES (?,?,'export',?,?,?)",
+        (device_id, "search-link-device", filename, path.stat().st_size, utcnow()),
+    )
+
+    page = client.get("/backups/search?q=search-link-marker").text
+    assert f'<a href="/devices/{device_id}">search-link-device</a>' in page
+
+    _make_user(
+        client,
+        "search-link-limited",
+        ["backups.view", "backups.download"],
+        scope_all=False,
+    )
+    with _as("search-link-limited") as limited:
+        scoped_page = limited.get("/backups/search?q=search-link-marker").text
+        assert f'href="/devices/{device_id}"' not in scoped_page
 
 
 def test_tables_are_sortable_with_correct_keys(client, router):
@@ -5254,6 +5809,41 @@ def test_job_page_shows_parameter_labels_not_keys(client, router):
     assert ">scheduler<" in page.replace(" ", "").replace("\n", "")
 
 
+def test_job_detail_labels_scheduled_keep_as_copies_per_device(
+    client, router,
+):
+    """A recurring job's internal retention parameter has a clear UI label."""
+    from app import worker
+    from app.database import query_one
+
+    device_id = _add_device(client, router, "scheduled-retention-label")
+    created = client.post("/api/backup-schedules", json={
+        "target": "all",
+        "at_time": "03:00",
+        "keep": 3,
+    })
+    assert created.status_code == 200, created.text
+    rule = query_one("SELECT id FROM backup_schedules ORDER BY id DESC LIMIT 1")
+
+    job_id = worker.create_job(
+        "backup",
+        [device_id],
+        {"do_binary": "1", "_scheduled_keep": 3},
+        "admin",
+        scheduled_at="2099-01-01 00:00:00",
+        schedule_id=int(rule["id"]),
+    )
+
+    page = client.get(f"/jobs/{job_id}").text
+    assert "Copies to keep per device" in page
+    assert "_scheduled_keep" not in page
+    assert ">3<" in page
+
+    client.get("/lang/it", follow_redirects=False)
+    localized_page = client.get(f"/jobs/{job_id}").text
+    assert "Copie da conservare per dispositivo" in localized_page
+
+
 def test_fleet_row_lists_only_devices_of_that_kind(client, router):
     """
     Строка сводки показывает точки со своим видом записи.
@@ -6160,6 +6750,18 @@ def test_panel_settings_are_editable_and_apply_at_once(client, router):
 
     assert settings.monitor_interval == was, "сброс не вернул значение из .env"
     assert query_one("SELECT key FROM panel_settings") is None
+
+
+def test_backup_retention_is_configured_per_recurring_rule(client, router):
+    """There is no global backup retention preference in the panel."""
+    from app.config import settings
+    from app.database import query_one
+
+    assert not hasattr(settings, "backup_keep")
+    assert "BACKUP_KEEP" not in client.get("/settings/collect").text
+    assert query_one(
+        "SELECT key FROM panel_settings WHERE key = 'BACKUP_KEEP'"
+    ) is None
 
 
 def test_panel_settings_do_not_shadow_the_env_file(client, router):
@@ -11316,6 +11918,150 @@ def test_schedule_creates_a_backup_job(client, router):
     ]
 
 
+def test_schedule_copies_to_keep_is_per_rule_and_defaults_new_rules_to_three(
+    client, router,
+):
+    """Each recurring rule stores its own N; a new rule defaults to 3."""
+    from app.database import query
+
+    for name, payload in (
+        ("keep-seven", {"keep": 7}),
+        ("keep-two", {"keep": 2}),
+        ("keep-default", {}),
+        ("keep-min", {"keep": 0}),
+        ("keep-max", {"keep": 1000}),
+    ):
+        response = client.post("/api/backup-schedules", json={
+            "target": "all",
+            "at_time": "03:00",
+            "name": name,
+            **payload,
+        })
+        assert response.status_code == 200, response.text
+
+    rules = {row["name"]: row["keep"] for row in query(
+        "SELECT name, keep FROM backup_schedules "
+        "WHERE name IN ('keep-seven','keep-two','keep-default','keep-min','keep-max')"
+    )}
+    assert rules == {
+        "keep-seven": 7,
+        "keep-two": 2,
+        "keep-default": 3,
+        "keep-min": 1,
+        "keep-max": 999,
+    }
+
+
+def test_schedule_ui_shows_each_rules_retention_value(client, router):
+    """The schedule list and form expose the per-rule Copies to keep value."""
+    device_rule = client.post("/api/backup-schedules", json={
+        "target": "all", "at_time": "03:00", "keep": 17, "name": "device retention",
+    })
+    panel_rule = client.post("/api/backup-schedules", json={
+        "target": "panel", "at_time": "03:01", "keep": 5, "name": "panel retention",
+    })
+    assert device_rule.status_code == 200, device_rule.text
+    assert panel_rule.status_code == 200, panel_rule.text
+    page = client.get("/backups").text
+    device_row = page.split("device retention", 1)[1].split("</tr>", 1)[0]
+    panel_row = page.split("panel retention", 1)[1].split("</tr>", 1)[0]
+
+    assert '<td class="nowrap">17</td>' in device_row
+    assert '<td class="nowrap">5</td>' in panel_row
+    assert 'id="r-keep"' in page
+    assert 'value="3" min="1" max="999"' in page
+    warning = page.split('id="backup-retention-warning"', 1)[1].split("</div>", 1)[0]
+    assert "Only recurring schedules prune copies" in warning
+    assert "each applies its own N" in warning
+    assert "lower N permanently removes older sets" in warning
+
+
+def test_panel_archive_schedule_uses_its_rule_retention(monkeypatch):
+    """A panel archive schedule prunes to its own saved limit."""
+    from pathlib import Path
+
+    from app import panelbackup, worker
+    used_limits = []
+    monkeypatch.setattr(panelbackup, "build", lambda: Path("scheduled-panel.tar.gz"))
+    monkeypatch.setattr(panelbackup, "prune", lambda keep: used_limits.append(keep) or 0)
+
+    worker._run_schedule({
+        "id": 987654,
+        "target": "panel",
+        "name": "panel retention compatibility",
+        "keep": 5,
+    })
+
+    assert used_limits == [5]
+
+
+def test_panel_archive_resolve_rejects_paths_outside_archive_directory(
+    monkeypatch, tmp_path,
+):
+    """A generated-looking archive name cannot resolve to a sibling directory."""
+    from app import panelbackup
+
+    archive_root = tmp_path / "panel-archives"
+    outside = tmp_path / "panel-archives-outside"
+    archive_root.mkdir()
+    outside.mkdir()
+    (outside / "outside.tar.gz").write_bytes(b"outside")
+    monkeypatch.setattr(panelbackup, "archive_dir", lambda: archive_root)
+
+    name = "tikpilot-panel-escape/../../panel-archives-outside/outside.tar.gz"
+    assert panelbackup.resolve(name) is None
+
+
+def test_manual_panel_archives_wait_for_the_next_scheduled_prune(
+    client, router, monkeypatch, tmp_path,
+):
+    """Manual archive builds can exceed N until a recurring archive rule runs."""
+    from app import panelbackup, worker
+    from app.database import query_one
+
+    archive_dir = tmp_path / "panel-archives"
+    archive_dir.mkdir()
+    monkeypatch.setattr(panelbackup, "archive_dir", lambda: archive_dir)
+
+    old_names = [
+        f"tikpilot-panel-2025010{day}-000000.tar.gz"
+        for day in range(1, 4)
+    ]
+    for name in old_names:
+        (archive_dir / name).write_bytes(b"old")
+
+    new_names = iter((
+        "tikpilot-panel-20260101-000000.tar.gz",
+        "tikpilot-panel-20260102-000000.tar.gz",
+    ))
+
+    def build(include_device_backups=True, include_code=True):
+        path = archive_dir / next(new_names)
+        path.write_bytes(b"new")
+        return path
+
+    monkeypatch.setattr(panelbackup, "build", build)
+
+    response = client.post("/api/panel-backup", json={"include_backups": False})
+    assert response.status_code == 200, response.text
+    manual_name = response.json()["name"]
+    assert len(panelbackup.listing()) == 4
+
+    scheduled = client.post("/api/backup-schedules", json={
+        "target": "panel", "at_time": "03:00", "keep": 1,
+        "name": "scheduled archive retention",
+    })
+    assert scheduled.status_code == 200, scheduled.text
+    rule = query_one("SELECT * FROM backup_schedules ORDER BY id DESC LIMIT 1")
+
+    worker._run_schedule(dict(rule))
+
+    retained = {item["name"] for item in panelbackup.listing()}
+    assert len(retained) == 1
+    assert manual_name not in retained
+    assert "tikpilot-panel-20260102-000000.tar.gz" in retained
+
+
 def test_schedule_can_include_sensitive_export(client, router):
     """An explicitly opted-in scheduled rule passes show-sensitive to export."""
     import json
@@ -11342,12 +12088,12 @@ def test_schedule_can_include_sensitive_export(client, router):
     assert params["show_sensitive"] == "1"
 
 
-def test_only_last_copies_are_kept(client, router):
+def test_only_last_backup_sets_are_kept(client, router):
     """
-    Лишние копии удаляются вместе с файлами.
+    Лишние наборы удаляются вместе с файлами.
 
-    Виды считаются раздельно: «последние три файла» вперемешку означало бы,
-    что при неудачном порядке текстового export не останется вовсе.
+    Два формата одной операции считаются одним набором. Если считать их
+    отдельно, на диске могло бы остаться меньше N завершённых копий.
     """
     from app.config import settings
     from app.database import execute, utcnow
@@ -11383,6 +12129,79 @@ def test_only_last_copies_are_kept(client, router):
     # Ноль означает «не трогать»: так правило без настроенного хранения
     # не сотрёт всё разом
     assert prune_backups([device_id], 0) == 0
+
+
+def test_backup_retention_does_not_delete_paths_outside_backup_directory(
+    client, router,
+):
+    """A malformed backup path must not let retention delete a sibling file."""
+    from app.config import settings
+    from app.database import execute, utcnow
+    from app.worker import prune_backups
+
+    device_id = _add_device(client, router, "retention-path-check")
+    backup_root = settings.backup_dir.resolve()
+    outside = backup_root.parent / f"{backup_root.name}-outside" / "keep-me.rsc"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.write_text("not a backup", encoding="utf-8")
+    outside_relative = os.path.relpath(outside, backup_root)
+    old_path = settings.backup_dir / "retention-safe-old.rsc"
+    new_path = settings.backup_dir / "retention-safe-new.rsc"
+    old_path.write_text("old", encoding="utf-8")
+    new_path.write_text("new", encoding="utf-8")
+
+    for filename in (old_path.name, new_path.name):
+        execute(
+            "INSERT INTO backups (device_id, device_name, kind, filename, size, created_at) "
+            "VALUES (?,?, 'export', ?, 1, ?)",
+            (device_id, "retention-path-check", filename, utcnow()),
+        )
+    execute(
+        "INSERT INTO backups (device_id, device_name, kind, filename, size, created_at) "
+        "VALUES (?,?, 'export', ?, 1, ?)",
+        (device_id, "retention-path-check", outside_relative, utcnow()),
+    )
+
+    prune_backups([device_id], 1)
+
+    assert outside.exists()
+    assert new_path.exists()
+    assert not old_path.exists()
+    assert query_one(
+        "SELECT id FROM backups WHERE device_id = ? AND filename = ?",
+        (device_id, outside_relative),
+    ) is not None
+
+
+def test_loading_preferences_does_not_prune_existing_backups(client, router):
+    """Applying preferences at startup leaves all backup copies untouched."""
+    from app import prefs
+    from app.config import settings
+    from app.database import execute, query_one, utcnow
+
+    device_id = _add_device(client, router, "retention-startup")
+    paths = []
+    try:
+        for number in range(5):
+            filename = f"retention-startup-{device_id}-{number}.backup"
+            path = settings.backup_dir / filename
+            path.write_bytes(b"old")
+            paths.append(path)
+            execute(
+                "INSERT INTO backups (device_id, device_name, kind, filename, size, created_at) "
+                "VALUES (?,?,'binary',?,3,?)",
+                (device_id, "retention-startup", filename, utcnow()),
+            )
+
+        prefs.apply()
+
+        assert all(path.exists() for path in paths)
+        assert query_one(
+            "SELECT COUNT(*) AS total FROM backups WHERE device_id = ?", (device_id,)
+        )["total"] == 5
+    finally:
+        for path in paths:
+            path.unlink(missing_ok=True)
 
 
 def test_panel_archive_holds_everything_needed(client, router, tmp_path, monkeypatch):
