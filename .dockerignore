@@ -11,5 +11,6 @@ env
 *.pem
 .git/
 .gitignore
+/docker-compose.override.yml
 README.md
 *.md

@@ -1,8 +1,8 @@
 services:
-  tikpilot:
+  tikpilot2:
     build: .
-    image: tikpilot:latest
-    container_name: tikpilot
+    image: tikpilot2:latest
+    container_name: tikpilot2
     restart: unless-stopped
     ports:
       # Host port on the left, container port on the right. Keep the container

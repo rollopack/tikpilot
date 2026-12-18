@@ -130,7 +130,7 @@ As a point-in-time example, the maintainer's Docker deployment manages **nearly
 | Measurement | Observed value |
 |---|---:|
 | Container RAM | 500 MiB |
-| `tikpilot:latest` image | 285 MB |
+| `tikpilot2:latest` image | 285 MB |
 | Persistent `./data` | 357 MiB, including the database and at least three router backups |
 
 These are observations, not minimum requirements, recommendations or a capacity benchmark; memory varies
@@ -151,12 +151,22 @@ docker compose up -d --build
 The panel opens at `http://your-server:8080`. Login `admin`, password `admin`,
 change it right after the first login.
 
-To store router backups on a separate disk or NAS, keep `./data:/data` and add
-this second mount under `volumes` in `docker-compose.yml`:
+To store router backups on a separate disk or NAS, keep the default
+`./data:/data` mount and put the extra mount in a local
+`docker-compose.override.yml` file next to `docker-compose.yml`. Compose loads
+this override automatically, keeping your customization separate from the
+tracked base file:
 
 ```yaml
-- /mnt/nas/tikpilot2-backups:/data/backups
+services:
+  tikpilot2:
+    volumes:
+      - /mnt/nas/tikpilot2-backups:/data/backups
 ```
+
+Then apply it with `docker compose up -d`. The override file is local and
+excluded from Git and the Docker build context, so repository updates will not
+overwrite it.
 
 The database and keys remain in `./data`; make sure the host directory is
 writable by the container and that the disk or NAS is mounted before starting
@@ -173,7 +183,7 @@ docker compose up -d
 ```
 
 No rebuild is needed for that, `--build` is only for code changes. To check what
-actually arrived: `docker compose exec tikpilot env | sort`.
+actually arrived: `docker compose exec tikpilot2 env | sort`.
 
 The published port is the left side of `ports`, for example `"6060:8080"`. There
 is no reason to change the inner one.
@@ -991,14 +1001,15 @@ Stop the destination container first so SQLite is not being written. From the
 extracted archive directory, copy the data and restart the container:
 
 ```bash
-docker stop tikpilot
-docker cp data/. tikpilot:/data/
-docker start tikpilot
+docker stop tikpilot2
+docker cp data/. tikpilot2:/data/
+docker start tikpilot2
 ```
 
-Replace `tikpilot` with the destination container's name if it differs. Back up
-the destination's existing data before restoring; files with matching names
-will be overwritten, while other files in `/data` remain.
+Replace `tikpilot2` with the destination container's name if it differs (older
+installations may still use `tikpilot`). Back up the destination's existing data
+before restoring; files with matching names will be overwritten, while other
+files in `/data` remain.
 
 The main thing to check is that `data/fernet.key` is there. Without it the
 device passwords cannot be decrypted: the list survives, but nothing will
@@ -1275,7 +1286,7 @@ the service. Do not enable Uvicorn's proxy-header rewriting separately.
 | The backup file never appeared | not enough space on the device (`/system/resource print`) |
 | Every device went offline after changing `FERNET_KEY` | the passwords are encrypted with the old key. Restore `data/fernet.key` or re-enter the passwords |
 
-Logs: `journalctl -u tikpilot -f` or `docker compose logs -f tikpilot`.
+Logs: `journalctl -u tikpilot -f` or `docker compose logs -f tikpilot2`.
 
 ---
 

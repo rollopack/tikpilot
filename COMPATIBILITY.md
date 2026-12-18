@@ -63,13 +63,16 @@ saved Russian language preferences fall back to English. `UPDATE_CHECK` is
 disabled by default and, when enabled, checks the Tikpilot² release channel.
 
 The repository and release source have changed to
-[`rollopack/tikpilot2`](https://github.com/rollopack/tikpilot2), but deployment
-identifiers remain legacy names for now:
+[`rollopack/tikpilot2`](https://github.com/rollopack/tikpilot2). Some deployment
+identifiers remain legacy names:
 
 - Ubuntu install directory: `/opt/tikpilot`
 - systemd service and service account: `tikpilot`
 - SQLite file: `tikpilot.db`
-- Docker Compose service, image, and container: `tikpilot`
+- Docker Compose service and container: `tikpilot2`; image: `tikpilot2:latest`
+
+Existing Docker deployments may keep their previous `tikpilot` container name
+until they are recreated from the current Compose file.
 
 Do not run old and new installations side by side with the same paths, service
 names, container name, or data directory. A separate deployment requires

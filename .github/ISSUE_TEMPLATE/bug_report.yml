@@ -80,7 +80,7 @@ body:
       label: Relevant logs
       description: >
         For example, `journalctl -u tikpilot -n 100` or
-        `docker compose logs --tail 100 tikpilot`. Paste plain text.
+        `docker compose logs --tail 100 tikpilot2`. Paste plain text.
       render: text
 
   - type: textarea

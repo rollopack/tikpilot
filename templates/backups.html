@@ -297,10 +297,11 @@
         <div class="hint">
             To restore its data to an existing Docker container, stop the container first so
             SQLite is not being written. From the extracted archive directory, run:
-            <pre class="mono">docker stop tikpilot
-            docker cp data/. tikpilot:/data/
-docker start tikpilot</pre>
-            Replace <span class="mono">tikpilot</span> with the container name if it differs.
+            <pre class="mono">docker stop tikpilot2
+            docker cp data/. tikpilot2:/data/
+docker start tikpilot2</pre>
+            Replace <span class="mono">tikpilot2</span> with the container name if it differs
+            (older installations may still use <span class="mono">tikpilot</span>).
             Back up the destination data before replacing it. Sign in with the account stored
             in the restored database.
         </div>

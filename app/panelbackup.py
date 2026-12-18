@@ -68,9 +68,9 @@ SENSITIVE ARCHIVE
 RESTORE WITH DOCKER
 
   Extract this archive, stop the existing container, and copy the data into it:
-    docker stop tikpilot
-    docker cp data/. tikpilot:/data/
-    docker start tikpilot
+    docker stop tikpilot2
+    docker cp data/. tikpilot2:/data/
+    docker start tikpilot2
 
   Example using an already-created container with a custom name (replace the
   archive path and container name with your own):
@@ -82,8 +82,9 @@ RESTORE WITH DOCKER
 
   The archive contains data/, including the database, encryption key, and
   router backups. The target container's Docker configuration remains in use.
-  Replace `tikpilot` with the container name if it differs. Back up existing
-  data first; matching files are overwritten and other files remain.
+  Replace `tikpilot2` with the container name if it differs (older installations
+  may still use `tikpilot`). Back up existing data first; matching files are
+  overwritten and other files remain.
 """
 
 README_IT = """Archivio del pannello Tikpilot² {version}
@@ -110,9 +111,9 @@ ARCHIVIO SENSIBILE
 RIPRISTINO CON DOCKER
 
   Estrai l'archivio, ferma il container esistente e copia i dati:
-    docker stop tikpilot
-    docker cp data/. tikpilot:/data/
-    docker start tikpilot
+    docker stop tikpilot2
+    docker cp data/. tikpilot2:/data/
+    docker start tikpilot2
 
   Esempio con un container già creato e un nome personalizzato (sostituisci il
   percorso dell'archivio e il nome del container con i tuoi):
@@ -125,7 +126,8 @@ RIPRISTINO CON DOCKER
   L'archivio contiene data/ con database, chiave di cifratura e backup dei
   router. Il container mantiene la propria configurazione Docker. Prima di
   sostituire dati esistenti, fanne una copia di sicurezza. Se il container ha
-  un nome diverso, sostituisci `tikpilot` nei comandi. I file omonimi vengono
+  un nome diverso, sostituisci `tikpilot2` nei comandi (nelle installazioni
+  precedenti potrebbe essere ancora `tikpilot`). I file omonimi vengono
   sovrascritti, gli altri restano.
 """
 

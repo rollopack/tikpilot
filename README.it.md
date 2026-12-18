@@ -139,13 +139,14 @@ Per ripristinare i dati in un container Docker esistente, estrai l’archivio,
 ferma il container e, dalla directory estratta, esegui:
 
 ```bash
-docker stop tikpilot
-docker cp data/. tikpilot:/data/
-docker start tikpilot
+docker stop tikpilot2
+docker cp data/. tikpilot2:/data/
+docker start tikpilot2
 ```
 
-Sostituisci `tikpilot` con il nome effettivo del container se è diverso. Prima
-del ripristino, salva i dati già presenti: i file omonimi verranno sovrascritti,
+Sostituisci `tikpilot2` con il nome effettivo del container se è diverso
+(nelle installazioni precedenti potrebbe essere ancora `tikpilot`). Prima del
+ripristino, salva i dati già presenti: i file omonimi verranno sovrascritti,
 mentre gli altri resteranno. Accedi poi con l’account contenuto nel database
 ripristinato.
 
@@ -183,7 +184,7 @@ dispositivi**:
 | Misurazione | Valore osservato |
 |---|---:|
 | RAM del container | 502,8 MiB dopo 2 minuti dall’avvio; una rilevazione precedente dopo 18 ore era 632,9 MiB |
-| Immagine `tikpilot:latest` | 285 MB, secondo Docker |
+| Immagine `tikpilot2:latest` | 285 MB, secondo Docker |
 | Dati persistenti `./data` | 357 MiB, inclusi database, chiavi e almeno tre backup dei router |
 
 Il container non ha limiti espliciti di CPU o memoria. Sono valori osservati,
@@ -203,15 +204,24 @@ docker compose up -d --build
 Apri `http://indirizzo-server:8080`. Al primo accesso usa `admin` / `admin` e
 cambia subito la password. Le impostazioni sono nel file `.env` sul server.
 
-Per conservare i backup su un volume dedicato, aggiungi in
-`docker-compose.yml` un mount per `/data/backups`, ad esempio:
+Per conservare i backup su un disco o NAS dedicato, mantieni il mount predefinito
+`./data:/data` e aggiungi il mount supplementare in un file locale
+`docker-compose.override.yml`, accanto a `docker-compose.yml`. Compose carica
+automaticamente questo override, lasciando intatto il file principale tracciato:
 
 ```yaml
-- /mnt/nas/tikpilot2-backups:/data/backups
+services:
+  tikpilot2:
+    volumes:
+      - /mnt/nas/tikpilot2-backups:/data/backups
 ```
 
-Monta disco o NAS prima di avviare il container e verifica che la directory sia
-scrivibile dall’applicazione.
+Applica la configurazione con `docker compose up -d`. Il file di override è
+locale ed escluso da Git e dal contesto di build Docker, quindi gli
+aggiornamenti del repository non lo sovrascrivono.
+
+Monta il disco o il NAS prima di avviare il container e verifica che la
+directory sia scrivibile dall’applicazione.
 
 ### Ubuntu come servizio
 

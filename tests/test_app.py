@@ -7116,8 +7116,8 @@ def test_panel_archive_documents_docker_data_restore(monkeypatch, tmp_path):
     assert f"{корень}/env" not in имена
     assert "with_restore" not in manifest
     assert "with_env" not in manifest
-    assert "docker cp data/. tikpilot:/data/" in notes
-    assert "docker start tikpilot" in notes
+    assert "docker cp data/. tikpilot2:/data/" in notes
+    assert "docker start tikpilot2" in notes
     assert "sudo systemctl" not in notes
 
 
@@ -11453,8 +11453,8 @@ def test_panel_archive_holds_everything_needed(client, router, tmp_path, monkeyp
 
         notes = archive.extractfile(f"{root}/README.txt").read().decode("utf-8")
         assert "SENSITIVE ARCHIVE" in notes
-        assert "docker cp data/. tikpilot:/data/" in notes
-        assert "docker start tikpilot" in notes
+        assert "docker cp data/. tikpilot2:/data/" in notes
+        assert "docker start tikpilot2" in notes
         assert "docker start tikpilot2-archive-empty-v4" in notes
         assert (
             "/home/rollopack/Scrivania/temp/tikpilot-panel-20261216-150333/data/."
@@ -11464,8 +11464,8 @@ def test_panel_archive_holds_everything_needed(client, router, tmp_path, monkeyp
         assert "sudo systemctl" not in notes
         notes_it = archive.extractfile(f"{root}/README.it.txt").read().decode("utf-8")
         assert "Database e chiave di cifratura sono conservati insieme" in notes_it
-        assert "docker cp data/. tikpilot:/data/" in notes_it
-        assert "docker start tikpilot" in notes_it
+        assert "docker cp data/. tikpilot2:/data/" in notes_it
+        assert "docker start tikpilot2" in notes_it
         assert "docker start tikpilot2-archive-empty-v4" in notes_it
         assert (
             "/home/rollopack/Scrivania/temp/tikpilot-panel-20261216-150333/data/."

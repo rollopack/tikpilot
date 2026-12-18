@@ -51,9 +51,9 @@ def test_panel_archive_packages_docker_restore_files_not_ubuntu_restore_scripts(
     } & code_items
 
     panelbackup = (ROOT / "app/panelbackup.py").read_text(encoding="utf-8")
-    assert "docker stop tikpilot" in panelbackup
-    assert "docker cp data/. tikpilot:/data/" in panelbackup
-    assert "docker start tikpilot" in panelbackup
+    assert "docker stop tikpilot2" in panelbackup
+    assert "docker cp data/. tikpilot2:/data/" in panelbackup
+    assert "docker start tikpilot2" in panelbackup
     assert "RESTORE ON CLEAN UBUNTU" not in panelbackup
     assert "sudo bash restore.sh" not in panelbackup
     assert "env               ->" not in panelbackup
@@ -67,7 +67,7 @@ def test_docker_build_context_excludes_data_and_archived_environment():
 def test_archive_readme_explains_docker_restore():
     source = (ROOT / "app/panelbackup.py").read_text(encoding="utf-8")
     assert "RESTORE WITH DOCKER" in source
-    assert "docker cp data/. tikpilot:/data/" in source
+    assert "docker cp data/. tikpilot2:/data/" in source
     assert "RESTORE ON CLEAN UBUNTU" not in source
     assert "sudo systemctl" not in source
 
@@ -77,15 +77,15 @@ def test_restore_guides_show_data_copy_and_restart_for_docker_only():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     readme_it = (ROOT / "README.it.md").read_text(encoding="utf-8")
     moving_section = readme.split("## Moving to another server", 1)[1].split("\n## ", 1)[0]
-    assert "docker cp data/. tikpilot:/data/" in backups_ui
-    assert "docker start tikpilot" in backups_ui
+    assert "docker cp data/. tikpilot2:/data/" in backups_ui
+    assert "docker start tikpilot2" in backups_ui
     assert "Replace" in backups_ui
     assert "restore-data.sh" not in readme
-    assert "docker cp data/. tikpilot:/data/" in moving_section
-    assert "docker start tikpilot" in moving_section
+    assert "docker cp data/. tikpilot2:/data/" in moving_section
+    assert "docker start tikpilot2" in moving_section
     assert "sudo systemctl" not in moving_section
-    assert "docker cp data/. tikpilot:/data/" in readme_it
-    assert "docker start tikpilot" in readme_it
+    assert "docker cp data/. tikpilot2:/data/" in readme_it
+    assert "docker start tikpilot2" in readme_it
     archive_section = readme_it.split("Il pannello può inoltre creare", 1)[1].split(
         "### Altre funzioni", 1
     )[0]
